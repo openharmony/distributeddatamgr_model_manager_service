@@ -1,0 +1,22 @@
+{
+    "process": "dcas_service",
+    "systemability": [
+        {
+            "name": 66524,
+            "libpath": "libmms_service.z.so",
+            "run-on-create": false,
+            "start-on-demand":{
+                "commonevent":[
+                    {
+                        "name":"usual.event.BOOT_COMPLETED"
+                    }
+                ]
+            },
+            "stop-on-demand":{
+            },
+            "distributed": false,
+            "dump_level": 1,
+            "min_hdi_proxy_version": []
+        }
+    ]
+}

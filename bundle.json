@@ -1,0 +1,155 @@
+{
+  "name": "@ohos/model_manager_service",
+  "description": "On-device AI model management service (open-source)",
+  "version": "1.0",
+  "license": "Apache License 2.0",
+  "publishAs": "code-segment",
+  "segment": {
+    "destPath": "foundation/distributeddatamgr/model_manager_service"
+  },
+  "component": {
+    "name": "model_manager_service",
+    "subsystem": "distributeddatamgr",
+    "adapted_system_type": [
+      "standard"
+    ],
+    "hisysevent_config": [],
+    "syscap": [],
+    "features": [],
+    "rom": "",
+    "ram": "",
+    "deps": {
+      "components": [
+        "ability_base",
+        "ability_runtime",
+        "access_token",
+        "bounds_checking_function",
+        "os_account",
+        "common_event_service",
+        "cJSON",
+        "c_utils",
+        "data_share",
+        "ffrt",
+        "hilog",
+        "init",
+        "ipc",
+        "json",
+        "libxml2",
+        "openssl",
+        "power_manager",
+        "preferences",
+        "safwk",
+        "samgr",
+        "time_service",
+        "utf8proc",
+        "wifi",
+        "window_manager",
+        "zlib"
+      ],
+      "third_party": []
+    },
+    "build": {
+      "group_type": {
+        "base_group": [],
+        "fwk_group": [
+          "//foundation/distributeddatamgr/model_manager_service/utils:mms_common",
+          "//foundation/distributeddatamgr/model_manager_service/utils:mms_utils",
+          "//foundation/distributeddatamgr/model_manager_service/sdk:mms_client"
+        ],
+        "service_group": [
+          "//foundation/distributeddatamgr/model_manager_service/etc/init:mms_service.cfg",
+          "//foundation/distributeddatamgr/model_manager_service/etc/sa_profile:mms_service_sa_profile",
+          "//foundation/distributeddatamgr/model_manager_service/services:mms_service"
+        ]
+      },
+      "sub_component": [
+        "//foundation/distributeddatamgr/model_manager_service/interfaces/adapter:mms_adapter_interface",
+        "//foundation/distributeddatamgr/model_manager_service/utils:mms_common",
+        "//foundation/distributeddatamgr/model_manager_service/utils:mms_utils",
+        "//foundation/distributeddatamgr/model_manager_service/services:mms_service",
+        "//foundation/distributeddatamgr/model_manager_service/sdk:mms_client",
+        "//foundation/distributeddatamgr/model_manager_service/etc/init:mms_service.cfg",
+        "//foundation/distributeddatamgr/model_manager_service/etc/sa_profile:mms_service_sa_profile"
+      ],
+      "inner_kits": [
+        {
+          "name": "//foundation/distributeddatamgr/model_manager_service/utils:mms_common",
+          "header": {
+            "header_files": [
+              "mms_logger.h",
+              "mms_ffrt.h",
+              "file_utils.h",
+              "samgr_utils.h"
+            ],
+            "header_base": "//foundation/distributeddatamgr/model_manager_service/utils/include"
+          }
+        },
+        {
+          "name": "//foundation/distributeddatamgr/model_manager_service/interfaces/adapter:mms_adapter_interface",
+          "header": {
+            "header_files": [
+              "i_model_download_adapter.h",
+              "i_model_runtime_adapter.h",
+              "i_model_config_manager.h",
+              "i_model_xml_parser.h"
+            ],
+            "header_base": "//foundation/distributeddatamgr/model_manager_service/interfaces/adapter"
+          }
+        },
+        {
+          "name": "//foundation/distributeddatamgr/model_manager_service/utils:mms_utils",
+          "header": {
+            "header_files": [
+              "common.h",
+              "mms_error_code.h"
+            ],
+            "header_base": "//foundation/distributeddatamgr/model_manager_service/common/include"
+          }
+        },
+        {
+          "name": "//foundation/distributeddatamgr/model_manager_service/utils:mms_utils",
+          "header": {
+            "header_files": [
+              "mms_logger.h",
+              "file_utils.h",
+              "common_utils.h"
+            ],
+            "header_base": "//foundation/distributeddatamgr/model_manager_service/utils/include"
+          }
+        },
+        {
+          "name": "//foundation/distributeddatamgr/model_manager_service/services:mms_service",
+          "header": {
+            "header_files": [
+              "model_manager_service.h"
+            ],
+            "header_base": "//foundation/distributeddatamgr/model_manager_service/services/include"
+          }
+        },
+        {
+          "name": "//foundation/distributeddatamgr/model_manager_service/sdk:mms_client",
+          "header": {
+            "header_files": [
+              "mms_client.h",
+              "model_download_info.h",
+              "model_runtime_types.h"
+            ],
+            "header_base": "//foundation/distributeddatamgr/model_manager_service/interfaces/innerkits"
+          }
+        },
+        {
+          "name": "//foundation/distributeddatamgr/model_manager_service/services:mms_client_idl",
+          "header": {
+            "header_files": [],
+            "header_base": "//foundation/distributeddatamgr/model_manager_service"
+          }
+        }
+      ],
+      "test": [
+        "//foundation/distributeddatamgr/model_manager_service/test/unittest/model_manager:unittest",
+        "//foundation/distributeddatamgr/model_manager_service/test/unittest/sdk:unittest",
+        "//foundation/distributeddatamgr/model_manager_service/test/fuzztest:fuzztest"
+      ]
+    }
+  }
+}

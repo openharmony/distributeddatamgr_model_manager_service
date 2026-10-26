@@ -1,0 +1,40 @@
+/*
+ * Copyright (c) 2026 Huawei Device Co., Ltd.
+ * Licensed under the Apache License, Version 2.0 (the "License");
+ * you may not use this file except in compliance with the License.
+ * You may obtain a copy of the License at
+ *
+ *     http://www.apache.org/licenses/LICENSE-2.0
+ *
+ * Unless required by applicable law or agreed to in writing, software
+ * distributed under the License is distributed on an "AS IS" BASIS,
+ * WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+ * See the License for the specific language governing permissions and
+ * limitations under the License.
+ */
+
+import IModelStatusCallback;
+import IAuthResultCallback;
+
+interface_token OHOS.ModelManagerService.IModelManagerService;
+sequenceable OHOS.ModelManagerService.ModelDownloadInfo;
+sequenceable ModelRuntimeTypes..OHOS.ModelManagerService.MmsModelRuntimeConfig;
+option_stub_hooks on;
+
+interface OHOS.ModelManagerService.IModelManagerService {
+    boolean CheckModelUpdate([inout] ModelDownloadInfo modelInfo);
+    void RegisterModelUpdateCallback([in] ModelDownloadInfo modelInfo, [in] IModelStatusCallback statusCallback);
+    void GetInstallModelInfo([in] String modelName, [out] ModelDownloadInfo modelInfo);
+    void DownloadModel([in] ModelDownloadInfo modelInfo);
+    void TriggerAuthDownload([in] ModelDownloadInfo info, [in] int pid, [in] unsigned int tokenId);
+    void Cancel([in] ModelDownloadInfo modelInfo);
+    void Pause([in] ModelDownloadInfo modelInfo);
+    void Resume([in] ModelDownloadInfo modelInfo);
+    void NotifyDownloadAuthResult([in] ModelDownloadInfo modelInfo, [in] int authResult);
+
+    void LoadModel([in] String modelName, [in] MmsModelRuntimeConfig config);
+    void RunModel([in] String modelName, [in] List<List<unsigned char>> input, [out] List<List<float>> output);
+    void RunModel([in] String modelName, [in] FileDescriptor inputFd, [in] int inputSize,
+        [in] FileDescriptor outputFd, [in] int outputSize);
+    void UnloadModel([in] String modelName);
+}

@@ -1,0 +1,198 @@
+# Copyright (c) 2026 Huawei Device Co., Ltd.
+# Licensed under the Apache License, Version 2.0 (the "License");
+# you may not use this file except in compliance with the License.
+# You may obtain a copy of the License at
+#
+#     http://www.apache.org/licenses/LICENSE-2.0
+#
+# Unless required by applicable law or agreed to in writing, software
+# distributed under the License is distributed on an "AS IS" BASIS,
+# WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+# See the License for the specific language governing permissions and
+# limitations under the License.
+
+import("//build/config/components/idl_tool/idl.gni")
+import("//build/ohos.gni")
+import("../model_manager_service.gni")
+
+idl_gen_interface("mms_idl_interface") {
+  sources = [
+    "interface/IModelManagerService.idl",
+  ]
+  sources_callback = [
+    "IModelStatusCallback.idl",
+    "IAuthResultCallback.idl",
+  ]
+  sources_common = []
+  log_domainid = "0xD001660"
+  log_tag = "MMS-IDL"
+}
+
+config("mms_config") {
+  visibility = [ ":*" ]
+  include_dirs = [
+    "include",
+    "${mms_interfaces_path}/innerkits",
+    "${target_gen_dir}",
+  ]
+}
+
+ohos_source_set("mms_service_idl") {
+  branch_protector_ret = "pac_ret"
+  sanitize = {
+    ubsan = true
+    boundary_sanitize = true
+    cfi = true
+    cfi_cross_dso = true
+    debug = false
+  }
+
+  public_configs = [ ":mms_config" ]
+  _output_values = get_target_outputs(":mms_idl_interface")
+
+  sources = []
+  sources += filter_include(_output_values, [ "*model_status_callback_proxy.cpp" ])
+  sources += filter_include(_output_values, [ "*model_status_callback_stub.cpp" ])
+
+  include_dirs = [
+    "${mms_utils_path}/include",
+    "${mms_common_path}/include",
+  ]
+
+  deps = [
+    ":mms_idl_interface",
+  ]
+
+  external_deps = [
+    "c_utils:utils",
+    "ipc:ipc_core",
+    "hilog:libhilog",
+    "utf8proc:utf8proc",
+  ]
+
+  subsystem_name = "distributeddatamgr"
+  part_name = "model_manager_service"
+}
+
+
+ohos_shared_library("mms_service") {
+  output_name = "mms_service"
+  branch_protector_ret = "pac_ret"
+  sanitize = {
+    ubsan = true
+    boundary_sanitize = true
+    cfi = true
+    cfi_cross_dso = true
+    debug = false
+  }
+
+  cflags_cc = [
+    "-fvisibility=hidden",
+    "-fvisibility-inlines-hidden",
+    "-Oz",
+    "-fdata-sections",
+    "-ffunction-sections",
+    "-fno-asynchronous-unwind-tables",
+    "-fno-unwind-tables",
+  ]
+
+  sources = [
+    "${mms_service_path}/src/model_manager_service.cpp",
+    "${mms_service_path}/src/service_callback_manager.cpp",
+    "${mms_service_path}/src/auth_result_callback.cpp",
+    "${mms_frameworks_deployment_path}/model_manager/src/model_file_manager.cpp",
+    "${mms_frameworks_deployment_path}/model_manager/src/model_status_manager.cpp",
+    "${mms_frameworks_deployment_path}/model_manager/src/model_download_manager.cpp",
+    "${mms_frameworks_deployment_path}/model_auth_manager/src/model_auth_manager.cpp",
+    "${mms_frameworks_deployment_path}/model_auth_manager/src/dialog_connection.cpp",
+  ]
+
+  include_dirs = [
+    "${mms_common_path}/include",
+    "${mms_service_path}/include",
+    "${mms_utils_path}/include",
+    "${mms_interfaces_path}/innerkits",
+    "${mms_interfaces_path}/adapter",
+    "${mms_frameworks_deployment_path}/model_manager/include",
+    "${mms_frameworks_deployment_path}/model_auth_manager/include",
+    "${mms_framework_path}/common/include",
+    "${target_gen_dir}",
+  ]
+
+  deps = [
+    ":mms_service_idl",
+    "${mms_interfaces_path}/adapter:mms_adapter_interface",
+    "${mms_utils_path}:mms_utils",
+    "${mms_utils_path}:mms_common",
+  ]
+
+  external_deps = [
+    "ability_base:want",
+    "ability_runtime:ability_manager",
+    "ability_runtime:ability_connect_callback_stub",
+    "window_manager:libwm_lite",
+    "c_utils:utils",
+    "ipc:ipc_core",
+    "hilog:libhilog",
+    "access_token:libaccesstoken_sdk",
+    "safwk:system_ability_fwk",
+    "samgr:samgr_proxy",
+    "ffrt:libffrt",
+    "zlib:shared_libz",
+    "openssl:libcrypto_shared",
+    "common_event_service:cesfwk_innerkits",
+    "preferences:native_preferences",
+  ]
+
+  configs = [
+    ":mms_config",
+  ]
+
+  public_configs = [ ":mms_idl_config" ]
+
+  subsystem_name = "distributeddatamgr"
+  part_name = "model_manager_service"
+}
+
+ohos_source_set("mms_client_idl") {
+  branch_protector_ret = "pac_ret"
+  sanitize = {
+    ubsan = true
+    boundary_sanitize = true
+    cfi = true
+    cfi_cross_dso = true
+    debug = false
+  }
+
+  public_configs = [ ":mms_config" ]
+  _output_values = get_target_outputs(":mms_idl_interface")
+
+  sources = []
+  sources += filter_include(_output_values, [ "*model_manager_service_proxy.cpp" ])
+  sources += filter_include(_output_values, [ "*model_status_callback_stub.cpp" ])
+
+  include_dirs = [
+    "${mms_utils_path}/include",
+  ]
+
+  deps = [
+    ":mms_idl_interface",
+  ]
+  external_deps = [
+    "c_utils:utils",
+    "ipc:ipc_core",
+    "hilog:libhilog",
+  ]
+
+  subsystem_name = "distributeddatamgr"
+  part_name = "model_manager_service"
+}
+
+config("mms_idl_config") {
+  include_dirs = [
+    "${target_gen_dir}",
+    "${mms_common_path}/include",
+    "${mms_interfaces_path}/innerkits",
+    "${mms_utils_path}/include",
+  ]
+}
