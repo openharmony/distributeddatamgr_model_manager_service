@@ -176,8 +176,6 @@ void ModelDownloadManager::PauseCellularDownloadIfUnauthorized(const ModelConfig
     }
     ModelDownloadInfo modelInfo(config.modelName, config.downloadPath, config.modelVersionCode,
         ModelStatus::DOWNLOAD_PAUSED, config.modelEnable, progress);
-    modelInfo.SetNetworkType(config.network);
-    modelInfo.SetScreenControl(config.screen);
     {
         std::lock_guard<std::mutex> lock(cbMutex_);
         if (downloadCallback_) {
@@ -214,25 +212,7 @@ void ModelDownloadManager::ProcessScreenEvent(bool isScreenOn)
         return;
     }
     MMS_LOGI("Prepare process downloading task");
-    ScreenControl control = downloadModelConfig_.screen;
-    ModelStatus status = ModelStatusManager::GetInstance().GetModelStatus(downloadModelConfig_.modelName);
-    if (status == ModelStatus::INSTALLING || status == ModelStatus::COPYING) {
-        MMS_LOGI("Model is copying or installing, not process event");
-        return;
-    }
-    if (CheckDownloadScreenState(control, isScreenOn)) {
-        MMS_LOGI("Downloading task no need process screen event");
-        return;
-    }
 
-    // Suspends the current task and adds it to the pending queue.
-
-    int32_t ret = Pause(downloadModelConfig_);
-
-    if (ret != static_cast<int32_t>(MMSError::E_OK)) {
-        MMS_LOGW("ScreenEvent pause download model failed");
-    }
-    pendingDownloadQueue_[downloadModelConfig_.modelName] = downloadModelConfig_;
     ExecuteNextDownload();
 }
 
@@ -262,9 +242,6 @@ void ModelDownloadManager::FlushDownloadAndPendingQueue(bool isScreenOn)
 
 bool ModelDownloadManager::IsPendingTaskReady(const ModelConfig &config, bool isScreenOn, bool wlanState)
 {
-    if (!CheckDownloadScreenState(config.screen, isScreenOn)) {
-        return false;
-    }
     if (wlanState && config.network == NetworkType::NETWORK_WIFI) {
         return true;
     }
@@ -780,17 +757,8 @@ void ModelDownloadManager::AddTaskToQueue(const ModelConfig &modelConfig)
 
 bool ModelDownloadManager::CheckDownloadParam(const ModelConfig &config)
 {
-    bool isScreenOn = MmsCommonEventManager::GetInstance().IsScreenOn();
     ModelDownloadInfo modelInfo(config.modelName, config.downloadPath, config.modelVersionCode,
                         ModelStatusManager::GetInstance().GetModelStatus(config.modelName), config.modelEnable, 0);
-    if (config.screen == ScreenControl::SCREEN_ON_ONLY && !isScreenOn) {
-        MMS_LOGW("Screen off, screen on task will move to pending queue");
-        return false;
-    }
-    if (config.screen == ScreenControl::SCREEN_OFF_ONLY && isScreenOn) {
-        MMS_LOGW("Screen on, screen off task will move to pending queue");
-        return false;
-    }
 
     if (config.network == NetworkType::NETWORK_WIFI &&
         CommonUtils::CheckWlanState() != static_cast<int32_t>(MMSError::E_OK)) {
@@ -1076,13 +1044,6 @@ bool ModelDownloadManager::IsSystemVersionCompatible(const std::string &curSyste
     }
 
     return !std::lexicographical_compare(curVersion.begin(), curVersion.end(), otaVersion.begin(), otaVersion.end());
-}
-
-bool ModelDownloadManager::CheckDownloadScreenState(ScreenControl control, bool isScreenOn)
-{
-    return ((control == ScreenControl::SCREEN_BOTH) ||
-        (control == ScreenControl::SCREEN_ON_ONLY && isScreenOn) ||
-        (control == ScreenControl::SCREEN_OFF_ONLY && !isScreenOn));
 }
 
 int32_t ModelDownloadManager::GetUpdateInfo(const ModelConfig &modelConfig, ModelDownloadInfo &info)

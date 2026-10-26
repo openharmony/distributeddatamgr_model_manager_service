@@ -41,23 +41,23 @@ class IModelManagerService : public IRemoteBroker {
 public:
     DECLARE_INTERFACE_DESCRIPTOR(u"OHOS.ModelManagerService.IModelManagerService");
 
-    virtual ErrCode RegisterModelUpdateCallback(const ModelDownloadInfo &info,
+    virtual ErrCode RegisterStatusCallback(const ModelDownloadInfo &info,
                                                 const sptr<IModelStatusCallback> &statusCallback) = 0;
-    virtual ErrCode GetInstallModelInfo(const std::string &modelName, ModelDownloadInfo &modelInfo) = 0;
-    virtual ErrCode DownloadModel(const ModelDownloadInfo &modelInfo) = 0;
-    virtual ErrCode TriggerAuthDownload(const ModelDownloadInfo &modelInfo, int32_t callerPid,
+    virtual ErrCode GetInstallInfo(const std::string &modelName, ModelDownloadInfo &modelInfo) = 0;
+    virtual ErrCode Download(const ModelDownloadInfo &modelInfo) = 0;
+    virtual ErrCode DownloadByCaller(const ModelDownloadInfo &modelInfo, int32_t callerPid,
                                     uint32_t callerTokenId) = 0;
     virtual ErrCode Cancel(const ModelDownloadInfo &modelInfo) = 0;
     virtual ErrCode Pause(const ModelDownloadInfo &modelInfo) = 0;
     virtual ErrCode Resume(const ModelDownloadInfo &modelInfo) = 0;
-    virtual bool CheckModelUpdate(ModelDownloadInfo &info, bool isUpdateAvailable) = 0;
+    virtual bool CheckUpdate(ModelDownloadInfo &info, bool isUpdateAvailable) = 0;
     virtual ErrCode LoadModel(const std::string &modelName, const MmsModelRuntimeConfig &config) = 0;
     virtual ErrCode RunModel(const std::string &modelName, const std::vector<std::vector<uint8_t>> &input,
                              std::vector<std::vector<float>> &output) = 0;
     virtual ErrCode RunModel(const std::string &modelName, int inputFd, int32_t inputSize, int outputFd,
                              int32_t outputSize) = 0;
     virtual ErrCode UnloadModel(const std::string &modelName) = 0;
-    virtual ErrCode NotifyDownloadAuthResult(const ModelDownloadInfo &info, int32_t authResult) = 0;
+    virtual ErrCode DownloadByAuth(const ModelDownloadInfo &info, int32_t authResult) = 0;
     static constexpr int VECTOR_MAX_SIZE = 102400;
     static constexpr int SET_MAX_SIZE = 102400;
     static constexpr int MAP_MAX_SIZE = 102400;

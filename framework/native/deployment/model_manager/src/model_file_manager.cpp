@@ -247,20 +247,6 @@ int32_t ModelFileManager::CheckModelInfoAndState(const ModelDownloadInfo &info, 
 
 int32_t ModelFileManager::CheckDownloadParam(const ModelDownloadInfo &info)
 {
-    ScreenControl control = info.GetScreenControl();
-    if (control == ScreenControl::SCREEN_BOTH) {
-        return static_cast<int32_t>(MMSError::E_OK);
-    }
-    bool isScreenOn = MmsCommonEventManager::GetInstance().IsScreenOn();
-    if (control == ScreenControl::SCREEN_ON_ONLY && !isScreenOn) {
-        MMS_LOGE("Screen off, not allow screen off download or resume");
-        return static_cast<int32_t>(MMSError::E_INVALID_PARAM);
-    }
-    if (control == ScreenControl::SCREEN_OFF_ONLY && isScreenOn) {
-        MMS_LOGE("Screen on, not allow screen on download or resume");
-        return static_cast<int32_t>(MMSError::E_INVALID_PARAM);
-    }
-
     return static_cast<int32_t>(MMSError::E_OK);
 }
 
@@ -319,7 +305,7 @@ bool ModelFileManager::CheckModelNeedUpdate(ModelDownloadInfo &info)
     MMS_CHECK_RETURN_LOGE(ret != static_cast<int32_t>(MMSError::MANAGE_E_MODEL_TYPE_NOT_FOUND), false,
                            "Model not support");
 
-    if (info.GetNetworkType() == NetworkType::NETWORK_WIFI &&
+    if (romConfig.network == NetworkType::NETWORK_WIFI &&
         CommonUtils::CheckWlanState() != static_cast<int32_t>(MMSError::E_OK)) {
         MMS_LOGE("WLAN not available for model: %{public}s", modelName.c_str());
         return false;
@@ -424,14 +410,14 @@ int32_t ModelFileManager::DownloadModelInner(const ModelDownloadInfo &info, bool
     }
 
     ModelDownloadInfo modelInfo(info.GetName());
-    modelInfo.SetNetworkType(info.GetNetworkType());
+
     if (modelNewVersions_[info.GetName()].empty() && !CheckModelNeedUpdate(modelInfo)) {
         MMS_LOGE("No new version model to download");
         return static_cast<int32_t>(MMSError::MANAGE_E_MODEL_NO_NEW_VERSION);
     }
 
     // CELLULAR_AND_WIFI mode requires auth, trigger dialog if not authorized
-    if (!skipAuth && info.GetNetworkType() == NetworkType::NETWORK_CELLULAR_AND_WIFI) {
+    if (!skipAuth && romConfig.network == NetworkType::NETWORK_CELLULAR_AND_WIFI) {
         int32_t currentUserId = MmsCommonEventManager::GetInstance().GetActiveUserId();
         if (!ModelAuthManager::GetInstance().IsAuthorized(info.GetName(), currentUserId)) {
             int32_t authRet = ModelAuthManager::GetInstance().RequestAuthViaDialog(
@@ -442,8 +428,6 @@ int32_t ModelFileManager::DownloadModelInner(const ModelDownloadInfo &info, bool
         MMS_LOGI("Auth already granted for %{public}s, proceed with download", info.GetName().c_str());
     }
 
-    romConfig.network = info.GetNetworkType();
-    romConfig.screen = info.GetScreenControl();
     romConfig.modelVersionCode = modelNewVersions_[info.GetName()];
     if (romConfig.updateType == UpdateType::PLUGIN) {
             romConfig.downloadPath =
@@ -534,8 +518,6 @@ int32_t ModelFileManager::Resume(const ModelDownloadInfo &info)
         MMS_LOGI("Model no need resume");
         return static_cast<int32_t>(MMSError::E_INVALID_STATE);
     }
-    romConfig.network = info.GetNetworkType();
-    romConfig.screen = info.GetScreenControl();
     romConfig.modelVersionCode = modelNewVersions_[info.GetName()];
 
     if (romConfig.updateType == UpdateType::PLUGIN) {
@@ -550,7 +532,7 @@ int32_t ModelFileManager::Resume(const ModelDownloadInfo &info)
     return static_cast<int32_t>(MMSError::E_OK);
 }
 
-int32_t ModelFileManager::RegisterModelUpdateCallback(const ModelDownloadInfo &info,
+int32_t ModelFileManager::RegisterStatusCallback(const ModelDownloadInfo &info,
                                                       const sptr<IModelStatusCallback> &statusCallback)
 {
     if (info.GetName().empty() || statusCallback == nullptr) {

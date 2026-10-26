@@ -17,5 +17,5 @@ package OHOS.ModelManagerService;
 interface_token OHOS.ModelManagerService.IAuthResultCallback;
 
 [callback] interface IAuthResultCallback {
-    void NotifyAuthResult([in] String modelName, [in] int authResult, [in] int screenControl);
+    void NotifyAuthResult([in] String modelName, [in] int authResult);
 }

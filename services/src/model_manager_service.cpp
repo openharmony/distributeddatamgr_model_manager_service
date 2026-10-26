@@ -122,7 +122,7 @@ void ModelManagerService::ClientDeathRecipient::OnRemoteDied(const wptr<IRemoteO
     }
 }
 
-int32_t ModelManagerService::RegisterModelUpdateCallback(const ModelDownloadInfo &info,
+int32_t ModelManagerService::RegisterStatusCallback(const ModelDownloadInfo &info,
                                                                     const sptr<IModelStatusCallback> &statusCallback)
 {
     MMS_CHECK_RETURN_LOGE(isInitialized_, static_cast<int32_t>(MMSError::E_NOT_INIT), "Mms Service not init");
@@ -139,7 +139,7 @@ int32_t ModelManagerService::RegisterModelUpdateCallback(const ModelDownloadInfo
         return ret;
     }
 
-    ret = ModelFileManager::GetInstance().RegisterModelUpdateCallback(info, ServiceCallbackManager::GetInstance());
+    ret = ModelFileManager::GetInstance().RegisterStatusCallback(info, ServiceCallbackManager::GetInstance());
     if (ret != static_cast<int32_t>(MMSError::E_OK)) {
         MMS_LOGW("Register ServiceCallbackManager to file_manager failed, ret=%{public}d", ret);
         ServiceCallbackManager::GetInstance()->UnregisterCallback(pid, info.GetName());
@@ -158,7 +158,7 @@ int32_t ModelManagerService::RegisterModelUpdateCallback(const ModelDownloadInfo
     return static_cast<int32_t>(MMSError::E_OK);
 }
 
-int32_t ModelManagerService::CheckModelUpdate(ModelDownloadInfo &modelInfo, bool &isUpdateAvailable)
+int32_t ModelManagerService::CheckUpdate(ModelDownloadInfo &modelInfo, bool &isUpdateAvailable)
 {
     MMS_CHECK_RETURN_LOGE(isInitialized_, static_cast<int32_t>(MMSError::E_NOT_INIT), "Mms Service not init");
     MMS_CHECK_RETURN_LOGE(VerifyOtaPermission(), static_cast<int32_t>(MMSError::E_NO_PERMISSION),
@@ -169,17 +169,17 @@ int32_t ModelManagerService::CheckModelUpdate(ModelDownloadInfo &modelInfo, bool
     return static_cast<int32_t>(MMSError::E_OK);
 }
 
-int32_t ModelManagerService::GetInstallModelInfo(const std::string &modelName, ModelDownloadInfo &modelInfo)
+int32_t ModelManagerService::GetInstallInfo(const std::string &modelName, ModelDownloadInfo &modelInfo)
 {
     MMS_CHECK_RETURN_LOGE(isInitialized_, static_cast<int32_t>(MMSError::E_NOT_INIT), "Mms Service not init");
     MMS_CHECK_RETURN_LOGE(VerifyOtaPermission(), static_cast<int32_t>(MMSError::E_NO_PERMISSION),
                            "Check permission failed");
 
-    MMS_LOGI("GetInstallModelInfo modelName=%{public}s", modelName.c_str());
+    MMS_LOGI("GetInstallInfo modelName=%{public}s", modelName.c_str());
     return ModelFileManager::GetInstance().GetInstallModelInfo(modelName, modelInfo);
 }
 
-int32_t ModelManagerService::DownloadModel(const ModelDownloadInfo &modelInfo)
+int32_t ModelManagerService::Download(const ModelDownloadInfo &modelInfo)
 {
     MMS_CHECK_RETURN_LOGE(isInitialized_, static_cast<int32_t>(MMSError::E_NOT_INIT), "Mms Service not init");
     MMS_CHECK_RETURN_LOGE(VerifyOtaPermission(), static_cast<int32_t>(MMSError::E_NO_PERMISSION),
@@ -189,14 +189,14 @@ int32_t ModelManagerService::DownloadModel(const ModelDownloadInfo &modelInfo)
     return ModelFileManager::GetInstance().DownloadModel(modelInfo);
 }
 
-int32_t ModelManagerService::TriggerAuthDownload(const ModelDownloadInfo &modelInfo, int32_t callerPid,
+int32_t ModelManagerService::DownloadByCaller(const ModelDownloadInfo &modelInfo, int32_t callerPid,
     uint32_t callerTokenId)
 {
     MMS_CHECK_RETURN_LOGE(isInitialized_, static_cast<int32_t>(MMSError::E_NOT_INIT), "Mms Service not init");
     MMS_CHECK_RETURN_LOGE(VerifyAuthPermission(), static_cast<int32_t>(MMSError::E_NO_PERMISSION),
                            "Check permission failed");
 
-    MMS_LOGI("TriggerAuthDownload modelName=%{public}s, callerPid=%{public}d", modelInfo.GetName().c_str(), callerPid);
+    MMS_LOGI("DownloadByCaller modelName=%{public}s, callerPid=%{public}d", modelInfo.GetName().c_str(), callerPid);
     return ModelFileManager::GetInstance().TriggerAuthDownload(modelInfo, callerPid, callerTokenId);
 }
 
@@ -239,7 +239,7 @@ bool ModelManagerService::VerifyAuthPermission()
     return true;
 }
 
-int32_t ModelManagerService::NotifyDownloadAuthResult(const ModelDownloadInfo &info,
+int32_t ModelManagerService::DownloadByAuth(const ModelDownloadInfo &info,
     int32_t authResult)
 {
     MMS_CHECK_RETURN_LOGE(isInitialized_, static_cast<int32_t>(MMSError::E_NOT_INIT), "Mms Service not init");
@@ -253,12 +253,11 @@ int32_t ModelManagerService::NotifyDownloadAuthResult(const ModelDownloadInfo &i
         return static_cast<int32_t>(MMSError::E_INVALID_PARAM);
     }
 
-    MMS_LOGI("NotifyDownloadAuthResult modelName=%{public}s, authResult=%{public}d",
+    MMS_LOGI("DownloadByAuth modelName=%{public}s, authResult=%{public}d",
               info.GetName().c_str(), authResult);
     int32_t userId = MmsCommonEventManager::GetInstance().GetActiveUserId();
     std::string reqKey = ModelAuthManager::MakeAuthKey(info.GetName(), userId);
-    return ModelAuthManager::GetInstance().HandleAuthResult(
-        reqKey, authResult, static_cast<int32_t>(info.GetScreenControl()));
+    return ModelAuthManager::GetInstance().HandleAuthResult(reqKey, authResult);
 }
 
 int32_t ModelManagerService::LoadModel(const std::string &modelName, const MmsModelRuntimeConfig &config)

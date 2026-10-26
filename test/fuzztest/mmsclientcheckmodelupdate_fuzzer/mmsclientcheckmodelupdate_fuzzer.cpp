@@ -32,7 +32,7 @@ void MmsClientCheckModelUpdateFuzz(FuzzedDataProvider &provider)
     ModelDownloadInfo modelInfo(name);
 
     MMSClient &client = MMSClient::GetInstance();
-    client.CheckModelUpdate(modelInfo);
+    client.CheckUpdate(modelInfo);
 }
 
 }  // namespace OHOS

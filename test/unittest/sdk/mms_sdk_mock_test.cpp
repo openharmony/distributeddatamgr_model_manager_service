@@ -53,18 +53,18 @@ public:
 class ModelManagerServiceStub : public IRemoteStub<IModelManagerService> {
 public:
 
-    int32_t DownloadModel(const ModelDownloadInfo& modelInfo) override
+    int32_t Download(const ModelDownloadInfo& modelInfo) override
     {
         return static_cast<int32_t>(MMSError::E_OK);
     }
 
-    int32_t RegisterModelUpdateCallback(const ModelDownloadInfo &info,
+    int32_t RegisterStatusCallback(const ModelDownloadInfo &info,
         const sptr<IModelStatusCallback> &statusCallback) override
     {
         return static_cast<int32_t>(MMSError::E_OK);
     }
 
-    int32_t GetInstallModelInfo(const std::string &modelName, ModelDownloadInfo &modelInfo) override
+    int32_t GetInstallInfo(const std::string &modelName, ModelDownloadInfo &modelInfo) override
     {
         return static_cast<int32_t>(MMSError::E_OK);
     }
@@ -84,7 +84,7 @@ public:
         return static_cast<int32_t>(MMSError::E_OK);
     }
 
-    bool CheckModelUpdate(ModelDownloadInfo &info, bool isUpdateAvailable) override
+    bool CheckUpdate(ModelDownloadInfo &info, bool isUpdateAvailable) override
     {
         return true;
     }
@@ -154,14 +154,14 @@ HWTEST_F(MmsSdkMockTest, InvalidModelNameTest001, TestSize.Level1)
 {
     MMS_LOGI("start InvalidModelNameTest001");
     ModelDownloadInfo modelInfo;
-    bool update = MMSClient::GetInstance().CheckModelUpdate(modelInfo);
+    bool update = MMSClient::GetInstance().CheckUpdate(modelInfo);
     EXPECT_FALSE(update);
 
     sptr<IModelStatusCallback> statusCallback = new ModelStatusCallbackImpl();
-    int32_t ret = MMSClient::GetInstance().RegisterModelUpdateCallback(modelInfo, statusCallback);
+    int32_t ret = MMSClient::GetInstance().RegisterStatusCallback(modelInfo, statusCallback);
     EXPECT_EQ(ret, static_cast<int32_t>(MMSError::E_INVALID_PARAM));
 
-    ret = MMSClient::GetInstance().DownloadModel(modelInfo);
+    ret = MMSClient::GetInstance().Download(modelInfo);
     EXPECT_EQ(ret, static_cast<int32_t>(MMSError::E_INVALID_PARAM));
 
     ret = MMSClient::GetInstance().Cancel(modelInfo);
@@ -170,10 +170,10 @@ HWTEST_F(MmsSdkMockTest, InvalidModelNameTest001, TestSize.Level1)
     ret = MMSClient::GetInstance().Pause(modelInfo);
     EXPECT_EQ(ret, static_cast<int32_t>(MMSError::E_INVALID_PARAM));
 
-    ret = MMSClient::GetInstance().GetInstallModelInfo("", modelInfo);
+    ret = MMSClient::GetInstance().GetInstallInfo("", modelInfo);
     EXPECT_EQ(ret, static_cast<int32_t>(MMSError::E_INVALID_PARAM));
 
-    ret = MMSClient::GetInstance().TriggerAuthDownload(modelInfo, 1000, 0);
+    ret = MMSClient::GetInstance().DownloadByCaller(modelInfo, 1000, 0);
     EXPECT_EQ(ret, static_cast<int32_t>(MMSError::E_INVALID_PARAM));
 }
 
@@ -190,16 +190,16 @@ HWTEST_F(MmsSdkMockTest, ValidModelNameTest001, TestSize.Level1)
     ModelDownloadInfo modelInfo(MSDP_BERT_NAME);
 
     sptr<IModelStatusCallback> statusCallback = new ModelStatusCallbackImpl();
-    int32_t ret = MMSClient::GetInstance().RegisterModelUpdateCallback(modelInfo, statusCallback);
+    int32_t ret = MMSClient::GetInstance().RegisterStatusCallback(modelInfo, statusCallback);
     EXPECT_EQ(ret, static_cast<int32_t>(MMSError::E_NULL_POINTER));
 
-    ret = MMSClient::GetInstance().RegisterModelUpdateCallback(modelInfo, nullptr);
+    ret = MMSClient::GetInstance().RegisterStatusCallback(modelInfo, nullptr);
     EXPECT_EQ(ret, static_cast<int32_t>(MMSError::E_NULL_POINTER));
 
-    ret = MMSClient::GetInstance().RegisterModelUpdateCallback(modelInfo, statusCallback);
+    ret = MMSClient::GetInstance().RegisterStatusCallback(modelInfo, statusCallback);
     EXPECT_EQ(ret, static_cast<int32_t>(MMSError::E_NULL_POINTER));
 
-    ret = MMSClient::GetInstance().DownloadModel(modelInfo);
+    ret = MMSClient::GetInstance().Download(modelInfo);
     EXPECT_EQ(ret, static_cast<int32_t>(MMSError::E_NULL_POINTER));
 
     ret = MMSClient::GetInstance().Cancel(modelInfo);
@@ -208,10 +208,10 @@ HWTEST_F(MmsSdkMockTest, ValidModelNameTest001, TestSize.Level1)
     ret = MMSClient::GetInstance().Pause(modelInfo);
     EXPECT_EQ(ret, static_cast<int32_t>(MMSError::E_NULL_POINTER));
 
-    ret = MMSClient::GetInstance().GetInstallModelInfo(MSDP_BERT_NAME, modelInfo);
+    ret = MMSClient::GetInstance().GetInstallInfo(MSDP_BERT_NAME, modelInfo);
     EXPECT_EQ(ret, static_cast<int32_t>(MMSError::E_NULL_POINTER));
 
-    ret = MMSClient::GetInstance().TriggerAuthDownload(modelInfo, 1000, 0);
+    ret = MMSClient::GetInstance().DownloadByCaller(modelInfo, 1000, 0);
     EXPECT_EQ(ret, static_cast<int32_t>(MMSError::E_NULL_POINTER));
 }
 

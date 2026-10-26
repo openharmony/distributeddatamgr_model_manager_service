@@ -53,7 +53,7 @@ void MMSClient::RunUpdateChecker()
     std::lock_guard<std::mutex> lock(mutex_);
     for (const auto& modelName : registeredModels_) {
         ModelDownloadInfo info(modelName);
-        if (CheckModelUpdate(info)) {
+        if (CheckUpdate(info)) {
             MMS_LOGI("AutoCheckUpdate modelName: %{public}s need update", modelName.c_str());
             mmsModelCallback_->OnModelStatusChanged(static_cast<int32_t>(MMSError::E_OK), info);
         }
@@ -85,28 +85,18 @@ void MMSClient::StartAutoCheckUpdate(const std::string &modelName)
     }
 }
 
-int32_t MMSClient::CheckWlanState(const ModelDownloadInfo &info)
-{
-    if (info.GetNetworkType() != NetworkType::NETWORK_WIFI) {
-        return static_cast<int32_t>(MMSError::E_OK);
-    }
-    return CommonUtils::CheckWlanState();
-}
-
-bool MMSClient::CheckModelUpdate(ModelDownloadInfo &modelInfo)
+bool MMSClient::CheckUpdate(ModelDownloadInfo &modelInfo)
 {
     if (modelInfo.GetName().empty()) {
-        MMS_LOGE("CheckModelUpdate failed: modelName is empty");
+        MMS_LOGE("CheckUpdate failed: modelName is empty");
         return false;
     }
-    MMS_CHECK_RETURN_LOGE(CheckWlanState(modelInfo) == static_cast<int32_t>(MMSError::E_OK), false,
-        "Network not available for model: %{public}s", modelInfo.GetName().c_str());
     auto proxy = MMSManager::GetInstance().GetMMSProxy();
     MMS_CHECK_NULL_RETURN(proxy, false);
     bool isUpdateAvailable = false;
-    int32_t ret = proxy->CheckModelUpdate(modelInfo, isUpdateAvailable);
+    int32_t ret = proxy->CheckUpdate(modelInfo, isUpdateAvailable);
     if (ret != static_cast<int32_t>(MMSError::E_OK)) {
-        MMS_LOGE("CheckModelUpdate failed, ret=%{public}d", ret);
+        MMS_LOGE("CheckUpdate failed, ret=%{public}d", ret);
         return false;
     }
 
@@ -117,27 +107,27 @@ int32_t MMSClient::RegisterSdkCallback(const ModelDownloadInfo &info, sptr<IMode
 {
     std::lock_guard<std::mutex> lock(mutex_);
     if (mmsModelCallback_ == nullptr) {
-        MMS_LOGE("RegisterModelUpdateCallback failed: mmsModelCallback_ is null");
+        MMS_LOGE("RegisterStatusCallback failed: mmsModelCallback_ is null");
         return static_cast<int32_t>(MMSError::E_NULL_POINTER);
     }
-    return proxy->RegisterModelUpdateCallback(info, mmsModelCallback_);
+    return proxy->RegisterStatusCallback(info, mmsModelCallback_);
 }
 
-int32_t MMSClient::RegisterModelUpdateCallback(const ModelDownloadInfo &info,
+int32_t MMSClient::RegisterStatusCallback(const ModelDownloadInfo &info,
     const sptr<IModelStatusCallback> &statusCallback)
 {
     if (info.GetName().empty()) {
-        MMS_LOGE("RegisterModelUpdateCallback failed: modelName is empty");
+        MMS_LOGE("RegisterStatusCallback failed: modelName is empty");
         return static_cast<int32_t>(MMSError::E_INVALID_PARAM);
     }
     if (statusCallback == nullptr) {
-        MMS_LOGE("RegisterModelUpdateCallback failed: statusCallback is null");
+        MMS_LOGE("RegisterStatusCallback failed: statusCallback is null");
         return static_cast<int32_t>(MMSError::E_NULL_POINTER);
     }
 
     std::lock_guard<std::mutex> lock(mutex_);
     if (mmsModelCallback_ == nullptr) {
-        MMS_LOGE("RegisterModelUpdateCallback failed: mmsModelCallback_ is null");
+        MMS_LOGE("RegisterStatusCallback failed: mmsModelCallback_ is null");
         return static_cast<int32_t>(MMSError::E_NULL_POINTER);
     }
     mmsModelCallback_->RegisterCallback(info.GetName(), statusCallback);
@@ -146,55 +136,32 @@ int32_t MMSClient::RegisterModelUpdateCallback(const ModelDownloadInfo &info,
     auto proxy = MMSManager::GetInstance().GetMMSProxy();
     MMS_CHECK_NULL_RETURN(proxy, static_cast<int32_t>(MMSError::E_NULL_POINTER));
 
-    int32_t ret = proxy->RegisterModelUpdateCallback(info, mmsModelCallback_);
+    int32_t ret = proxy->RegisterStatusCallback(info, mmsModelCallback_);
     MMS_CHECK_RETURN_LOGE(ret == static_cast<int32_t>(MMSError::E_OK), ret,
-        "RegisterModelUpdateCallback failed, ret=%{public}d", ret);
+        "RegisterStatusCallback failed, ret=%{public}d", ret);
     return static_cast<int32_t>(MMSError::E_OK);
 }
 
-int32_t MMSClient::GetInstallModelInfo(const std::string &modelName, ModelDownloadInfo &info)
+int32_t MMSClient::GetInstallInfo(const std::string &modelName, ModelDownloadInfo &info)
 {
     if (modelName.empty()) {
-        MMS_LOGE("GetInstallModelInfo failed: modelName is empty");
+        MMS_LOGE("GetInstallInfo failed: modelName is empty");
         return static_cast<int32_t>(MMSError::E_INVALID_PARAM);
     }
 
     auto proxy = MMSManager::GetInstance().GetMMSProxy();
     MMS_CHECK_NULL_RETURN(proxy, static_cast<int32_t>(MMSError::E_NULL_POINTER));
 
-    int32_t ret = proxy->GetInstallModelInfo(modelName, info);
+    int32_t ret = proxy->GetInstallInfo(modelName, info);
     MMS_CHECK_RETURN_LOGE(ret == static_cast<int32_t>(MMSError::E_OK), ret,
-        "GetInstallModelInfo failed, ret=%{public}d", ret);
+        "GetInstallInfo failed, ret=%{public}d", ret);
     return static_cast<int32_t>(MMSError::E_OK);
 }
 
-int32_t MMSClient::DownloadModel(const ModelDownloadInfo &info)
+int32_t MMSClient::Download(const ModelDownloadInfo &info)
 {
     if (info.GetName().empty()) {
-        MMS_LOGE("DownloadModel failed: modelName is empty");
-        return static_cast<int32_t>(MMSError::E_INVALID_PARAM);
-    }
-    int32_t ret = CheckWlanState(info);
-    MMS_CHECK_RETURN_LOGE(ret == static_cast<int32_t>(MMSError::E_OK), ret,
-        "Network not available for model: %{public}s", info.GetName().c_str());
-
-    auto proxy = MMSManager::GetInstance().GetMMSProxy();
-    MMS_CHECK_NULL_RETURN(proxy, static_cast<int32_t>(MMSError::E_NULL_POINTER));
-
-    ret = RegisterSdkCallback(info, proxy);
-    MMS_CHECK_RETURN_LOGE(ret == static_cast<int32_t>(MMSError::E_OK), ret, "Register sdk callback failed");
-
-    ret = proxy->DownloadModel(info);
-    MMS_CHECK_RETURN_LOGE(ret == static_cast<int32_t>(MMSError::E_OK), ret,
-        "DownloadModel failed, ret=%{public}d", ret);
-    MMSManager::GetInstance().SetModelIsTriggerDownload(info, true);
-    return static_cast<int32_t>(MMSError::E_OK);
-}
-
-int32_t MMSClient::TriggerAuthDownload(const ModelDownloadInfo &info, int32_t callerPid, uint32_t callerTokenId)
-{
-    if (info.GetName().empty()) {
-        MMS_LOGE("TriggerAuthDownload failed: modelName is empty");
+        MMS_LOGE("Download failed: modelName is empty");
         return static_cast<int32_t>(MMSError::E_INVALID_PARAM);
     }
 
@@ -204,9 +171,29 @@ int32_t MMSClient::TriggerAuthDownload(const ModelDownloadInfo &info, int32_t ca
     int32_t ret = RegisterSdkCallback(info, proxy);
     MMS_CHECK_RETURN_LOGE(ret == static_cast<int32_t>(MMSError::E_OK), ret, "Register sdk callback failed");
 
-    ret = proxy->TriggerAuthDownload(info, callerPid, callerTokenId);
+    ret = proxy->Download(info);
     MMS_CHECK_RETURN_LOGE(ret == static_cast<int32_t>(MMSError::E_OK), ret,
-        "TriggerAuthDownload failed, ret=%{public}d", ret);
+        "Download failed, ret=%{public}d", ret);
+    MMSManager::GetInstance().SetModelIsTriggerDownload(info, true);
+    return static_cast<int32_t>(MMSError::E_OK);
+}
+
+int32_t MMSClient::DownloadByCaller(const ModelDownloadInfo &info, int32_t callerPid, uint32_t callerTokenId)
+{
+    if (info.GetName().empty()) {
+        MMS_LOGE("DownloadByCaller failed: modelName is empty");
+        return static_cast<int32_t>(MMSError::E_INVALID_PARAM);
+    }
+
+    auto proxy = MMSManager::GetInstance().GetMMSProxy();
+    MMS_CHECK_NULL_RETURN(proxy, static_cast<int32_t>(MMSError::E_NULL_POINTER));
+
+    int32_t ret = RegisterSdkCallback(info, proxy);
+    MMS_CHECK_RETURN_LOGE(ret == static_cast<int32_t>(MMSError::E_OK), ret, "Register sdk callback failed");
+
+    ret = proxy->DownloadByCaller(info, callerPid, callerTokenId);
+    MMS_CHECK_RETURN_LOGE(ret == static_cast<int32_t>(MMSError::E_OK), ret,
+        "DownloadByCaller failed, ret=%{public}d", ret);
     MMSManager::GetInstance().SetModelIsTriggerDownload(info, true);
     return static_cast<int32_t>(MMSError::E_OK);
 }
@@ -247,18 +234,18 @@ int32_t MMSClient::Pause(const ModelDownloadInfo &info)
     return static_cast<int32_t>(MMSError::E_OK);
 }
 
-int32_t MMSClient::NotifyDownloadAuthResult(const ModelDownloadInfo &info, int32_t authResult)
+int32_t MMSClient::DownloadByAuth(const ModelDownloadInfo &info, DownloadAuthResult authResult)
 {
     if (info.GetName().empty()) {
-        MMS_LOGE("NotifyDownloadAuthResult failed: modelName is empty");
+        MMS_LOGE("DownloadByAuth failed: modelName is empty");
         return static_cast<int32_t>(MMSError::E_INVALID_PARAM);
     }
     auto proxy = MMSManager::GetInstance().GetMMSProxy();
     MMS_CHECK_NULL_RETURN(proxy, static_cast<int32_t>(MMSError::E_NULL_POINTER));
 
-    int32_t ret = proxy->NotifyDownloadAuthResult(info, authResult);
+    int32_t ret = proxy->DownloadByAuth(info, static_cast<int32_t>(authResult));
     MMS_CHECK_RETURN_LOGE(ret == static_cast<int32_t>(MMSError::E_OK), ret,
-        "NotifyDownloadAuthResult failed, ret=%{public}d", ret);
+        "DownloadByAuth failed, ret=%{public}d", ret);
     return static_cast<int32_t>(MMSError::E_OK);
 }
 
@@ -268,9 +255,7 @@ int32_t MMSClient::Resume(const ModelDownloadInfo &info)
         MMS_LOGE("Resume failed: modelName is empty");
         return static_cast<int32_t>(MMSError::E_INVALID_PARAM);
     }
-    int32_t ret = CheckWlanState(info);
-    MMS_CHECK_RETURN_LOGE(ret == static_cast<int32_t>(MMSError::E_OK), ret,
-        "Network not available for model: %{public}s", info.GetName().c_str());
+    int32_t ret = static_cast<int32_t>(MMSError::E_OK);
 
     auto proxy = MMSManager::GetInstance().GetMMSProxy();
     MMS_CHECK_NULL_RETURN(proxy, static_cast<int32_t>(MMSError::E_NULL_POINTER));

@@ -110,21 +110,10 @@ void MMSManager::ProcessSwitched()
             continue;
         }
         ModelDownloadInfo modelInfo = info.modelInfo;
-        // For cellular downloads, do not resume if the new user is not authorized.
-        if (modelInfo.GetNetworkType() == NetworkType::NETWORK_CELLULAR_AND_WIFI && !info.isAuth) {
-            MMS_LOGI("User switched, skip cellular download (no auth): %{public}s",
-                      modelInfo.GetName().c_str());
-            continue;
-        }
-        ScreenControl control = modelInfo.GetScreenControl();
-        if ((control == ScreenControl::SCREEN_ON_ONLY && !isScreenOn_) ||
-            (control == ScreenControl::SCREEN_OFF_ONLY && isScreenOn_)) {
-            continue;
-        }
         auto task = [modelInfo](const std::string &name) {
-            int32_t ret = MMSClient::GetInstance().DownloadModel(modelInfo);
+            int32_t ret = MMSClient::GetInstance().Download(modelInfo);
             if (ret != static_cast<int32_t>(MMSError::E_OK)) {
-                MMS_LOGW("SDK Process switched, DownloadModel: %{public}s failed",
+                MMS_LOGW("SDK Process switched, Download: %{public}s failed",
                           modelInfo.GetName().c_str());
                 return;
             }
@@ -156,22 +145,11 @@ void MMSManager::ProcessDownLoadWithScreen(bool isScreenOn)
             continue;
         }
         ModelDownloadInfo modelInfo = info.modelInfo;
-        // For cellular downloads, skip if the current user is not authorized.
-        if (modelInfo.GetNetworkType() == NetworkType::NETWORK_CELLULAR_AND_WIFI && !info.isAuth) {
-            MMS_LOGI("Screen/wifi event, skip cellular download (no auth): %{public}s",
-                      modelInfo.GetName().c_str());
-            continue;
-        }
-        ScreenControl control = modelInfo.GetScreenControl();
-        if ((control == ScreenControl::SCREEN_ON_ONLY && !isScreenOn) ||
-            (control == ScreenControl::SCREEN_OFF_ONLY && isScreenOn)) {
-                continue;
-        }
         // Start async task to resume
         auto task = [modelInfo](const std::string &name) {
-            int32_t ret = MMSClient::GetInstance().DownloadModel(modelInfo);
+            int32_t ret = MMSClient::GetInstance().Download(modelInfo);
             if (ret != static_cast<int32_t>(MMSError::E_OK)) {
-                MMS_LOGW("SDK Process screen event, DownloadModel: %{public}s failed", modelInfo.GetName().c_str());
+                MMS_LOGW("SDK Process screen event, Download: %{public}s failed", modelInfo.GetName().c_str());
                 return;
             }
             MMS_LOGI("SDK resume success");
@@ -218,28 +196,11 @@ void MMSManager::SetModelIsTriggerDownload(const ModelDownloadInfo &info, bool t
     int32_t userId = MmsCommonEventManager::GetInstance().GetActiveUserId();
     SdkModelInfo sdkInfo = {
         .isTriggerDownload = triggerDownload,
-        .isAuth = false,
         .userId = userId,
         .resumeCount = 0,
         .modelInfo = info
     };
     downloadInfo_[info.GetName()] = sdkInfo;
-}
-
-void MMSManager::SetModelAuth(const std::string &modelName, bool isAuth)
-{
-    int32_t userId = MmsCommonEventManager::GetInstance().GetActiveUserId();
-    if (userId == ERROR_USERID) {
-        MMS_LOGW("SetModelAuth: invalid active user id");
-        return;
-    }
-    std::lock_guard<std::mutex> lock(proxyMutex_);
-    auto it = downloadInfo_.find(modelName);
-    if (it == downloadInfo_.end()) {
-        MMS_LOGW("SetModelAuth: model not found: %{public}s", modelName.c_str());
-        return;
-    }
-    it->second.isAuth = isAuth;
 }
 
 void MMSManager::SubscribeMmsStatusEvent()
@@ -344,24 +305,12 @@ void MMSManager::ResumeDownloadingTask()
                 info.modelInfo.GetName().c_str());
             continue;
         }
-        // For cellular downloads, skip if the user is no longer authorized.
-        if (modelInfo.GetNetworkType() == NetworkType::NETWORK_CELLULAR_AND_WIFI && !info.isAuth) {
-            MMS_LOGW("Service died, skip cellular download (no auth): %{public}s",
-                     info.modelInfo.GetName().c_str());
-            continue;
-        }
-        ScreenControl control = modelInfo.GetScreenControl();
-        // If the conditions for triggering the download are not met, the restoration is not performed.
-        if ((control == ScreenControl::SCREEN_ON_ONLY && !isScreenOn_) ||
-            (control == ScreenControl::SCREEN_OFF_ONLY && isScreenOn_)) {
-                continue;
-        }
         info.resumeCount++;
         // Start async task to resume
         auto task = [modelInfo](const std::string &name) {
-            int32_t ret = MMSClient::GetInstance().DownloadModel(modelInfo);
+            int32_t ret = MMSClient::GetInstance().Download(modelInfo);
             if (ret != static_cast<int32_t>(MMSError::E_OK)) {
-                MMS_LOGW("Service die, DownloadModel: %{public}s failed", modelInfo.GetName().c_str());
+                MMS_LOGW("Service die, Download: %{public}s failed", modelInfo.GetName().c_str());
                 return;
             }
             MMS_LOGI("SDK resume success");

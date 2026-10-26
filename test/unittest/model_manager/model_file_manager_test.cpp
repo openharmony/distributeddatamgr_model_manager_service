@@ -68,7 +68,6 @@ public:
         invalidModel.SetStatus(ModelStatus::READY);
 
         validModel.SetName(VALID_NAME);
-        validModel.SetScreenControl(ScreenControl::SCREEN_BOTH);
 
         // Set up default mock expectations
         EXPECT_CALL(*configMock_, InitModelConfig())
@@ -320,63 +319,12 @@ HWTEST_F(ModelFileManagerTest, ModelFileManagerCheckModelInfoAndState003, TestSi
 }
 
 /**
- * @tc.name: ModelFileManagerCheckDownloadParam001
- * @tc.desc: Test for CheckDownloadParam function
- * @tc.type: FUNC
- * @tc.require: Check download param based on screen state
- */
-HWTEST_F(ModelFileManagerTest, CheckDownloadParam001, TestSize.Level1)
-{
-    ModelFileManager &manager = ModelFileManager::GetInstance();
-    int32_t ret = manager.CheckDownloadParam(invalidModel);
-    EXPECT_EQ(ret, static_cast<int32_t>(MMSError::E_OK));
-}
-
-/**
- * @tc.name: ModelFileManagerCheckDownloadParam002
- * @tc.desc: Test for CheckDownloadParam function
- * @tc.type: FUNC
- * @tc.require: Check download param based on screen state
- */
-HWTEST_F(ModelFileManagerTest, CheckDownloadParam002, TestSize.Level1)
-{
-    ModelFileManager &manager = ModelFileManager::GetInstance();
-    ModelDownloadInfo info(VALID_NAME);
-    info.SetScreenControl(ScreenControl::SCREEN_BOTH);
-
-    // Screen off
-    EXPECT_CALL(*MmsCommonEventManagerMock::GetInstance(), IsScreenOn())
-        .WillRepeatedly(Return(false));
-    int32_t ret = manager.CheckDownloadParam(info);
-    EXPECT_EQ(ret, static_cast<int32_t>(MMSError::E_OK));
-
-    info.SetScreenControl(ScreenControl::SCREEN_OFF_ONLY);
-    ret = manager.CheckDownloadParam(info);
-    EXPECT_EQ(ret, static_cast<int32_t>(MMSError::E_OK));
-
-    info.SetScreenControl(ScreenControl::SCREEN_ON_ONLY);
-    ret = manager.CheckDownloadParam(info);
-    EXPECT_EQ(ret, static_cast<int32_t>(MMSError::E_INVALID_PARAM));
-
-    // Screen on
-    EXPECT_CALL(*MmsCommonEventManagerMock::GetInstance(), IsScreenOn())
-        .WillRepeatedly(Return(true));
-    info.SetScreenControl(ScreenControl::SCREEN_OFF_ONLY);
-    ret = manager.CheckDownloadParam(info);
-    EXPECT_EQ(ret, static_cast<int32_t>(MMSError::E_INVALID_PARAM));
-
-    info.SetScreenControl(ScreenControl::SCREEN_ON_ONLY);
-    ret = manager.CheckDownloadParam(info);
-    EXPECT_EQ(ret, static_cast<int32_t>(MMSError::E_OK));
-}
-
-/**
- * @tc.name: ModelFileManagerGetInstallModelInfo001
- * @tc.desc: Test for GetInstallModelInfo function
+ * @tc.name: ModelFileManagerGetInstallInfo001
+ * @tc.desc: Test for GetInstallInfo function
  * @tc.type: FUNC
  * @tc.require: Get installed model info
  */
-HWTEST_F(ModelFileManagerTest, GetInstallModelInfo001, TestSize.Level1)
+HWTEST_F(ModelFileManagerTest, GetInstallInfo001, TestSize.Level1)
 {
     ModelFileManager &manager = ModelFileManager::GetInstance();
     ModelDownloadInfo info;
@@ -428,19 +376,10 @@ HWTEST_F(ModelFileManagerTest, DownloadModel001, TestSize.Level1)
 HWTEST_F(ModelFileManagerTest, DownloadModel002, TestSize.Level1)
 {
     ModelFileManager &manager = ModelFileManager::GetInstance();
-    validModel.SetScreenControl(ScreenControl::SCREEN_ON_ONLY);
 
-    // Screen is off, so SCREEN_ON_ONLY should fail
-    EXPECT_CALL(*MmsCommonEventManagerMock::GetInstance(), IsScreenOn())
-        .WillRepeatedly(Return(false));
-    int32_t ret = manager.DownloadModel(validModel);
-    EXPECT_EQ(ret, static_cast<int32_t>(MMSError::E_INVALID_PARAM));
-
-    // Reset to SCREEN_BOTH and simulate DOWNLOADING state -> E_OK (already downloading)
-    validModel.SetScreenControl(ScreenControl::SCREEN_BOTH);
     EXPECT_CALL(*ModelStatusManagerMock::GetInstance(), GetModelStatus(VALID_NAME))
         .WillRepeatedly(Return(ModelStatus::DOWNLOADING));
-    ret = manager.DownloadModel(validModel);
+    int32_t ret = manager.DownloadModel(validModel);
     EXPECT_EQ(ret, static_cast<int32_t>(MMSError::E_OK));
 }
 
@@ -509,25 +448,6 @@ HWTEST_F(ModelFileManagerTest, Resume001, TestSize.Level1)
 HWTEST_F(ModelFileManagerTest, Resume002, TestSize.Level1)
 {
     ModelFileManager &manager = ModelFileManager::GetInstance();
-    validModel.SetScreenControl(ScreenControl::SCREEN_ON_ONLY);
-
-    // Screen off, SCREEN_ON_ONLY -> E_INVALID_PARAM
-    EXPECT_CALL(*MmsCommonEventManagerMock::GetInstance(), IsScreenOn())
-        .WillRepeatedly(Return(false));
-    int32_t ret = manager.Resume(validModel);
-    EXPECT_EQ(ret, static_cast<int32_t>(MMSError::E_INVALID_PARAM));
-}
-
-/**
- * @tc.name: ModelFileManagerResume003
- * @tc.desc: Test for Resume function
- * @tc.type: FUNC
- * @tc.require: Resume model download
- */
-HWTEST_F(ModelFileManagerTest, Resume003, TestSize.Level1)
-{
-    ModelFileManager &manager = ModelFileManager::GetInstance();
-    validModel.SetScreenControl(ScreenControl::SCREEN_BOTH);
 
     // READY -> E_INVALID_STATE
     EXPECT_CALL(*ModelStatusManagerMock::GetInstance(), GetModelStatus(VALID_NAME))
@@ -555,41 +475,41 @@ HWTEST_F(ModelFileManagerTest, Resume003, TestSize.Level1)
 }
 
 /**
- * @tc.name: ModelFileManagerRegisterModelUpdateCallback001
- * @tc.desc: Test for RegisterModelUpdateCallback function
+ * @tc.name: ModelFileManagerRegisterStatusCallback001
+ * @tc.desc: Test for RegisterStatusCallback function
  * @tc.type: FUNC
  * @tc.require: Register model update callback
  */
-HWTEST_F(ModelFileManagerTest, RegisterModelUpdateCallback001, TestSize.Level1)
+HWTEST_F(ModelFileManagerTest, RegisterStatusCallback001, TestSize.Level1)
 {
     ModelFileManager &manager = ModelFileManager::GetInstance();
     sptr<IModelStatusCallback> callback = new (std::nothrow) MockModelStatusCallback();
-    int32_t ret = manager.RegisterModelUpdateCallback(invalidModel, callback);
+    int32_t ret = manager.RegisterStatusCallback(invalidModel, callback);
     EXPECT_EQ(ret, static_cast<int32_t>(MMSError::E_MODEL_NOT_SUPPORT));
 
-    ret = manager.RegisterModelUpdateCallback(invalidModel, nullptr);
+    ret = manager.RegisterStatusCallback(invalidModel, nullptr);
     EXPECT_EQ(ret, static_cast<int32_t>(MMSError::E_INVALID_PARAM));
 
     ModelDownloadInfo modelInfo("");
-    ret = manager.RegisterModelUpdateCallback(modelInfo, callback);
+    ret = manager.RegisterStatusCallback(modelInfo, callback);
     EXPECT_EQ(ret, static_cast<int32_t>(MMSError::E_INVALID_PARAM));
 }
 
 /**
- * @tc.name: ModelFileManagerRegisterModelUpdateCallback002
- * @tc.desc: Test for RegisterModelUpdateCallback function
+ * @tc.name: ModelFileManagerRegisterStatusCallback002
+ * @tc.desc: Test for RegisterStatusCallback function
  * @tc.type: FUNC
  * @tc.require: Register model update callback
  */
-HWTEST_F(ModelFileManagerTest, ModelFileManagerRegisterModelUpdateCallback002, TestSize.Level1)
+HWTEST_F(ModelFileManagerTest, ModelFileManagerRegisterStatusCallback002, TestSize.Level1)
 {
     ModelFileManager &manager = ModelFileManager::GetInstance();
 
     sptr<IModelStatusCallback> callback = new (std::nothrow) MockModelStatusCallback();
-    int32_t ret = manager.RegisterModelUpdateCallback(validModel, callback);
+    int32_t ret = manager.RegisterStatusCallback(validModel, callback);
     EXPECT_TRUE(ret == static_cast<int32_t>(MMSError::E_OK));
 
-    ret = manager.RegisterModelUpdateCallback(validModel, callback);
+    ret = manager.RegisterStatusCallback(validModel, callback);
     EXPECT_TRUE(ret == static_cast<int32_t>(MMSError::E_OK));
 }
 
@@ -603,7 +523,7 @@ HWTEST_F(ModelFileManagerTest, DownLoadCallback001, TestSize.Level1)
 {
     ModelFileManager &manager = ModelFileManager::GetInstance();
     sptr<IModelStatusCallback> callback = new (std::nothrow) MockModelStatusCallback();
-    int32_t ret = manager.RegisterModelUpdateCallback(validModel, callback);
+    int32_t ret = manager.RegisterStatusCallback(validModel, callback);
     EXPECT_TRUE(ret == static_cast<int32_t>(MMSError::E_OK));
 
     ModelDownloadInfo invalidInfo = invalidModel;
@@ -631,7 +551,7 @@ HWTEST_F(ModelFileManagerTest, NotifyDownStatusToBusiness001, TestSize.Level1)
     ModelFileManager &manager = ModelFileManager::GetInstance();
     ModelDownloadInfo modelInfo(VALID_NAME);
     sptr<IModelStatusCallback> callback = new (std::nothrow) MockModelStatusCallback();
-    int32_t ret = manager.RegisterModelUpdateCallback(modelInfo, callback);
+    int32_t ret = manager.RegisterStatusCallback(modelInfo, callback);
     EXPECT_TRUE(ret == static_cast<int32_t>(MMSError::E_OK));
 
     ASSERT_NO_FATAL_FAILURE(manager.NotifyDownloadStatusToBusiness(
@@ -670,7 +590,6 @@ HWTEST_F(ModelFileManagerTest, CheckModelNeedUpdate_CellularNetwork_001, TestSiz
 {
     ModelFileManager &manager = ModelFileManager::GetInstance();
     ModelDownloadInfo info(VALID_NAME);
-    info.SetNetworkType(NetworkType::NETWORK_CELLULAR_AND_WIFI);
     bool needUpdate = manager.CheckModelNeedUpdate(info);
     EXPECT_TRUE(needUpdate || !needUpdate);
 }
@@ -679,8 +598,6 @@ HWTEST_F(ModelFileManagerTest, DownloadModel_CloudRomPath_001, TestSize.Level1)
 {
     ModelFileManager &manager = ModelFileManager::GetInstance();
     ModelDownloadInfo info(VALID_NAME);
-    info.SetScreenControl(ScreenControl::SCREEN_BOTH);
-    info.SetNetworkType(NetworkType::NETWORK_CELLULAR_AND_WIFI);
     int32_t ret = manager.DownloadModel(info);
     // With CELLULAR_AND_WIFI and model not authorized path, result depends on auth
     // Just verify it doesn't crash
@@ -692,7 +609,6 @@ HWTEST_F(ModelFileManagerTest, Cancel_CloudRom_001, TestSize.Level1)
 {
     ModelFileManager &manager = ModelFileManager::GetInstance();
     ModelDownloadInfo info(VALID_NAME);
-    info.SetNetworkType(NetworkType::NETWORK_CELLULAR_AND_WIFI);
     int32_t ret = manager.Cancel(info);
     EXPECT_EQ(ret, static_cast<int32_t>(MMSError::E_OK));
 }
@@ -701,7 +617,6 @@ HWTEST_F(ModelFileManagerTest, Pause_CloudRom_001, TestSize.Level1)
 {
     ModelFileManager &manager = ModelFileManager::GetInstance();
     ModelDownloadInfo info(VALID_NAME);
-    info.SetNetworkType(NetworkType::NETWORK_CELLULAR_AND_WIFI);
     int32_t ret = manager.Pause(info);
     EXPECT_TRUE(ret == static_cast<int32_t>(MMSError::E_OK) ||
                 ret == static_cast<int32_t>(MMSError::E_INVALID_STATE) ||
@@ -713,8 +628,6 @@ HWTEST_F(ModelFileManagerTest, Resume_CloudRom_001, TestSize.Level1)
 {
     ModelFileManager &manager = ModelFileManager::GetInstance();
     ModelDownloadInfo info(VALID_NAME);
-    info.SetScreenControl(ScreenControl::SCREEN_BOTH);
-    info.SetNetworkType(NetworkType::NETWORK_CELLULAR_AND_WIFI);
     int32_t ret = manager.Resume(info);
     EXPECT_TRUE(ret == static_cast<int32_t>(MMSError::E_OK) ||
                 ret != static_cast<int32_t>(MMSError::E_OK));
@@ -724,8 +637,6 @@ HWTEST_F(ModelFileManagerTest, Resume_CloudRom_DownloadPaused_001, TestSize.Leve
 {
     ModelFileManager &manager = ModelFileManager::GetInstance();
     ModelDownloadInfo info(VALID_NAME);
-    info.SetScreenControl(ScreenControl::SCREEN_BOTH);
-    info.SetNetworkType(NetworkType::NETWORK_CELLULAR_AND_WIFI);
 
     // Set status to DOWNLOAD_PAUSED
     EXPECT_CALL(*ModelStatusManagerMock::GetInstance(), GetModelStatus(VALID_NAME))
@@ -740,7 +651,7 @@ HWTEST_F(ModelFileManagerTest, DownLoadCallback_ReadyStatus_CloudRom_001, TestSi
 {
     ModelFileManager &manager = ModelFileManager::GetInstance();
     sptr<IModelStatusCallback> callback = new (std::nothrow) MockModelStatusCallback();
-    int32_t ret = manager.RegisterModelUpdateCallback(validModel, callback);
+    int32_t ret = manager.RegisterStatusCallback(validModel, callback);
     if (ret != static_cast<int32_t>(MMSError::E_OK)) {
         return;
     }
@@ -749,18 +660,6 @@ HWTEST_F(ModelFileManagerTest, DownLoadCallback_ReadyStatus_CloudRom_001, TestSi
     cloudRomInfo.SetStatus(ModelStatus::READY);
     cloudRomInfo.SetVersion("2.0.0");
     ASSERT_NO_FATAL_FAILURE(manager.DownLoadCallback(static_cast<int32_t>(MMSError::E_OK), cloudRomInfo));
-}
-
-HWTEST_F(ModelFileManagerTest, CheckDownloadParam_ScreenBoth_Cellular_001, TestSize.Level1)
-{
-    ModelFileManager &manager = ModelFileManager::GetInstance();
-    ModelDownloadInfo info(VALID_NAME);
-    info.SetScreenControl(ScreenControl::SCREEN_BOTH);
-    info.SetNetworkType(NetworkType::NETWORK_CELLULAR_AND_WIFI);
-    EXPECT_CALL(*MmsCommonEventManagerMock::GetInstance(), IsScreenOn())
-        .WillRepeatedly(Return(false));
-    int32_t ret = manager.CheckDownloadParam(info);
-    EXPECT_EQ(ret, static_cast<int32_t>(MMSError::E_OK));
 }
 
 }  // namespace ModelManagerService

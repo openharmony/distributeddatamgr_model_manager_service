@@ -21,23 +21,23 @@ using OHOS::HiviewDFX::HiLog;
 namespace OHOS {
 namespace ModelManagerService {
 
-ErrCode ModelManagerServiceProxy::RegisterModelUpdateCallback(const ModelDownloadInfo &info,
+ErrCode ModelManagerServiceProxy::RegisterStatusCallback(const ModelDownloadInfo &info,
                                                                   const sptr<IModelStatusCallback> &statusCallback)
 {
     return ERR_OK;
 }
 
-ErrCode ModelManagerServiceProxy::GetInstallModelInfo(const std::string &modelName, ModelDownloadInfo &modelInfo)
+ErrCode ModelManagerServiceProxy::GetInstallInfo(const std::string &modelName, ModelDownloadInfo &modelInfo)
 {
     return ERR_OK;
 }
 
-ErrCode ModelManagerServiceProxy::DownloadModel(const ModelDownloadInfo &modelInfo)
+ErrCode ModelManagerServiceProxy::Download(const ModelDownloadInfo &modelInfo)
 {
     return ERR_OK;
 }
 
-ErrCode ModelManagerServiceProxy::TriggerAuthDownload(const ModelDownloadInfo &modelInfo, int32_t callerPid,
+ErrCode ModelManagerServiceProxy::DownloadByCaller(const ModelDownloadInfo &modelInfo, int32_t callerPid,
                                                           uint32_t callerTokenId)
 {
     return ERR_OK;
@@ -58,7 +58,7 @@ ErrCode ModelManagerServiceProxy::Resume(const ModelDownloadInfo &modelInfo)
     return ERR_OK;
 }
 
-bool ModelManagerServiceProxy::CheckModelUpdate(ModelDownloadInfo &info, bool isUpdateAvailable)
+bool ModelManagerServiceProxy::CheckUpdate(ModelDownloadInfo &info, bool isUpdateAvailable)
 {
     return true;
 }
@@ -86,7 +86,7 @@ ErrCode ModelManagerServiceProxy::UnloadModel(const std::string &modelName)
     return ERR_OK;
 }
 
-ErrCode ModelManagerServiceProxy::NotifyDownloadAuthResult(const ModelDownloadInfo &info, int32_t authResult)
+ErrCode ModelManagerServiceProxy::DownloadByAuth(const ModelDownloadInfo &info, int32_t authResult)
 {
     return ERR_OK;
 }

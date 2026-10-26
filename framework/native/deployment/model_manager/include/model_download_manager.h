@@ -108,8 +108,6 @@ private:
     bool IsCellularAuthValid(const ModelConfig &config);
     void PauseCellularDownloadIfUnauthorized(const ModelConfig &config, int32_t progress);
 
-    bool CheckDownloadScreenState(ScreenControl control, bool isScreenOn);
-
     MmsZipExtractor zipExtractor_;
     ModelConfig downloadModelConfig_;
     // Tasks that can be downloaded directly.

@@ -49,7 +49,6 @@ constexpr const char* PARAM_WINDOW_TOP    = "windowTop";
 constexpr const char* PARAM_WINDOW_WIDTH  = "windowWidth";
 constexpr const char* PARAM_WINDOW_HEIGHT = "windowHeight";
 constexpr const char* PARAM_MODEL_SIZE = "modelSize";
-constexpr const char* PARAM_SCREEN_CONTROL = "screenControl";
 constexpr const char* PARAM_TOKEN_KEY  = "tokenKey";
 constexpr const char* PARAM_IS_UPDATE  = "isUpdate";
 constexpr const char* PARAM_AUTH_CALLBACK = "authCallback";

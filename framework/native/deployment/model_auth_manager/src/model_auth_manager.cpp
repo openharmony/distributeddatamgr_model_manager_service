@@ -97,7 +97,6 @@ int32_t ModelAuthManager::RequestAuthViaDialog(const ModelDownloadInfo &info, in
     req.userId = userId;
     req.windowRect = windowRect;
     req.modelSize = modelSize;
-    req.screenControl = info.GetScreenControl();
     req.abilityToken = abilityToken;
     return ConnectAuthAbility(req);
 }
@@ -186,7 +185,6 @@ AAFwk::Want ModelAuthManager::BuildAuthWant(const AuthRequest &req, const sptr<A
     want.SetAction(MMS_AUTH_DIALOG_ABILITY);
     want.SetParam(PARAM_MODEL_NAME, req.modelName);
     want.SetParam(PARAM_MODEL_SIZE, static_cast<int64_t>(req.modelSize));
-    want.SetParam(PARAM_SCREEN_CONTROL, static_cast<int32_t>(req.screenControl));
     want.SetParam(PARAM_WINDOW_LEFT, req.windowRect.left);
     want.SetParam(PARAM_WINDOW_TOP, req.windowRect.top);
     want.SetParam(PARAM_WINDOW_WIDTH, req.windowRect.width);
@@ -256,8 +254,6 @@ bool ModelAuthManager::CleanupAuthRequestLocked(std::map<std::string, AuthReques
     }
     std::string reqKey = it->first;
     info.SetStatus(it->second.previousStatus);
-    info.SetScreenControl(it->second.screenControl);
-    info.SetNetworkType(NetworkType::NETWORK_CELLULAR_AND_WIFI);
     ModelStatusManager::GetInstance().SetModelStatus(it->second.modelName, it->second.previousStatus);
     pendingRequests_.erase(it);
     authCallbacks_.erase(reqKey);
@@ -266,7 +262,7 @@ bool ModelAuthManager::CleanupAuthRequestLocked(std::map<std::string, AuthReques
     return true;
 }
 
-int32_t ModelAuthManager::HandleAuthResult(const std::string &reqKey, int32_t authResult, int32_t screenControl)
+int32_t ModelAuthManager::HandleAuthResult(const std::string &reqKey, int32_t authResult)
 {
     std::string modelName;
     ModelDownloadInfo info;

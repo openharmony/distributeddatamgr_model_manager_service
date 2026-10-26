@@ -22,15 +22,15 @@ sequenceable ModelRuntimeTypes..OHOS.ModelManagerService.MmsModelRuntimeConfig;
 option_stub_hooks on;
 
 interface OHOS.ModelManagerService.IModelManagerService {
-    boolean CheckModelUpdate([inout] ModelDownloadInfo modelInfo);
-    void RegisterModelUpdateCallback([in] ModelDownloadInfo modelInfo, [in] IModelStatusCallback statusCallback);
-    void GetInstallModelInfo([in] String modelName, [out] ModelDownloadInfo modelInfo);
-    void DownloadModel([in] ModelDownloadInfo modelInfo);
-    void TriggerAuthDownload([in] ModelDownloadInfo info, [in] int pid, [in] unsigned int tokenId);
+    boolean CheckUpdate([inout] ModelDownloadInfo modelInfo);
+    void RegisterStatusCallback([in] ModelDownloadInfo modelInfo, [in] IModelStatusCallback statusCallback);
+    void GetInstallInfo([in] String modelName, [out] ModelDownloadInfo modelInfo);
+    void Download([in] ModelDownloadInfo modelInfo);
+    void DownloadByCaller([in] ModelDownloadInfo info, [in] int pid, [in] unsigned int tokenId);
     void Cancel([in] ModelDownloadInfo modelInfo);
     void Pause([in] ModelDownloadInfo modelInfo);
     void Resume([in] ModelDownloadInfo modelInfo);
-    void NotifyDownloadAuthResult([in] ModelDownloadInfo modelInfo, [in] int authResult);
+    void DownloadByAuth([in] ModelDownloadInfo modelInfo, [in] int authResult);
 
     void LoadModel([in] String modelName, [in] MmsModelRuntimeConfig config);
     void RunModel([in] String modelName, [in] List<List<unsigned char>> input, [out] List<List<float>> output);

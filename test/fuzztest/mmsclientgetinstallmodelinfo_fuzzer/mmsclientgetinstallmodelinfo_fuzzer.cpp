@@ -31,7 +31,7 @@ void MmsClientGetInstallModelInfoFuzz(FuzzedDataProvider &provider)
 
     MMSClient &client = MMSClient::GetInstance();
     ModelDownloadInfo modelInfo;
-    client.GetInstallModelInfo(modelName, modelInfo);
+    client.GetInstallInfo(modelName, modelInfo);
 }
 
 }  // namespace OHOS

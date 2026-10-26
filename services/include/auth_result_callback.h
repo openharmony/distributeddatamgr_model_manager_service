@@ -27,8 +27,7 @@ public:
     ~AuthResultCallback() override = default;
 
     int32_t NotifyAuthResult(const std::string &modelName,
-                             int32_t authResult,
-                             int32_t screenControl) override;
+                             int32_t authResult) override;
 
 private:
     std::string reqKey_;

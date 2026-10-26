@@ -26,10 +26,10 @@ namespace ModelManagerService {
 using namespace Security::AccessToken;
 
 int32_t AuthResultCallback::NotifyAuthResult(const std::string &modelName,
-    int32_t authResult, int32_t screenControl)
+    int32_t authResult)
 {
-    MMS_LOGI("AuthResultCallback::NotifyAuthResult modelName=%{public}s, authResult=%{public}d,"
-        " screenControl=%{public}d", modelName.c_str(), authResult, screenControl);
+    MMS_LOGI("AuthResultCallback::NotifyAuthResult modelName=%{public}s, authResult=%{public}d",
+        modelName.c_str(), authResult);
     auto tokenId = IPCSkeleton::GetCallingTokenID();
     int32_t permRet = Security::AccessToken::AccessTokenKit::VerifyAccessToken(tokenId, PERMISSION_MMS_AUTH_MODEL);
     MMS_CHECK_RETURN_LOGE(permRet == Security::AccessToken::PermissionState::PERMISSION_GRANTED,
@@ -43,13 +43,8 @@ int32_t AuthResultCallback::NotifyAuthResult(const std::string &modelName,
         MMS_LOGE("Invalid authResult: %{public}d", authResult);
         return static_cast<int32_t>(MMSError::E_INVALID_PARAM);
     }
-    if (screenControl < 0 ||
-        screenControl > static_cast<int32_t>(ScreenControl::SCREEN_BOTH)) {
-        MMS_LOGE("Invalid screenControl: %{public}d", screenControl);
-        return static_cast<int32_t>(MMSError::E_INVALID_PARAM);
-    }
 
-    ModelAuthManager::GetInstance().HandleAuthResult(reqKey_, authResult, screenControl);
+    ModelAuthManager::GetInstance().HandleAuthResult(reqKey_, authResult);
     return static_cast<int32_t>(MMSError::E_OK);
 }
 

@@ -65,10 +65,6 @@ int32_t MmsModelStatusCallback::OnModelStatusChanged(int32_t error, const ModelD
         MMS_LOGI("Model DOWNLOADING, set model trigger download");
         MMSManager::GetInstance().SetModelIsTriggerDownload(info, true);
     }
-    // User agreed to cellular download: record auth so SDK resume respects it.
-    if (error == static_cast<int32_t>(MMSError::MANAGE_USER_AGREE)) {
-        MMSManager::GetInstance().SetModelAuth(info.GetName(), true);
-    }
     return static_cast<int32_t>(MMSError::E_OK);
 }
 

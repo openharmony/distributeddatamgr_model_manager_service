@@ -40,7 +40,7 @@ int32_t ModelAuthManager::RequestAuthViaDialog(const ModelDownloadInfo &info, in
     return static_cast<int32_t>(MMSError::E_OK);
 }
 
-int32_t ModelAuthManager::HandleAuthResult(const std::string &reqKey, int32_t authResult, int32_t screenControl)
+int32_t ModelAuthManager::HandleAuthResult(const std::string &reqKey, int32_t authResult)
 {
     return static_cast<int32_t>(MMSError::E_OK);
 }

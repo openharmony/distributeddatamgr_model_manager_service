@@ -1,5 +1,5 @@
 /*
- * Copyright (c) Huawei Technologies Co., Ltd. 2026. All rights reserved.
+ * Copyright (c) 2026 Huawei Device Co., Ltd.
  * Licensed under the Apache License, Version 2.0 (the "License");
  * you may not use this file except in compliance with the License.
  * You may obtain a copy of the License at
@@ -35,7 +35,7 @@ public:
     MOCK_METHOD(int32_t, RequestAuthViaDialog,
         (const ModelDownloadInfo &info, int32_t callerPid, uint32_t modelSize, uint32_t callerTokenId), ());
     MOCK_METHOD(int32_t, HandleAuthResult,
-        (const std::string &reqKey, int32_t authResult, int32_t screenControl), ());
+        (const std::string &reqKey, int32_t authResult), ());
     MOCK_METHOD(bool, IsAuthorized, (const std::string &modelName, int32_t userId), (const));
     MOCK_METHOD(int32_t, RemoveAuthFile, (const std::string &modelName, int32_t userId), ());
 

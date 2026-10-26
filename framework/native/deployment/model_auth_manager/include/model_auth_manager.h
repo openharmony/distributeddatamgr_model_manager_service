@@ -45,7 +45,6 @@ struct AuthRequest {
     int32_t userId = ERROR_USERID;
     WindowRect windowRect;
     uint64_t modelSize = 0;
-    ScreenControl screenControl = ScreenControl::SCREEN_OFF_ONLY;
     ModelStatus previousStatus = ModelStatus::UNKNOWN;
     sptr<IRemoteObject> abilityToken;
 };
@@ -59,7 +58,7 @@ public:
     static std::string MakeAuthKey(const std::string &modelName, int32_t userId);
     int32_t RequestAuthViaDialog(const ModelDownloadInfo &info, int32_t callerPid, uint32_t modelSize,
                                  uint32_t callerTokenId);
-    int32_t HandleAuthResult(const std::string &reqKey, int32_t authResult, int32_t screenControl);
+    int32_t HandleAuthResult(const std::string &reqKey, int32_t authResult);
     int32_t HandleDialogDisconnected(const std::string &reqKey);
     bool IsAuthorized(const std::string &modelName, int32_t userId);
     int32_t RemoveAuthFile(const std::string &modelName, int32_t userId);

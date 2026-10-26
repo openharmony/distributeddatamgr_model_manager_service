@@ -39,16 +39,16 @@ class API_EXPORT MMSClient {
 public:
     static MMSClient &GetInstance();
 
-    bool CheckModelUpdate(ModelDownloadInfo &modelInfo);
-    int32_t RegisterModelUpdateCallback(const ModelDownloadInfo &info,
+    bool CheckUpdate(ModelDownloadInfo &modelInfo);
+    int32_t RegisterStatusCallback(const ModelDownloadInfo &info,
                                         const sptr<IModelStatusCallback> &statusCallback);
-    int32_t GetInstallModelInfo(const std::string &modelName, ModelDownloadInfo &info);
-    int32_t DownloadModel(const ModelDownloadInfo &info);
-    int32_t TriggerAuthDownload(const ModelDownloadInfo &info, int32_t callerPid, uint32_t callerTokenId);
+    int32_t GetInstallInfo(const std::string &modelName, ModelDownloadInfo &info);
+    int32_t Download(const ModelDownloadInfo &info);
+    int32_t DownloadByCaller(const ModelDownloadInfo &info, int32_t callerPid, uint32_t callerTokenId);
     int32_t Cancel(const ModelDownloadInfo &info);
     int32_t Pause(const ModelDownloadInfo &info);
     int32_t Resume(const ModelDownloadInfo &info);
-    int32_t NotifyDownloadAuthResult(const ModelDownloadInfo &info, int32_t authResult);
+    int32_t DownloadByAuth(const ModelDownloadInfo &info, DownloadAuthResult authResult);
 
 private:
     MMSClient();
@@ -60,7 +60,6 @@ private:
     void RunUpdateChecker();
     int32_t RegisterSdkCallback(const ModelDownloadInfo &info, sptr<IModelManagerService> proxy);
     void StartAutoCheckUpdate(const std::string &modelName);
-    int32_t CheckWlanState(const ModelDownloadInfo &modelInfo);
 
     std::mutex mutex_;
     sptr<MmsModelStatusCallback> mmsModelCallback_;

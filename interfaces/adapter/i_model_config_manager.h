@@ -47,7 +47,6 @@ struct ModelConfig {
     bool modelEnable = false;
     bool romInstall = false;
     NetworkType network = NetworkType::NETWORK_WIFI;
-    ScreenControl screen = ScreenControl::SCREEN_OFF_ONLY;
     AdapterFrameworkType modelType = AdapterFrameworkType::FRAMEWORK_UNKNOWN;
     UpdateType updateType = UpdateType::PLUGIN;
     std::string hash;  // runtime value from CheckModelInfo, used for ZIP verification

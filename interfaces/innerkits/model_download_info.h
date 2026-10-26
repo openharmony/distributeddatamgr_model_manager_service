@@ -54,7 +54,6 @@ enum class ModelStatus {
 enum class NetworkType {
     NETWORK_WIFI = 0,
     NETWORK_CELLULAR_AND_WIFI = 1,
-    NETWORK_ANY = 2,
 };
 
 enum class UpdateType {
@@ -67,8 +66,6 @@ enum class DownloadAuthResult : int32_t {
     AUTHORIZED = 1,
 };
 
-enum class ScreenControl { SCREEN_OFF_ONLY = 0, SCREEN_ON_ONLY, SCREEN_BOTH };
-
 class ModelDownloadInfo : public Parcelable {
 public:
     ModelDownloadInfo()
@@ -78,8 +75,6 @@ public:
           status_(ModelStatus::UNKNOWN),
           isEnabled_(false),
           progress_(0),
-          network_(NetworkType::NETWORK_WIFI),
-          screen_(ScreenControl::SCREEN_OFF_ONLY),
           modelSize_(0)
     {
     }
@@ -91,8 +86,6 @@ public:
           status_(status),
           isEnabled_(isEnable),
           progress_(progress_),
-          network_(NetworkType::NETWORK_WIFI),
-          screen_(ScreenControl::SCREEN_OFF_ONLY),
           modelSize_(0)
     {
     }
@@ -104,8 +97,6 @@ public:
           status_(ModelStatus::UNKNOWN),
           isEnabled_(false),
           progress_(0),
-          network_(NetworkType::NETWORK_WIFI),
-          screen_(ScreenControl::SCREEN_OFF_ONLY),
           modelSize_(0)
     {
     }
@@ -138,16 +129,6 @@ public:
     uint8_t GetProgress() const
     {
         return progress_;
-    }
-
-    NetworkType GetNetworkType() const
-    {
-        return network_;
-    }
-
-    ScreenControl GetScreenControl() const
-    {
-        return screen_;
     }
 
     uint32_t GetModelSize() const
@@ -185,18 +166,6 @@ public:
         return *this;
     }
 
-    ModelDownloadInfo &SetNetworkType(NetworkType type)
-    {
-        network_ = type;
-        return *this;
-    }
-
-    ModelDownloadInfo &SetScreenControl(ScreenControl control)
-    {
-        screen_ = control;
-        return *this;
-    }
-
     ModelDownloadInfo &SetModelSize(uint32_t modelSize)
     {
         modelSize_ = modelSize;
@@ -207,8 +176,7 @@ public:
     {
         return parcel.WriteInt32(static_cast<int32_t>(status_)) && parcel.WriteString(name_) &&
                parcel.WriteString(path_) && parcel.WriteString(version_) && parcel.WriteBool(isEnabled_) &&
-               parcel.WriteUint8(progress_) && parcel.WriteInt32(static_cast<int32_t>(network_)) &&
-               parcel.WriteInt32(static_cast<int32_t>(screen_)) && parcel.WriteUint32(modelSize_);
+               parcel.WriteUint8(progress_) && parcel.WriteUint32(modelSize_);
     }
 
     static ModelDownloadInfo *Unmarshalling(Parcel &parcel)
@@ -249,30 +217,6 @@ public:
             return false;
         }
 
-        int32_t networkInt = 0;
-        if (!parcel.ReadInt32(networkInt)) {
-            MMS_LOGE("Read network from parcel failed");
-            return false;
-        }
-        if (networkInt < static_cast<int32_t>(NetworkType::NETWORK_WIFI) ||
-            networkInt > static_cast<int32_t>(NetworkType::NETWORK_ANY)) {
-            MMS_LOGE("Invalid network from parcel");
-            return false;
-        }
-        network_ = static_cast<NetworkType>(networkInt);
-
-        int32_t screenInt = 0;
-        if (!parcel.ReadInt32(screenInt)) {
-            MMS_LOGE("Read screen from parcel failed");
-            return false;
-        }
-        if (screenInt < static_cast<int32_t>(ScreenControl::SCREEN_OFF_ONLY) ||
-            screenInt > static_cast<int32_t>(ScreenControl::SCREEN_BOTH)) {
-            MMS_LOGE("Invalid screen from parcel");
-            return false;
-        }
-        screen_ = static_cast<ScreenControl>(screenInt);
-
         if (!parcel.ReadUint32(modelSize_)) {
             MMS_LOGE("Read modelSize from parcel failed");
             return false;
@@ -287,8 +231,6 @@ private:
     ModelStatus status_;
     bool isEnabled_;
     uint8_t progress_;
-    NetworkType network_;
-    ScreenControl screen_;
     uint32_t modelSize_;
 };
 

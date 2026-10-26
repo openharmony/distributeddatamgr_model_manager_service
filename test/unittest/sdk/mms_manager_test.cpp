@@ -47,11 +47,10 @@ protected:
     {
     }
 
-    ModelDownloadInfo CreateModelDownloadInfo(const std::string& name, ScreenControl control)
+    ModelDownloadInfo CreateModelDownloadInfo(const std::string& name)
     {
         ModelDownloadInfo info;
         info.SetName(name);
-        info.SetScreenControl(control);
         return info;
     }
 
@@ -84,7 +83,7 @@ HWTEST_F(MMSManagerTest, MMSManager_ClearDeathCallback, TestSize.Level1)
 HWTEST_F(MMSManagerTest, MMSManager_SetModelIsTriggerDownload, TestSize.Level1)
 {
     MMSManager& manager = MMSManager::GetInstance();
-    ModelDownloadInfo modelInfo = CreateModelDownloadInfo("test_model", ScreenControl::SCREEN_ON_ONLY);
+    ModelDownloadInfo modelInfo = CreateModelDownloadInfo("test_model");
     manager.SetModelIsTriggerDownload(modelInfo, true);
     auto it = manager.downloadInfo_.find("test_model");
     EXPECT_NE(it, manager.downloadInfo_.end());
@@ -95,7 +94,7 @@ HWTEST_F(MMSManagerTest, MMSManager_SetModelIsTriggerDownload, TestSize.Level1)
 HWTEST_F(MMSManagerTest, MMSManager_SetModelIsTriggerDownload_False, TestSize.Level1)
 {
     MMSManager& manager = MMSManager::GetInstance();
-    ModelDownloadInfo modelInfo = CreateModelDownloadInfo("test_model_false", ScreenControl::SCREEN_OFF_ONLY);
+    ModelDownloadInfo modelInfo = CreateModelDownloadInfo("test_model_false");
     manager.SetModelIsTriggerDownload(modelInfo, false);
     auto it = manager.downloadInfo_.find("test_model_false");
     EXPECT_NE(it, manager.downloadInfo_.end());
@@ -106,26 +105,20 @@ HWTEST_F(MMSManagerTest, MMSManager_SetModelIsTriggerDownload_PreserveModelInfo,
 {
     MMSManager& manager = MMSManager::GetInstance();
     manager.downloadInfo_.clear();
-    // Business triggers the download with the full modelInfo (screen + network).
-    ModelDownloadInfo bizInfo = CreateModelDownloadInfo("test_model_preserve", ScreenControl::SCREEN_ON_ONLY);
-    bizInfo.SetNetworkType(NetworkType::NETWORK_CELLULAR_AND_WIFI);
+    // Business triggers the download with the full modelInfo.
+    ModelDownloadInfo bizInfo = CreateModelDownloadInfo("test_model_preserve");
     manager.SetModelIsTriggerDownload(bizInfo, true);
     auto it = manager.downloadInfo_.find("test_model_preserve");
     ASSERT_NE(it, manager.downloadInfo_.end());
     it->second.resumeCount = 2;
-    EXPECT_EQ(it->second.modelInfo.GetScreenControl(), ScreenControl::SCREEN_ON_ONLY);
-    EXPECT_EQ(it->second.modelInfo.GetNetworkType(), NetworkType::NETWORK_CELLULAR_AND_WIFI);
  
-    // Status callback arrives with a service-built info whose screen/network differ.
-    ModelDownloadInfo cbInfo = CreateModelDownloadInfo("test_model_preserve", ScreenControl::SCREEN_OFF_ONLY);
-    cbInfo.SetNetworkType(NetworkType::NETWORK_WIFI);
+    // Status callback arrives with a service-built info.
+    ModelDownloadInfo cbInfo = CreateModelDownloadInfo("test_model_preserve");
     manager.SetModelIsTriggerDownload(cbInfo, false);
     auto it2 = manager.downloadInfo_.find("test_model_preserve");
     ASSERT_NE(it2, manager.downloadInfo_.end());
     // The business-passed modelInfo and resumeCount must be preserved.
     EXPECT_FALSE(it2->second.isTriggerDownload);
-    EXPECT_EQ(it2->second.modelInfo.GetScreenControl(), ScreenControl::SCREEN_ON_ONLY);
-    EXPECT_EQ(it2->second.modelInfo.GetNetworkType(), NetworkType::NETWORK_CELLULAR_AND_WIFI);
     EXPECT_EQ(it2->second.resumeCount, 2);
 }
 
@@ -222,7 +215,7 @@ HWTEST_F(MMSManagerTest, MMSManager_ProcessDownLoadWithScreen_ProxyNotNull, Test
     MMSManager& manager = MMSManager::GetInstance();
     manager.mmsProxy_ = nullptr;
     manager.downloadInfo_.clear();
-    ModelDownloadInfo modelInfo = CreateModelDownloadInfo("test_model", ScreenControl::SCREEN_ON_ONLY);
+    ModelDownloadInfo modelInfo = CreateModelDownloadInfo("test_model");
     manager.SetModelIsTriggerDownload(modelInfo, true);
     manager.ProcessDownLoadWithScreen(true);
     EXPECT_TRUE(manager.isScreenOn_.load());
@@ -233,7 +226,7 @@ HWTEST_F(MMSManagerTest, MMSManager_ProcessDownLoadWithScreen_ProxyNull_NoDownlo
     MMSManager& manager = MMSManager::GetInstance();
     manager.mmsProxy_ = nullptr;
     manager.downloadInfo_.clear();
-    ModelDownloadInfo modelInfo = CreateModelDownloadInfo("test_model", ScreenControl::SCREEN_ON_ONLY);
+    ModelDownloadInfo modelInfo = CreateModelDownloadInfo("test_model");
     manager.SetModelIsTriggerDownload(modelInfo, false);
     manager.ProcessDownLoadWithScreen(true);
     EXPECT_TRUE(manager.isScreenOn_.load());
@@ -244,7 +237,7 @@ HWTEST_F(MMSManagerTest, MMSManager_ProcessDownLoadWithScreen_ScreenOnOnly_NotSc
     MMSManager& manager = MMSManager::GetInstance();
     manager.mmsProxy_ = nullptr;
     manager.downloadInfo_.clear();
-    ModelDownloadInfo modelInfo = CreateModelDownloadInfo("test_model_screen_on", ScreenControl::SCREEN_ON_ONLY);
+    ModelDownloadInfo modelInfo = CreateModelDownloadInfo("test_model_screen_on");
     manager.SetModelIsTriggerDownload(modelInfo, true);
     manager.ProcessDownLoadWithScreen(false);
     EXPECT_FALSE(manager.isScreenOn_.load());
@@ -255,7 +248,7 @@ HWTEST_F(MMSManagerTest, MMSManager_ProcessDownLoadWithScreen_ScreenOffOnly_IsSc
     MMSManager& manager = MMSManager::GetInstance();
     manager.mmsProxy_ = nullptr;
     manager.downloadInfo_.clear();
-    ModelDownloadInfo modelInfo = CreateModelDownloadInfo("test_model_screen_off", ScreenControl::SCREEN_OFF_ONLY);
+    ModelDownloadInfo modelInfo = CreateModelDownloadInfo("test_model_screen_off");
     manager.SetModelIsTriggerDownload(modelInfo, true);
     manager.ProcessDownLoadWithScreen(true);
     EXPECT_TRUE(manager.isScreenOn_.load());
@@ -266,7 +259,7 @@ HWTEST_F(MMSManagerTest, MMSManager_ResumeDownloadingTask_NoDownload, TestSize.L
     MMSManager& manager = MMSManager::GetInstance();
     manager.mmsProxy_ = nullptr;
     manager.downloadInfo_.clear();
-    ModelDownloadInfo modelInfo = CreateModelDownloadInfo("test_model_no_download", ScreenControl::SCREEN_ON_ONLY);
+    ModelDownloadInfo modelInfo = CreateModelDownloadInfo("test_model_no_download");
     manager.SetModelIsTriggerDownload(modelInfo, false);
     manager.ResumeDownloadingTask();
     auto it = manager.downloadInfo_.find("test_model_no_download");
@@ -278,7 +271,7 @@ HWTEST_F(MMSManagerTest, MMSManager_ResumeDownloadingTask_OverMaxResumeCount, Te
     MMSManager& manager = MMSManager::GetInstance();
     manager.mmsProxy_ = nullptr;
     manager.downloadInfo_.clear();
-    ModelDownloadInfo modelInfo = CreateModelDownloadInfo("test_model_max_resume", ScreenControl::SCREEN_ON_ONLY);
+    ModelDownloadInfo modelInfo = CreateModelDownloadInfo("test_model_max_resume");
     manager.SetModelIsTriggerDownload(modelInfo, true);
     auto it = manager.downloadInfo_.find("test_model_max_resume");
     if (it != manager.downloadInfo_.end()) {
@@ -295,7 +288,7 @@ HWTEST_F(MMSManagerTest, MMSManager_ResumeDownloadingTask_ScreenOnOnly_NotScreen
     MMSManager& manager = MMSManager::GetInstance();
     manager.mmsProxy_ = nullptr;
     manager.downloadInfo_.clear();
-    ModelDownloadInfo modelInfo = CreateModelDownloadInfo("test_model_resume_screen_on", ScreenControl::SCREEN_ON_ONLY);
+    ModelDownloadInfo modelInfo = CreateModelDownloadInfo("test_model_resume_screen_on");
     manager.SetModelIsTriggerDownload(modelInfo, true);
     manager.isScreenOn_.store(false);
     manager.ResumeDownloadingTask();
@@ -308,7 +301,7 @@ HWTEST_F(MMSManagerTest, MMSManager_ResumeDownloadingTask_ScreenOffOnly_IsScreen
     MMSManager& manager = MMSManager::GetInstance();
     manager.mmsProxy_ = nullptr;
     manager.downloadInfo_.clear();
-    ModelDownloadInfo modelInfo = CreateModelDownloadInfo("test_model_resume_screen_off", ScreenControl::SCREEN_OFF_ONLY);
+    ModelDownloadInfo modelInfo = CreateModelDownloadInfo("test_model_resume_screen_off");
     manager.SetModelIsTriggerDownload(modelInfo, true);
     manager.isScreenOn_.store(true);
     manager.ResumeDownloadingTask();
@@ -321,7 +314,7 @@ HWTEST_F(MMSManagerTest, MMSManager_ResumeDownloadingTask_TriggerDownload, TestS
     MMSManager& manager = MMSManager::GetInstance();
     manager.mmsProxy_ = nullptr;
     manager.downloadInfo_.clear();
-    ModelDownloadInfo modelInfo = CreateModelDownloadInfo("test_model_trigger", ScreenControl::SCREEN_ON_ONLY);
+    ModelDownloadInfo modelInfo = CreateModelDownloadInfo("test_model_trigger");
     manager.SetModelIsTriggerDownload(modelInfo, true);
     manager.isScreenOn_.store(true);
     manager.ResumeDownloadingTask();

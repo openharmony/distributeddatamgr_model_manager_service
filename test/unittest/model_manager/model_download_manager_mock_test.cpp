@@ -83,7 +83,6 @@ protected:
 
 ModelConfig CreateTestConfig(const std::string& modelName = TEST_MODEL_NAME,
                              bool modelEnable = true,
-                             ScreenControl screen = ScreenControl::SCREEN_BOTH,
                              NetworkType network = NetworkType::NETWORK_WIFI)
 {
     ModelConfig config;
@@ -93,7 +92,6 @@ ModelConfig CreateTestConfig(const std::string& modelName = TEST_MODEL_NAME,
     config.otaPath = "/data/ota";
     config.downloadPath = "/data/download";
     config.modelEnable = modelEnable;
-    config.screen = screen;
     config.network = network;
     return config;
 }
@@ -102,7 +100,6 @@ HWTEST_F(ModelDownloadManagerMockTest, Download_ModelNotEnabled_AddedToQueue, Te
 {
     ModelConfig config = CreateTestConfig();
     config.modelEnable = false;
-    config.screen = ScreenControl::SCREEN_ON_ONLY;
     manager_->downloadCallback_ = [](int32_t, ModelDownloadInfo&) { return static_cast<int32_t>(MMSError::E_OK); };
 
     EXPECT_CALL(*eventManagerMock_, IsScreenOn())
@@ -119,7 +116,6 @@ HWTEST_F(ModelDownloadManagerMockTest, Download_EmptyModelName_AddedToQueue, Tes
 {
     ModelConfig config = CreateTestConfig();
     config.modelName = "";
-    config.screen = ScreenControl::SCREEN_ON_ONLY;
     manager_->downloadCallback_ = [](int32_t, ModelDownloadInfo&) { return static_cast<int32_t>(MMSError::E_OK); };
     
     EXPECT_CALL(*eventManagerMock_, IsScreenOn())
@@ -347,8 +343,7 @@ HWTEST_F(ModelDownloadManagerMockTest, ExecuteNextDownload_ExecuteFail_MoveBackT
     manager_->pendingDownloadQueue_.clear();
     manager_->downloadCallback_ = [](int32_t, ModelDownloadInfo&) { return static_cast<int32_t>(MMSError::E_OK); };
  
-    ModelConfig config = CreateTestConfig("exec_fail_task", true, ScreenControl::SCREEN_BOTH,
-        NetworkType::NETWORK_WIFI);
+    ModelConfig config = CreateTestConfig("exec_fail_task", true, NetworkType::NETWORK_WIFI);
     manager_->downloadQueue_[config.modelName] = config;
  
     // Download fails synchronously inside ExecuteDownloadModel -> DownloadSingleModel.
@@ -369,34 +364,10 @@ HWTEST_F(ModelDownloadManagerMockTest, ExecuteNextDownload_ExecuteFail_MoveBackT
     EXPECT_FALSE(manager_->isDownloading_.load());
 }
 
-HWTEST_F(ModelDownloadManagerMockTest, CheckDownloadParam_ScreenOnOnlyWhenScreenOff, TestSize.Level1)
-{
-    ModelConfig config = CreateTestConfig(TEST_MODEL_NAME, true, ScreenControl::SCREEN_ON_ONLY);
-    
-    EXPECT_CALL(*eventManagerMock_, IsScreenOn())
-        .WillOnce(Return(false));
-
-    bool result = manager_->CheckDownloadParam(config);
-    EXPECT_FALSE(result);
-}
-
-HWTEST_F(ModelDownloadManagerMockTest, CheckDownloadParam_ScreenOffOnlyWhenScreenOn, TestSize.Level1)
-{
-    ModelConfig config = CreateTestConfig(TEST_MODEL_NAME, true, ScreenControl::SCREEN_OFF_ONLY);
-    
-    EXPECT_CALL(*eventManagerMock_, IsScreenOn())
-        .WillOnce(Return(true));
-
-    bool result = manager_->CheckDownloadParam(config);
-    EXPECT_FALSE(result);
-}
-
 HWTEST_F(ModelDownloadManagerMockTest, CheckDownloadParam_WifiRequiredButUnavailable, TestSize.Level1)
 {
-    ModelConfig config = CreateTestConfig(TEST_MODEL_NAME, true, ScreenControl::SCREEN_BOTH, NetworkType::NETWORK_WIFI);
+    ModelConfig config = CreateTestConfig(TEST_MODEL_NAME, true, NetworkType::NETWORK_WIFI);
     
-    EXPECT_CALL(*eventManagerMock_, IsScreenOn())
-        .WillOnce(Return(true));
     EXPECT_CALL(*commonUtilsMock_, CheckWlanState())
         .WillOnce(Return(static_cast<int32_t>(MMSError::E_WLAN_UNAVAILABLE)));
 
@@ -406,10 +377,8 @@ HWTEST_F(ModelDownloadManagerMockTest, CheckDownloadParam_WifiRequiredButUnavail
 
 HWTEST_F(ModelDownloadManagerMockTest, CheckDownloadParam_ValidParams, TestSize.Level1)
 {
-    ModelConfig config = CreateTestConfig(TEST_MODEL_NAME, true, ScreenControl::SCREEN_BOTH, NetworkType::NETWORK_WIFI);
-    
-    EXPECT_CALL(*eventManagerMock_, IsScreenOn())
-        .WillOnce(Return(true));
+    ModelConfig config = CreateTestConfig(TEST_MODEL_NAME, true, NetworkType::NETWORK_WIFI);
+
     EXPECT_CALL(*commonUtilsMock_, CheckWlanState())
         .WillOnce(Return(static_cast<int32_t>(MMSError::E_OK)));
 
@@ -627,24 +596,6 @@ HWTEST_F(ModelDownloadManagerMockTest, IsModelVersionCompatible_False, TestSize.
     EXPECT_FALSE(manager_->IsModelVersionCompatible("1000000000", "1110000001"));
     EXPECT_FALSE(manager_->IsModelVersionCompatible("111000000", "1110000001"));
     EXPECT_FALSE(manager_->IsModelVersionCompatible("abc0000001", "1110000001"));
-}
-
-HWTEST_F(ModelDownloadManagerMockTest, CheckDownloadScreenState_ScreenBoth, TestSize.Level1)
-{
-    EXPECT_TRUE(manager_->CheckDownloadScreenState(ScreenControl::SCREEN_BOTH, false));
-    EXPECT_TRUE(manager_->CheckDownloadScreenState(ScreenControl::SCREEN_BOTH, true));
-}
-
-HWTEST_F(ModelDownloadManagerMockTest, CheckDownloadScreenState_ScreenOnOnly, TestSize.Level1)
-{
-    EXPECT_FALSE(manager_->CheckDownloadScreenState(ScreenControl::SCREEN_ON_ONLY, false));
-    EXPECT_TRUE(manager_->CheckDownloadScreenState(ScreenControl::SCREEN_ON_ONLY, true));
-}
-
-HWTEST_F(ModelDownloadManagerMockTest, CheckDownloadScreenState_ScreenOffOnly, TestSize.Level1)
-{
-    EXPECT_TRUE(manager_->CheckDownloadScreenState(ScreenControl::SCREEN_OFF_ONLY, false));
-    EXPECT_FALSE(manager_->CheckDownloadScreenState(ScreenControl::SCREEN_OFF_ONLY, true));
 }
 
 HWTEST_F(ModelDownloadManagerMockTest, DeleteZipFile, TestSize.Level1)
@@ -980,7 +931,6 @@ HWTEST_F(ModelDownloadManagerMockTest, ProcessScreenEvent_ModelInstalling, TestS
 HWTEST_F(ModelDownloadManagerMockTest, ProcessScreenEvent_CheckScreenStateTrue, TestSize.Level1)
 {
     ModelConfig config = CreateTestConfig();
-    config.screen = ScreenControl::SCREEN_BOTH;
     manager_->isDownloading_.store(true);
     manager_->downloadModelConfig_ = config;
     manager_->downloadCallback_ = [](int32_t, ModelDownloadInfo&) { return static_cast<int32_t>(MMSError::E_OK); };
@@ -996,7 +946,6 @@ HWTEST_F(ModelDownloadManagerMockTest, ProcessScreenEvent_CheckScreenStateTrue, 
 HWTEST_F(ModelDownloadManagerMockTest, ProcessScreenEvent_PauseFailed, TestSize.Level1)
 {
     ModelConfig config = CreateTestConfig();
-    config.screen = ScreenControl::SCREEN_ON_ONLY;
     manager_->isDownloading_.store(true);
     manager_->downloadModelConfig_ = config;
     manager_->downloadCallback_ = [](int32_t, ModelDownloadInfo&) { return static_cast<int32_t>(MMSError::E_OK); };

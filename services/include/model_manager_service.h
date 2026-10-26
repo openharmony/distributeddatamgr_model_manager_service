@@ -42,17 +42,17 @@ public:
     ~ModelManagerService() = default;
 
     int32_t Init();
-    virtual int32_t CheckModelUpdate(ModelDownloadInfo &modelInfo, bool &isUpdateAvailable) override;
-    virtual int32_t RegisterModelUpdateCallback(const ModelDownloadInfo &info,
+    virtual int32_t CheckUpdate(ModelDownloadInfo &modelInfo, bool &isUpdateAvailable) override;
+    virtual int32_t RegisterStatusCallback(const ModelDownloadInfo &info,
                                                 const sptr<IModelStatusCallback> &statusCallback) override;
-    virtual int32_t GetInstallModelInfo(const std::string &modelName, ModelDownloadInfo &modelInfo) override;
-    virtual int32_t DownloadModel(const ModelDownloadInfo &info) override;
-    virtual int32_t TriggerAuthDownload(const ModelDownloadInfo &info, int32_t callerPid,
+    virtual int32_t GetInstallInfo(const std::string &modelName, ModelDownloadInfo &modelInfo) override;
+    virtual int32_t Download(const ModelDownloadInfo &info) override;
+    virtual int32_t DownloadByCaller(const ModelDownloadInfo &info, int32_t callerPid,
                                         uint32_t callerTokenId) override;
     virtual int32_t Cancel(const ModelDownloadInfo &info) override;
     virtual int32_t Pause(const ModelDownloadInfo &info) override;
     virtual int32_t Resume(const ModelDownloadInfo &info) override;
-    virtual int32_t NotifyDownloadAuthResult(const ModelDownloadInfo &info, int32_t authResult) override;
+    virtual int32_t DownloadByAuth(const ModelDownloadInfo &info, int32_t authResult) override;
 
     virtual int32_t LoadModel(const std::string& modelName, const MmsModelRuntimeConfig& config) override;
     virtual int32_t RunModel(const std::string& modelName, const std::vector<std::vector<uint8_t>>& input,

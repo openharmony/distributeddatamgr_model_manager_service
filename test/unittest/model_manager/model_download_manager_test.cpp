@@ -195,16 +195,6 @@ HWTEST_F(ModelDownloadManagerTest, RegisterDownloadCallback_Null_001, TestSize.L
     EXPECT_EQ(manager.downloadCallback_, nullptr);
 }
 
-HWTEST_F(ModelDownloadManagerTest, CheckDownloadParam_ScreenOffOnly_001, TestSize.Level1)
-{
-    ModelDownloadManager& manager = ModelDownloadManager::GetInstance();
-    ModelConfig modelConfig;
-    modelConfig.modelName = "test_model";
-    modelConfig.screen = ScreenControl::SCREEN_OFF_ONLY;
-
-    EXPECT_NO_FATAL_FAILURE(manager.CheckDownloadParam(modelConfig));
-}
-
 HWTEST_F(ModelDownloadManagerTest, RemovePendingDownload_001, TestSize.Level1)
 {
     ModelDownloadManager& manager = ModelDownloadManager::GetInstance();
@@ -556,7 +546,6 @@ HWTEST_F(ModelDownloadManagerTest, ProcessScreenEvent_ScreenOff_WithDownloading_
     modelConfig.modelName = "screen_off_model";
     modelConfig.downloadPath = "/data/download";
     modelConfig.modelVersionCode = "11100000001";
-    modelConfig.screen = ScreenControl::SCREEN_BOTH;
 
     manager.AddTaskToQueue(modelConfig);
     EXPECT_NO_FATAL_FAILURE(manager.ProcessScreenEvent(false));
@@ -569,7 +558,6 @@ HWTEST_F(ModelDownloadManagerTest, ProcessScreenEvent_ScreenOn_SCREEN_ON_ONLY_00
     modelConfig.modelName = "screen_on_only_model";
     modelConfig.downloadPath = "/data/download";
     modelConfig.modelVersionCode = "11100000001";
-    modelConfig.screen = ScreenControl::SCREEN_ON_ONLY;
 
     manager.AddTaskToQueue(modelConfig);
     EXPECT_NO_FATAL_FAILURE(manager.ProcessScreenEvent(true));
@@ -582,7 +570,6 @@ HWTEST_F(ModelDownloadManagerTest, ProcessScreenEvent_ScreenOn_SCREEN_OFF_ONLY_0
     modelConfig.modelName = "screen_off_only_model";
     modelConfig.downloadPath = "/data/download";
     modelConfig.modelVersionCode = "11100000001";
-    modelConfig.screen = ScreenControl::SCREEN_OFF_ONLY;
 
     manager.AddTaskToQueue(modelConfig);
     EXPECT_NO_FATAL_FAILURE(manager.ProcessScreenEvent(true));
@@ -756,34 +743,6 @@ HWTEST_F(ModelDownloadManagerTest, ExecuteNextDownload_AlreadyDownloading_001, T
     EXPECT_EQ(ret, static_cast<int32_t>(MMSError::E_OK));
 }
 
-HWTEST_F(ModelDownloadManagerTest, CheckDownloadParam_ScreenOn_SCREEN_OFF_ONLY_001, TestSize.Level1)
-{
-    ModelDownloadManager& manager = ModelDownloadManager::GetInstance();
-    ModelConfig modelConfig;
-    modelConfig.modelName = "param_check_model";
-    modelConfig.screen = ScreenControl::SCREEN_OFF_ONLY;
-
-    MmsCommonEventManager::GetInstance().isScreenOn_ = true;
-
-    bool result = manager.CheckDownloadParam(modelConfig);
-
-    EXPECT_FALSE(result);
-}
-
-HWTEST_F(ModelDownloadManagerTest, CheckDownloadParam_ScreenOff_SCREREEN_ON_ONLY_001, TestSize.Level1)
-{
-    ModelDownloadManager& manager = ModelDownloadManager::GetInstance();
-    ModelConfig modelConfig;
-    modelConfig.modelName = "param_check_model_2";
-    modelConfig.screen = ScreenControl::SCREEN_ON_ONLY;
-
-    MmsCommonEventManager::GetInstance().isScreenOn_ = false;
-
-    bool result = manager.CheckDownloadParam(modelConfig);
-
-    EXPECT_FALSE(result);
-}
-
 HWTEST_F(ModelDownloadManagerTest, Download_QueueNotEmpty_001, TestSize.Level1)
 {
     ModelDownloadManager& manager = ModelDownloadManager::GetInstance();
@@ -907,7 +866,6 @@ HWTEST_F(ModelDownloadManagerTest, FlushDownloadAndPendingQueue_WithPendingTasks
     modelConfig.modelName = "pending_model_1";
     modelConfig.downloadPath = "/data/download";
     modelConfig.modelVersionCode = "11100000001";
-    modelConfig.screen = ScreenControl::SCREEN_ON_ONLY;
 
     manager.AddTaskToQueue(modelConfig);
     EXPECT_NO_FATAL_FAILURE(manager.FlushDownloadAndPendingQueue(true));
@@ -920,7 +878,6 @@ HWTEST_F(ModelDownloadManagerTest, FlushDownloadAndPendingQueue_WithScreenOffTas
     modelConfig.modelName = "pending_model_2";
     modelConfig.downloadPath = "/data/download";
     modelConfig.modelVersionCode = "11100000001";
-    modelConfig.screen = ScreenControl::SCREEN_OFF_ONLY;
 
     manager.AddTaskToQueue(modelConfig);
     EXPECT_NO_FATAL_FAILURE(manager.FlushDownloadAndPendingQueue(false));
@@ -933,7 +890,6 @@ HWTEST_F(ModelDownloadManagerTest, ExecuteNextDownload_WithTaskInQueue_001, Test
     modelConfig.modelName = "next_download_task";
     modelConfig.downloadPath = "/data/download";
     modelConfig.modelVersionCode = "11100000001";
-    modelConfig.screen = ScreenControl::SCREEN_BOTH;
 
     manager.isDownloading_ = false;
     manager.AddTaskToQueue(modelConfig);
@@ -1016,7 +972,6 @@ HWTEST_F(ModelDownloadManagerTest, ProcessScreenEvent_CloudRom_001, TestSize.Lev
     modelConfig.modelName = "cloud_rom_screen_model";
     modelConfig.downloadPath = "/data/download";
     modelConfig.modelVersionCode = "11100000001";
-    modelConfig.screen = ScreenControl::SCREEN_BOTH;
     modelConfig.updateType = UpdateType::CLOUD_ROM;
  
     manager.isDownloading_ = true;
@@ -1032,7 +987,6 @@ HWTEST_F(ModelDownloadManagerTest, ProcessScreenEvent_Plugin_001, TestSize.Level
     modelConfig.modelName = "plugin_screen_model";
     modelConfig.downloadPath = "/data/download";
     modelConfig.modelVersionCode = "11100000001";
-    modelConfig.screen = ScreenControl::SCREEN_BOTH;
     modelConfig.updateType = UpdateType::PLUGIN;
  
     manager.isDownloading_ = true;
@@ -1048,7 +1002,6 @@ HWTEST_F(ModelDownloadManagerTest, FlushDownloadAndPendingQueue_CellularAndWifi_
     modelConfig.modelName = "cellular_wifi_model";
     modelConfig.downloadPath = "/data/download";
     modelConfig.modelVersionCode = "11100000001";
-    modelConfig.screen = ScreenControl::SCREEN_BOTH;
     modelConfig.network = NetworkType::NETWORK_CELLULAR_AND_WIFI;
  
     manager.pendingDownloadQueue_[modelConfig.modelName] = modelConfig;
@@ -1152,7 +1105,6 @@ HWTEST_F(ModelDownloadManagerTest, FlushDownloadAndPendingQueue_WifiOnly_001, Te
     modelConfig.modelName = "wifi_only_pending";
     modelConfig.downloadPath = "/data/download";
     modelConfig.modelVersionCode = "11100000001";
-    modelConfig.screen = ScreenControl::SCREEN_BOTH;
     modelConfig.network = NetworkType::NETWORK_WIFI;
  
     manager.pendingDownloadQueue_[modelConfig.modelName] = modelConfig;
@@ -1262,7 +1214,6 @@ HWTEST_F(ModelDownloadManagerTest, ProcessScreenEvent_Installing_001, TestSize.L
     ModelDownloadManager& manager = ModelDownloadManager::GetInstance();
     manager.isDownloading_ = true;
     manager.downloadModelConfig_.modelName = "screen_installing";
-    manager.downloadModelConfig_.screen = ScreenControl::SCREEN_ON_ONLY;
     ModelStatusManager::GetInstance().SetModelStatus("screen_installing", ModelStatus::DOWNLOADING);
     ModelStatusManager::GetInstance().SetModelStatus("screen_installing", ModelStatus::INSTALLING);
     MmsCommonEventManager::GetInstance().isScreenOn_ = true;
@@ -1274,7 +1225,6 @@ HWTEST_F(ModelDownloadManagerTest, ProcessScreenEvent_Copying_001, TestSize.Leve
     ModelDownloadManager& manager = ModelDownloadManager::GetInstance();
     manager.isDownloading_ = true;
     manager.downloadModelConfig_.modelName = "screen_copying";
-    manager.downloadModelConfig_.screen = ScreenControl::SCREEN_ON_ONLY;
     ModelStatusManager::GetInstance().SetModelStatus("screen_copying", ModelStatus::DOWNLOADING);
     ModelStatusManager::GetInstance().SetModelStatus("screen_copying", ModelStatus::COPYING);
     MmsCommonEventManager::GetInstance().isScreenOn_ = true;
@@ -1286,7 +1236,6 @@ HWTEST_F(ModelDownloadManagerTest, ProcessScreenEvent_CheckScreenState_True_001,
     ModelDownloadManager& manager = ModelDownloadManager::GetInstance();
     manager.isDownloading_ = true;
     manager.downloadModelConfig_.modelName = "screen_state_true";
-    manager.downloadModelConfig_.screen = ScreenControl::SCREEN_BOTH;
     ModelStatusManager::GetInstance().SetModelStatus("screen_state_true", ModelStatus::DOWNLOADING);
     MmsCommonEventManager::GetInstance().isScreenOn_ = true;
     EXPECT_NO_FATAL_FAILURE(manager.ProcessScreenEvent(true));
@@ -1512,35 +1461,11 @@ HWTEST_F(ModelDownloadManagerTest, ExecuteNextDownload_MoveToPending_001, TestSi
     config.modelName = "move_to_pending";
     config.downloadPath = "/data/download";
     config.modelVersionCode = "11100000001";
-    config.screen = ScreenControl::SCREEN_ON_ONLY;
     manager.AddTaskToQueue(config);
     MmsCommonEventManager::GetInstance().isScreenOn_ = false;
     int32_t ret = manager.ExecuteNextDownload();
     EXPECT_EQ(ret, static_cast<int32_t>(MMSError::E_OK));
     EXPECT_EQ(manager.pendingDownloadQueue_.count("move_to_pending"), 1);
-}
-
-HWTEST_F(ModelDownloadManagerTest, CheckDownloadScreenState_ScreenBoth_001, TestSize.Level1)
-{
-    ModelDownloadManager& manager = ModelDownloadManager::GetInstance();
-    bool result = manager.CheckDownloadScreenState(ScreenControl::SCREEN_BOTH, false);
-    EXPECT_TRUE(result);
-    result = manager.CheckDownloadScreenState(ScreenControl::SCREEN_BOTH, true);
-    EXPECT_TRUE(result);
-}
-
-HWTEST_F(ModelDownloadManagerTest, CheckDownloadScreenState_ScreenOnOnly_True_001, TestSize.Level1)
-{
-    ModelDownloadManager& manager = ModelDownloadManager::GetInstance();
-    bool result = manager.CheckDownloadScreenState(ScreenControl::SCREEN_ON_ONLY, true);
-    EXPECT_TRUE(result);
-}
-
-HWTEST_F(ModelDownloadManagerTest, CheckDownloadScreenState_ScreenOffOnly_True_001, TestSize.Level1)
-{
-    ModelDownloadManager& manager = ModelDownloadManager::GetInstance();
-    bool result = manager.CheckDownloadScreenState(ScreenControl::SCREEN_OFF_ONLY, false);
-    EXPECT_TRUE(result);
 }
 
 HWTEST_F(ModelDownloadManagerTest, IsModelCompatible_XmlParseFail_001, TestSize.Level1)
@@ -1624,7 +1549,6 @@ HWTEST_F(ModelDownloadManagerTest, ProcessScreenEvent_PauseFail_001, TestSize.Le
     ModelDownloadManager& manager = ModelDownloadManager::GetInstance();
     manager.isDownloading_ = true;
     manager.downloadModelConfig_.modelName = "screen_pause_fail";
-    manager.downloadModelConfig_.screen = ScreenControl::SCREEN_ON_ONLY;
     ModelStatusManager::GetInstance().SetModelStatus("screen_pause_fail", ModelStatus::DOWNLOADING);
     MmsCommonEventManager::GetInstance().isScreenOn_ = false;
     EXPECT_NO_FATAL_FAILURE(manager.ProcessScreenEvent(false));
@@ -1646,7 +1570,6 @@ HWTEST_F(ModelDownloadManagerTest, FlushDownloadAndPendingQueue_MoveToDownload_0
     config.modelName = "flush_move_test";
     config.downloadPath = "/data/download";
     config.modelVersionCode = "11100000001";
-    config.screen = ScreenControl::SCREEN_BOTH;
     config.network = NetworkType::NETWORK_WIFI;
     manager.pendingDownloadQueue_[config.modelName] = config;
     MmsCommonEventManager::GetInstance().isScreenOn_ = true;
@@ -1819,7 +1742,6 @@ HWTEST_F(ModelDownloadManagerTest, ExecuteNextDownload_ExecuteFail_001, TestSize
     config.modelName = "exec_next_fail";
     config.downloadPath = "/data/download";
     config.modelVersionCode = "11100000001";
-    config.screen = ScreenControl::SCREEN_BOTH;
     config.network = NetworkType::NETWORK_WIFI;
     manager.AddTaskToQueue(config);
     ModelStatusManager::GetInstance().SetModelStatus("exec_next_fail", ModelStatus::DOWNLOADING);

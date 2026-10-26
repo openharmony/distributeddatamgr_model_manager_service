@@ -41,7 +41,7 @@ public:
     int32_t Cancel(const ModelDownloadInfo &info);
     int32_t Pause(const ModelDownloadInfo &info);
     int32_t Resume(const ModelDownloadInfo &info);
-    int32_t RegisterModelUpdateCallback(const ModelDownloadInfo &info,
+    int32_t RegisterStatusCallback(const ModelDownloadInfo &info,
                                         const sptr<IModelStatusCallback> &statusCallback);
     int32_t TriggerAuthDownload(const ModelDownloadInfo &info, int32_t callerPid, uint32_t callerTokenId);
     int32_t DownloadModelInner(const ModelDownloadInfo &info, bool skipAuth, int32_t callerPid,

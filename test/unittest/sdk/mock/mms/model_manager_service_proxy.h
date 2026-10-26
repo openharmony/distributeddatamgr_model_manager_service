@@ -32,17 +32,17 @@ public:
 
     virtual ~ModelManagerServiceProxy() {}
 
-    ErrCode RegisterModelUpdateCallback(const ModelDownloadInfo &info,
+    ErrCode RegisterStatusCallback(const ModelDownloadInfo &info,
                                         const sptr<IModelStatusCallback> &statusCallback) override;
-    ErrCode GetInstallModelInfo(const std::string &modelName, ModelDownloadInfo &modelInfo) override;
-    ErrCode DownloadModel(const ModelDownloadInfo &modelInfo) override;
-    ErrCode TriggerAuthDownload(const ModelDownloadInfo &modelInfo, int32_t callerPid,
+    ErrCode GetInstallInfo(const std::string &modelName, ModelDownloadInfo &modelInfo) override;
+    ErrCode Download(const ModelDownloadInfo &modelInfo) override;
+    ErrCode DownloadByCaller(const ModelDownloadInfo &modelInfo, int32_t callerPid,
                                 uint32_t callerTokenId) override;
     ErrCode Cancel(const ModelDownloadInfo &modelInfo) override;
     ErrCode Pause(const ModelDownloadInfo &modelInfo) override;
     ErrCode Resume(const ModelDownloadInfo &modelInfo) override;
 
-    bool CheckModelUpdate(ModelDownloadInfo &info, bool isUpdateAvailable) override;
+    bool CheckUpdate(ModelDownloadInfo &info, bool isUpdateAvailable) override;
 
     ErrCode LoadModel(const std::string &modelName, const MmsModelRuntimeConfig &config) override;
 
@@ -54,7 +54,7 @@ public:
 
     ErrCode UnloadModel(const std::string &modelName) override;
 
-    ErrCode NotifyDownloadAuthResult(const ModelDownloadInfo &info, int32_t authResult) override;
+    ErrCode DownloadByAuth(const ModelDownloadInfo &info, int32_t authResult) override;
 
 private:
     static inline BrokerDelegator<ModelManagerServiceProxy> delegator_;

@@ -34,7 +34,7 @@ void MmsClientDownloadModelFuzz(FuzzedDataProvider &provider)
     ModelDownloadInfo modelInfo(name, path, version, ModelStatus::UNKNOWN, false, 0);
 
     MMSClient &client = MMSClient::GetInstance();
-    client.DownloadModel(modelInfo);
+    client.Download(modelInfo);
 }
 
 }  // namespace OHOS

@@ -32,7 +32,6 @@ namespace ModelManagerService {
 using OnServerDeathCallback = std::function<void()>;
 struct SdkModelInfo {
     bool isTriggerDownload;
-    bool isAuth = false;
     int32_t userId = ERROR_USERID;
     uint8_t resumeCount;
     ModelDownloadInfo modelInfo;
@@ -47,7 +46,6 @@ public:
     void OnRemoteSvrDied(const wptr<IRemoteObject> &remote);
     void SetDeathCallback(const OnServerDeathCallback &callback);
     void SetModelIsTriggerDownload(const ModelDownloadInfo &info, bool triggerDownload);
-    void SetModelAuth(const std::string &modelName, bool isAuth);
     void ProcessSwitched();
     void ClearDeathCallback();
     bool IsDestroying() const;

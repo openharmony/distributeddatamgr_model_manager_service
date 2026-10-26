@@ -1,5 +1,5 @@
 /*
- * Copyright (c) Huawei Technologies Co., Ltd. 2026. All rights reserved.
+ * Copyright (c) 2026 Huawei Device Co., Ltd.
  * Licensed under the Apache License, Version 2.0 (the "License");
  * you may not use this file except in compliance with the License.
  * You may obtain a copy of the License at
@@ -142,12 +142,10 @@ HWTEST_F(ModelAuthManagerTest, ModelAuthManagerRemoveAuthFile003, TestSize.Level
 HWTEST_F(ModelAuthManagerTest, ModelAuthManagerHandleAuthResult001, TestSize.Level1)
 {
     EXPECT_CALL(*mock_, HandleAuthResult(StrEq(TEST_MODEL),
-        static_cast<int32_t>(DownloadAuthResult::AUTHORIZED),
-        static_cast<int32_t>(ScreenControl::SCREEN_OFF_ONLY)))
+        static_cast<int32_t>(DownloadAuthResult::AUTHORIZED)))
         .WillOnce(Return(static_cast<int32_t>(MMSError::E_OK)));
     int32_t ret = ModelAuthManager::GetInstance().HandleAuthResult(TEST_MODEL,
-        static_cast<int32_t>(DownloadAuthResult::AUTHORIZED),
-        static_cast<int32_t>(ScreenControl::SCREEN_OFF_ONLY));
+        static_cast<int32_t>(DownloadAuthResult::AUTHORIZED));
     EXPECT_EQ(ret, static_cast<int32_t>(MMSError::E_OK));
 }
 
@@ -160,12 +158,10 @@ HWTEST_F(ModelAuthManagerTest, ModelAuthManagerHandleAuthResult001, TestSize.Lev
 HWTEST_F(ModelAuthManagerTest, ModelAuthManagerHandleAuthResult002, TestSize.Level1)
 {
     EXPECT_CALL(*mock_, HandleAuthResult(StrEq(TEST_MODEL),
-        static_cast<int32_t>(DownloadAuthResult::DENIED),
-        static_cast<int32_t>(ScreenControl::SCREEN_OFF_ONLY)))
+        static_cast<int32_t>(DownloadAuthResult::DENIED)))
         .WillOnce(Return(static_cast<int32_t>(MMSError::E_OK)));
     int32_t ret = ModelAuthManager::GetInstance().HandleAuthResult(TEST_MODEL,
-        static_cast<int32_t>(DownloadAuthResult::DENIED),
-        static_cast<int32_t>(ScreenControl::SCREEN_OFF_ONLY));
+        static_cast<int32_t>(DownloadAuthResult::DENIED));
     EXPECT_EQ(ret, static_cast<int32_t>(MMSError::E_OK));
 }
 
@@ -178,37 +174,32 @@ HWTEST_F(ModelAuthManagerTest, ModelAuthManagerHandleAuthResult002, TestSize.Lev
 HWTEST_F(ModelAuthManagerTest, ModelAuthManagerHandleAuthResult003, TestSize.Level1)
 {
     EXPECT_CALL(*mock_, HandleAuthResult(StrEq(TEST_MODEL),
-        static_cast<int32_t>(DownloadAuthResult::AUTHORIZED),
-        static_cast<int32_t>(ScreenControl::SCREEN_OFF_ONLY)))
+        static_cast<int32_t>(DownloadAuthResult::AUTHORIZED)))
         .Times(2)
         .WillRepeatedly(Return(static_cast<int32_t>(MMSError::E_OK)));
     int32_t ret = ModelAuthManager::GetInstance().HandleAuthResult(TEST_MODEL,
-        static_cast<int32_t>(DownloadAuthResult::AUTHORIZED),
-        static_cast<int32_t>(ScreenControl::SCREEN_OFF_ONLY));
+        static_cast<int32_t>(DownloadAuthResult::AUTHORIZED));
     EXPECT_EQ(ret, static_cast<int32_t>(MMSError::E_OK));
 
     // Second call: duplicate, still returns E_OK
     ret = ModelAuthManager::GetInstance().HandleAuthResult(TEST_MODEL,
-        static_cast<int32_t>(DownloadAuthResult::AUTHORIZED),
-        static_cast<int32_t>(ScreenControl::SCREEN_OFF_ONLY));
+        static_cast<int32_t>(DownloadAuthResult::AUTHORIZED));
     EXPECT_EQ(ret, static_cast<int32_t>(MMSError::E_OK));
 }
 
 /**
  * @tc.name: ModelAuthManagerHandleAuthResult004
- * @tc.desc: Test HandleAuthResult with different screenControl values.
+ * @tc.desc: Test HandleAuthResult with AUTHORIZED result.
  * @tc.type: FUNC
- * @tc.require: HandleAuthResult respects screenControl parameter.
+ * @tc.require: HandleAuthResult works.
  */
 HWTEST_F(ModelAuthManagerTest, ModelAuthManagerHandleAuthResult004, TestSize.Level1)
 {
     EXPECT_CALL(*mock_, HandleAuthResult(StrEq(TEST_MODEL),
-        static_cast<int32_t>(DownloadAuthResult::AUTHORIZED),
-        static_cast<int32_t>(ScreenControl::SCREEN_ON_ONLY)))
+        static_cast<int32_t>(DownloadAuthResult::AUTHORIZED)))
         .WillOnce(Return(static_cast<int32_t>(MMSError::E_OK)));
     int32_t ret = ModelAuthManager::GetInstance().HandleAuthResult(TEST_MODEL,
-        static_cast<int32_t>(DownloadAuthResult::AUTHORIZED),
-        static_cast<int32_t>(ScreenControl::SCREEN_ON_ONLY));
+        static_cast<int32_t>(DownloadAuthResult::AUTHORIZED));
     EXPECT_EQ(ret, static_cast<int32_t>(MMSError::E_OK));
 }
 
@@ -221,7 +212,6 @@ HWTEST_F(ModelAuthManagerTest, ModelAuthManagerHandleAuthResult004, TestSize.Lev
 HWTEST_F(ModelAuthManagerTest, ModelAuthManagerRequestAuthViaDialog001, TestSize.Level1)
 {
     ModelDownloadInfo info(TEST_MODEL);
-    info.SetScreenControl(ScreenControl::SCREEN_OFF_ONLY);
     EXPECT_CALL(*mock_, RequestAuthViaDialog(_, _, _, _))
         .WillOnce(Return(static_cast<int32_t>(MMSError::MANAGE_E_WAITING_AUTH)));
     int32_t ret = ModelAuthManager::GetInstance().RequestAuthViaDialog(info, 1000, 1024, 0);
@@ -237,7 +227,6 @@ HWTEST_F(ModelAuthManagerTest, ModelAuthManagerRequestAuthViaDialog001, TestSize
 HWTEST_F(ModelAuthManagerTest, ModelAuthManagerRequestAuthViaDialog002, TestSize.Level1)
 {
     ModelDownloadInfo info("no_window_model");
-    info.SetScreenControl(ScreenControl::SCREEN_OFF_ONLY);
     EXPECT_CALL(*mock_, RequestAuthViaDialog(_, _, _, _))
         .WillOnce(Return(static_cast<int32_t>(MMSError::MANAGE_E_NO_WINDOW)));
     int32_t ret = ModelAuthManager::GetInstance().RequestAuthViaDialog(info, 9999, 2048, 0);
@@ -283,7 +272,6 @@ HWTEST_F(ModelAuthManagerTest, ModelAuthManagerRequestAuthViaDialog004, TestSize
 HWTEST_F(ModelAuthManagerTest, ModelAuthManagerRequestAuthViaDialog005, TestSize.Level1)
 {
     ModelDownloadInfo info(TEST_MODEL);
-    info.SetScreenControl(ScreenControl::SCREEN_OFF_ONLY);
     EXPECT_CALL(*mock_, RequestAuthViaDialog(_, _, _, _))
         .WillOnce(Return(static_cast<int32_t>(MMSError::MANAGE_E_WAITING_AUTH)));
     int32_t ret = ModelAuthManager::GetInstance().RequestAuthViaDialog(info, 1000, 1024, 0);
@@ -305,7 +293,6 @@ HWTEST_F(ModelAuthManagerTest, ModelAuthManagerAuthFlow001, TestSize.Level2)
 
     // Step 2: Request dialog
     ModelDownloadInfo info(TEST_MODEL);
-    info.SetScreenControl(ScreenControl::SCREEN_OFF_ONLY);
     EXPECT_CALL(*mock_, RequestAuthViaDialog(_, _, _, _))
         .WillOnce(Return(static_cast<int32_t>(MMSError::MANAGE_E_WAITING_AUTH)));
     int32_t ret = ModelAuthManager::GetInstance().RequestAuthViaDialog(info, 1000, 1024, 0);
@@ -313,12 +300,10 @@ HWTEST_F(ModelAuthManagerTest, ModelAuthManagerAuthFlow001, TestSize.Level2)
 
     // Step 3: Handle authorized result
     EXPECT_CALL(*mock_, HandleAuthResult(StrEq(TEST_MODEL),
-        static_cast<int32_t>(DownloadAuthResult::AUTHORIZED),
-        static_cast<int32_t>(ScreenControl::SCREEN_OFF_ONLY)))
+        static_cast<int32_t>(DownloadAuthResult::AUTHORIZED)))
         .WillOnce(Return(static_cast<int32_t>(MMSError::E_OK)));
     ret = ModelAuthManager::GetInstance().HandleAuthResult(TEST_MODEL,
-        static_cast<int32_t>(DownloadAuthResult::AUTHORIZED),
-        static_cast<int32_t>(ScreenControl::SCREEN_OFF_ONLY));
+        static_cast<int32_t>(DownloadAuthResult::AUTHORIZED));
     EXPECT_EQ(ret, static_cast<int32_t>(MMSError::E_OK));
 
     // Step 4: Check now authorized
@@ -355,12 +340,10 @@ HWTEST_F(ModelAuthManagerTest, ModelAuthManagerAuthFlow002, TestSize.Level2)
 
     // Step 3: Handle denied result
     EXPECT_CALL(*mock_, HandleAuthResult(StrEq("denied_model"),
-        static_cast<int32_t>(DownloadAuthResult::DENIED),
-        static_cast<int32_t>(ScreenControl::SCREEN_OFF_ONLY)))
+        static_cast<int32_t>(DownloadAuthResult::DENIED)))
         .WillOnce(Return(static_cast<int32_t>(MMSError::E_OK)));
     ret = ModelAuthManager::GetInstance().HandleAuthResult("denied_model",
-        static_cast<int32_t>(DownloadAuthResult::DENIED),
-        static_cast<int32_t>(ScreenControl::SCREEN_OFF_ONLY));
+        static_cast<int32_t>(DownloadAuthResult::DENIED));
     EXPECT_EQ(ret, static_cast<int32_t>(MMSError::E_OK));
 
     // Step 4: Still not authorized
@@ -508,7 +491,6 @@ HWTEST_F(ModelAuthManagerTest, ModelAuthManagerMultiUserFlow001, TestSize.Level2
     EXPECT_FALSE(ModelAuthManager::GetInstance().IsAuthorized(TEST_MODEL, USER_B));
 
     ModelDownloadInfo info(TEST_MODEL);
-    info.SetScreenControl(ScreenControl::SCREEN_OFF_ONLY);
     EXPECT_CALL(*mock_, RequestAuthViaDialog(_, _, _, _))
         .WillOnce(Return(static_cast<int32_t>(MMSError::MANAGE_E_WAITING_AUTH)));
     int32_t ret = ModelAuthManager::GetInstance().RequestAuthViaDialog(info, 2000, 1024, 0);
@@ -516,12 +498,10 @@ HWTEST_F(ModelAuthManagerTest, ModelAuthManagerMultiUserFlow001, TestSize.Level2
 
     // User B gets authorized
     EXPECT_CALL(*mock_, HandleAuthResult(StrEq(TEST_MODEL),
-        static_cast<int32_t>(DownloadAuthResult::AUTHORIZED),
-        static_cast<int32_t>(ScreenControl::SCREEN_OFF_ONLY)))
+        static_cast<int32_t>(DownloadAuthResult::AUTHORIZED)))
         .WillOnce(Return(static_cast<int32_t>(MMSError::E_OK)));
     ret = ModelAuthManager::GetInstance().HandleAuthResult(TEST_MODEL,
-        static_cast<int32_t>(DownloadAuthResult::AUTHORIZED),
-        static_cast<int32_t>(ScreenControl::SCREEN_OFF_ONLY));
+        static_cast<int32_t>(DownloadAuthResult::AUTHORIZED));
     EXPECT_EQ(ret, static_cast<int32_t>(MMSError::E_OK));
 
     // Now user B is authorized
