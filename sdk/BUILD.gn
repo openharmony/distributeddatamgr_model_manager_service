@@ -1,0 +1,85 @@
+# Copyright (c) 2026 Huawei Device Co., Ltd.
+# Licensed under the Apache License, Version 2.0 (the "License");
+# you may not use this file except in compliance with the License.
+# You may obtain a copy of the License at
+#
+#     http://www.apache.org/licenses/LICENSE-2.0
+#
+# Unless required by applicable law or agreed to in writing, software
+# distributed under the License is distributed on an "AS IS" BASIS,
+# WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+# See the License for the specific language governing permissions and
+# limitations under the License.
+
+import("//build/ohos.gni")
+import("../model_manager_service.gni")
+
+config("mms_sdk_config") {
+  visibility = [ ":*" ]
+  include_dirs = [
+    "${mms_common_path}/include",
+    "${mms_interfaces_path}/innerkits",
+    "${mms_utils_path}/include",
+    "${mms_sdk_path}/include",
+    "${mms_framework_path}/common/include",
+  ]
+}
+
+ohos_shared_library("mms_client") {
+  branch_protector_ret = "pac_ret"
+  sanitize = {
+    ubsan = true
+    boundary_sanitize = true
+    cfi = true
+    cfi_cross_dso = true
+    debug = false
+  }
+
+  cflags_cc = [
+    "-Oz",
+    "-fdata-sections",
+    "-ffunction-sections",
+    "-fno-asynchronous-unwind-tables",
+    "-fno-unwind-tables",
+  ]
+
+  sources = [
+    "${mms_sdk_path}/src/mms_manager.cpp",
+    "${mms_sdk_path}/src/mms_client.cpp",
+    "${mms_sdk_path}/src/mms_model_status_callback.cpp",
+    "${mms_sdk_path}/src/mms_load_callback.cpp",
+  ]
+
+  include_dirs = [
+    "${mms_sdk_path}/include",
+    "${mms_common_path}/include",
+    "${mms_interfaces_path}/innerkits",
+    "${mms_utils_path}/include",
+    "${mms_framework_path}/common/include",
+  ]
+
+  public_configs = [
+    "${mms_service_path}:mms_idl_config",
+    ":mms_sdk_config",
+  ]
+
+  deps = [
+    "${mms_service_path}:mms_client_idl",
+    "${mms_utils_path}:mms_utils",
+    "${mms_utils_path}:mms_common",
+  ]
+
+  external_deps = [
+    "c_utils:utils",
+    "ipc:ipc_core",
+    "samgr:samgr_proxy",
+    "hilog:libhilog",
+    "ffrt:libffrt",
+    "time_service:time_client",
+    "ability_runtime:wantagent_innerkits",
+  ]
+
+  subsystem_name = "distributeddatamgr"
+  innerapi_tags = [ "platformsdk" ]
+  part_name = "model_manager_service"
+}
