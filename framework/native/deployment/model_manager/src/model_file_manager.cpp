@@ -203,7 +203,7 @@ void ModelFileManager::InitAllModelUpdateStatus()
 int32_t ModelFileManager::FlushModelInfoToConfig(const ModelDownloadInfo &modelInfo)
 {
     MMS_LOGI("ModelFileManager::FlushModelInfoToConfig, model = %{public}s, modelInfo.GetVersion() = %{public}s",
-              modelInfo.GetName().c_str(), modelInfo.GetVersion().c_str());
+        modelInfo.GetName().c_str(), modelInfo.GetVersion().c_str());
     std::lock_guard<std::recursive_mutex> lock(mutex_);
     ModelConfig modelConfig;
     int32_t ret = configManager_->GetInstallModelConfig(modelInfo.GetName(), modelConfig);
@@ -303,7 +303,7 @@ bool ModelFileManager::CheckModelNeedUpdate(ModelDownloadInfo &info)
     ModelConfig modelConfig;
     int32_t ret = configManager_->GetInstallModelConfig(modelName, modelConfig);
     MMS_CHECK_RETURN_LOGE(ret != static_cast<int32_t>(MMSError::MANAGE_E_MODEL_TYPE_NOT_FOUND), false,
-                           "Model not support");
+        "Model not support");
 
     if (romConfig.network == NetworkType::NETWORK_WIFI &&
         CommonUtils::CheckWlanState() != static_cast<int32_t>(MMSError::E_OK)) {
@@ -463,7 +463,6 @@ int32_t ModelFileManager::Cancel(const ModelDownloadInfo &info)
     romConfig.modelVersionCode = modelNewVersions_[info.GetName()];
 
     ret = ModelDownloadManager::GetInstance().Cancel(romConfig);
-
     if (ret != static_cast<int32_t>(MMSError::E_OK)) {
         MMS_LOGE("Cancel model failed");
         return ret;
@@ -492,7 +491,6 @@ int32_t ModelFileManager::Pause(const ModelDownloadInfo &info)
     romConfig.modelVersionCode = modelNewVersions_[info.GetName()];
 
     ret = ModelDownloadManager::GetInstance().Pause(romConfig);
-
     if (ret != static_cast<int32_t>(MMSError::E_OK)) {
         MMS_LOGE("Pause model failed");
         return ret;
@@ -533,7 +531,7 @@ int32_t ModelFileManager::Resume(const ModelDownloadInfo &info)
 }
 
 int32_t ModelFileManager::RegisterStatusCallback(const ModelDownloadInfo &info,
-                                                      const sptr<IModelStatusCallback> &statusCallback)
+                                                 const sptr<IModelStatusCallback> &statusCallback)
 {
     if (info.GetName().empty() || statusCallback == nullptr) {
         MMS_LOGE("Invalid param");

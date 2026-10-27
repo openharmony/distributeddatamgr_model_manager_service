@@ -408,7 +408,7 @@ HWTEST_F(ModelDownloadManagerTest, ConvertConfigToModelInfo_SpecialChars_001, Te
     ModelConfig modelConfig;
     modelConfig.modelName = "model_123_test";
     modelConfig.modelVersionCode = "11100000001";
-    modelConfig.serviceName = "service@huawei.com";
+    modelConfig.serviceName = "service@example.com";
     modelConfig.otaPath = "/data/ota";
     modelConfig.downloadPath = "/data/download";
     modelConfig.modelEnable = true;

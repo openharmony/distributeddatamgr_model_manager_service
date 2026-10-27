@@ -47,7 +47,6 @@ MmsCommonEvent GetWifiStateEvent(int32_t code)
 void MmsSubscriber::OnReceiveEvent(const EventFwk::CommonEventData &data)
 {
     std::string action = data.GetWant().GetAction();
-
     if (action == EventFwk::CommonEventSupport::COMMON_EVENT_SCREEN_OFF) {
         MMSTimer::GetInstance().CancelTimer(SCREEN_ON_TASK);
         auto task = [](const std::string &) {

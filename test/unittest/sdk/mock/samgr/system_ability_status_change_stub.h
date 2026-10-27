@@ -40,7 +40,7 @@ public:
 class SystemAbilityStatusChangeStub : public ISystemAbilityStatusChange {
 public:
     SystemAbilityStatusChangeStub() {}
-    ~SystemAbilityStatusChangeStub() = default;
+    ~SystemAbilityStatusChangeStub() override = default;
 };
 } // namespace OHOS
 #endif // SYSTEM_ABILITY_STATUS_CHANGE_STUB_H

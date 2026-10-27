@@ -106,7 +106,7 @@ void MMSManager::ProcessSwitched()
         }
         if (info.userId != ERROR_USERID && info.userId != activeUserId) {
             MMS_LOGI("User switched, skip (userId mismatch): %{public}s",
-                      info.modelInfo.GetName().c_str());
+                info.modelInfo.GetName().c_str());
             continue;
         }
         ModelDownloadInfo modelInfo = info.modelInfo;
@@ -114,7 +114,7 @@ void MMSManager::ProcessSwitched()
             int32_t ret = MMSClient::GetInstance().Download(modelInfo);
             if (ret != static_cast<int32_t>(MMSError::E_OK)) {
                 MMS_LOGW("SDK Process switched, Download: %{public}s failed",
-                          modelInfo.GetName().c_str());
+                    modelInfo.GetName().c_str());
                 return;
             }
             MMS_LOGI("SDK resume after switch success");

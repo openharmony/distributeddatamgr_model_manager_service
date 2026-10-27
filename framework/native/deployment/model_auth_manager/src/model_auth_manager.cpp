@@ -82,7 +82,7 @@ int32_t ModelAuthManager::RequestAuthViaDialog(const ModelDownloadInfo &info, in
     sptr<IRemoteObject> abilityToken = nullptr;
     ret = GetCallerWindowInfo(callerPid, callerTokenId, userId, windowRect, abilityToken);
     MMS_CHECK_RETURN_LOGE(ret == static_cast<int32_t>(MMSError::E_OK), ret,
-                           "Get window info failed for pid %{public}d, cannot show auth dialog", callerPid);
+        "Get window info failed for pid %{public}d, cannot show auth dialog", callerPid);
 
     std::string reqKey = MakeAuthKey(modelName, userId);
     std::lock_guard<std::mutex> lock(requestMutex_);
@@ -107,19 +107,19 @@ int32_t ModelAuthManager::GetCallerAppInfo(AppInfo &info, uint32_t callerTokenId
     info.tokenId = callerTokenId;
     info.tokenType = AccessTokenKit::GetTokenTypeFlag(info.tokenId);
     MMS_CHECK_RETURN_LOGE(info.tokenType == ATokenTypeEnum::TOKEN_HAP,
-                           static_cast<int32_t>(MMSError::E_INVALID_PARAM),
-                           "Not hap, not allow use dialog, tokenType:%{public}d", info.tokenType);
+        static_cast<int32_t>(MMSError::E_INVALID_PARAM),
+        "Not hap, not allow use dialog, tokenType:%{public}d", info.tokenType);
 
     HapTokenInfo hapInfo;
     int32_t ret = AccessTokenKit::GetHapTokenInfo(info.tokenId, hapInfo);
     MMS_CHECK_RETURN_LOGE(ret == static_cast<int32_t>(MMSError::E_OK),
-                           static_cast<int32_t>(MMSError::E_INVALID_PARAM), "Get hap info failed");
+        static_cast<int32_t>(MMSError::E_INVALID_PARAM), "Get hap info failed");
     info.bundleName = hapInfo.bundleName;
     info.appIndex = hapInfo.instIndex;
     info.userId = hapInfo.userID;
 
     MMS_LOGD("GetAppInfo complete: bundleName=%{public}s, userId=%{public}d, tokenType=%{public}d",
-              info.bundleName.c_str(), info.userId, info.tokenType);
+        info.bundleName.c_str(), info.userId, info.tokenType);
     return static_cast<int32_t>(MMSError::E_OK);
 }
 
@@ -133,7 +133,7 @@ int32_t ModelAuthManager::GetCallerWindowInfo(int32_t callerPid, uint32_t caller
     std::vector<MainWindowInfo> mainWindows;
     auto wret = wmLite.GetAllMainWindowInfos(mainWindows);
     MMS_CHECK_RETURN_LOGE(wret == WMError::WM_OK, static_cast<int32_t>(MMSError::MANAGE_E_NO_WINDOW),
-                           "GetAllMainWindowInfos failed, ret=%{public}d", static_cast<int32_t>(wret));
+        "GetAllMainWindowInfos failed, ret=%{public}d", static_cast<int32_t>(wret));
 
     int32_t targetWindowId = -1;
     for (const auto &info : mainWindows) {
@@ -144,27 +144,27 @@ int32_t ModelAuthManager::GetCallerWindowInfo(int32_t callerPid, uint32_t caller
     }
 
     MMS_CHECK_RETURN_LOGE(targetWindowId >= 0, static_cast<int32_t>(MMSError::MANAGE_E_NO_WINDOW),
-                           "No main window found for pid %{public}d", callerPid);
+        "No main window found for pid %{public}d", callerPid);
 
     FocusChangeInfo focusWindowInfo;
     WindowManagerLite::GetInstance(userId).GetFocusWindowInfo(focusWindowInfo);
     MMS_CHECK_RETURN_LOGE(focusWindowInfo.windowId_ == targetWindowId,
-                           static_cast<int32_t>(MMSError::MANAGE_E_WINDOW_NOT_FOCUS),
-                           "Current focus window not requst hap window");
+        static_cast<int32_t>(MMSError::MANAGE_E_WINDOW_NOT_FOCUS),
+        "Current focus window not requst hap window");
     abilityToken = focusWindowInfo.abilityToken_;
     MMS_CHECK_RETURN_LOGE(abilityToken != nullptr, static_cast<int32_t>(MMSError::E_INVALID_PARAM),
-                           "AbilityToken is nullptr");
+        "AbilityToken is nullptr");
 
     WindowInfoOption option;
     option.windowId = targetWindowId;
     std::vector<sptr<WindowInfo>> windowInfos;
     wret = wmLite.ListWindowInfo(option, windowInfos);
     MMS_CHECK_RETURN_LOGE(wret == WMError::WM_OK, static_cast<int32_t>(MMSError::MANAGE_E_NO_WINDOW),
-                           "ListWindowInfo failed, ret=%{public}d", static_cast<int32_t>(wret));
+        "ListWindowInfo failed, ret=%{public}d", static_cast<int32_t>(wret));
     MMS_CHECK_RETURN_LOGE(!windowInfos.empty(), static_cast<int32_t>(MMSError::MANAGE_E_NO_WINDOW),
-                           "WindowInfo is empty");
+        "WindowInfo is empty");
     MMS_CHECK_RETURN_LOGE(windowInfos[0] != nullptr, static_cast<int32_t>(MMSError::MANAGE_E_NO_WINDOW),
-                           "WindowInfo[0] is nullptr");
+        "WindowInfo[0] is nullptr");
 
     WindowLayoutInfo windowlayoutInfo = windowInfos[0]->windowLayoutInfo;
     const auto &rect = windowlayoutInfo.rect;
@@ -241,7 +241,7 @@ int32_t ModelAuthManager::ConnectAuthAbility(const AuthRequest &req)
     pendingRequests_[reqKey] = std::move(storedReq);
 
     MMS_LOGI("Auth dialog launched for %{public}s, userId=%{public}d, returning ERR_AUTH_WAITING",
-              req.modelName.c_str(), req.userId);
+        req.modelName.c_str(), req.userId);
     MMSTimer::GetInstance().DelayUnloadSA();
     return static_cast<int32_t>(MMSError::MANAGE_E_WAITING_AUTH);
 }
@@ -423,7 +423,7 @@ void ModelAuthManager::RemoveAllAuthFiles(const std::string &modelName)
         if (FileUtils::IsExistPath(authFilePath)) {
             FileUtils::DeleteFile(authFilePath);
             MMS_LOGI("RemoveAllAuthFiles: removed %{public}s for user dir %{public}s",
-                      modelName.c_str(), entry.path().filename().string().c_str());
+                modelName.c_str(), entry.path().filename().string().c_str());
         }
     }
     ClearAuthCacheForModel(modelName);
@@ -468,7 +468,7 @@ bool ModelAuthManager::CreateAuthFile(const std::string &path, const mode_t mode
     fileStream.close();
 
     MMS_CHECK_RETURN_LOGE(FileUtils::ChmodFileOrDir(normalizedPath.c_str(), CONFIG_FILE_PERMISSION), false,
-                           "Chmod auth file failed");
+        "Chmod auth file failed");
     return true;
 }
 

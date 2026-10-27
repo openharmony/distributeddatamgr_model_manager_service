@@ -414,14 +414,14 @@ HWTEST_F(ModelAuthManagerTest, ModelAuthManagerUserIdForwarding001, TestSize.Lev
  */
 HWTEST_F(ModelAuthManagerTest, ModelAuthManagerUserIsolation001, TestSize.Level2)
 {
-    constexpr int32_t USER_A = 100;
-    constexpr int32_t USER_B = 101;
-    EXPECT_CALL(*mock_, IsAuthorized(StrEq(TEST_MODEL), Eq(USER_A)))
+    constexpr int32_t userA = 100;
+    constexpr int32_t userB = 101;
+    EXPECT_CALL(*mock_, IsAuthorized(StrEq(TEST_MODEL), Eq(userA)))
         .WillOnce(Return(true));
-    EXPECT_CALL(*mock_, IsAuthorized(StrEq(TEST_MODEL), Eq(USER_B)))
+    EXPECT_CALL(*mock_, IsAuthorized(StrEq(TEST_MODEL), Eq(userB)))
         .WillOnce(Return(false));
-    EXPECT_TRUE(ModelAuthManager::GetInstance().IsAuthorized(TEST_MODEL, USER_A));
-    EXPECT_FALSE(ModelAuthManager::GetInstance().IsAuthorized(TEST_MODEL, USER_B));
+    EXPECT_TRUE(ModelAuthManager::GetInstance().IsAuthorized(TEST_MODEL, userA));
+    EXPECT_FALSE(ModelAuthManager::GetInstance().IsAuthorized(TEST_MODEL, userB));
 }
 
 /**
@@ -432,15 +432,15 @@ HWTEST_F(ModelAuthManagerTest, ModelAuthManagerUserIsolation001, TestSize.Level2
  */
 HWTEST_F(ModelAuthManagerTest, ModelAuthManagerUserIsolation002, TestSize.Level2)
 {
-    constexpr int32_t USER_A = 100;
-    constexpr int32_t USER_B = 101;
-    EXPECT_CALL(*mock_, RemoveAuthFile(StrEq(TEST_MODEL), Eq(USER_A)))
+    constexpr int32_t userA = 100;
+    constexpr int32_t userB = 101;
+    EXPECT_CALL(*mock_, RemoveAuthFile(StrEq(TEST_MODEL), Eq(userA)))
         .WillOnce(Return(static_cast<int32_t>(MMSError::E_OK)));
-    EXPECT_CALL(*mock_, IsAuthorized(StrEq(TEST_MODEL), Eq(USER_B)))
+    EXPECT_CALL(*mock_, IsAuthorized(StrEq(TEST_MODEL), Eq(userB)))
         .WillOnce(Return(true));
-    int32_t ret = ModelAuthManager::GetInstance().RemoveAuthFile(TEST_MODEL, USER_A);
+    int32_t ret = ModelAuthManager::GetInstance().RemoveAuthFile(TEST_MODEL, userA);
     EXPECT_EQ(ret, static_cast<int32_t>(MMSError::E_OK));
-    EXPECT_TRUE(ModelAuthManager::GetInstance().IsAuthorized(TEST_MODEL, USER_B));
+    EXPECT_TRUE(ModelAuthManager::GetInstance().IsAuthorized(TEST_MODEL, userB));
 }
 
 /**
@@ -478,17 +478,17 @@ HWTEST_F(ModelAuthManagerTest, ModelAuthManagerInvalidUserId002, TestSize.Level1
  */
 HWTEST_F(ModelAuthManagerTest, ModelAuthManagerMultiUserFlow001, TestSize.Level2)
 {
-    constexpr int32_t USER_A = 100;
-    constexpr int32_t USER_B = 101;
+    constexpr int32_t userA = 100;
+    constexpr int32_t userB = 101;
     // User A already authorized
-    EXPECT_CALL(*mock_, IsAuthorized(StrEq(TEST_MODEL), Eq(USER_A)))
+    EXPECT_CALL(*mock_, IsAuthorized(StrEq(TEST_MODEL), Eq(userA)))
         .WillOnce(Return(true));
-    EXPECT_TRUE(ModelAuthManager::GetInstance().IsAuthorized(TEST_MODEL, USER_A));
+    EXPECT_TRUE(ModelAuthManager::GetInstance().IsAuthorized(TEST_MODEL, userA));
 
     // User B not authorized, requests dialog
-    EXPECT_CALL(*mock_, IsAuthorized(StrEq(TEST_MODEL), Eq(USER_B)))
+    EXPECT_CALL(*mock_, IsAuthorized(StrEq(TEST_MODEL), Eq(userB)))
         .WillOnce(Return(false));
-    EXPECT_FALSE(ModelAuthManager::GetInstance().IsAuthorized(TEST_MODEL, USER_B));
+    EXPECT_FALSE(ModelAuthManager::GetInstance().IsAuthorized(TEST_MODEL, userB));
 
     ModelDownloadInfo info(TEST_MODEL);
     EXPECT_CALL(*mock_, RequestAuthViaDialog(_, _, _, _))
@@ -505,9 +505,9 @@ HWTEST_F(ModelAuthManagerTest, ModelAuthManagerMultiUserFlow001, TestSize.Level2
     EXPECT_EQ(ret, static_cast<int32_t>(MMSError::E_OK));
 
     // Now user B is authorized
-    EXPECT_CALL(*mock_, IsAuthorized(StrEq(TEST_MODEL), Eq(USER_B)))
+    EXPECT_CALL(*mock_, IsAuthorized(StrEq(TEST_MODEL), Eq(userB)))
         .WillOnce(Return(true));
-    EXPECT_TRUE(ModelAuthManager::GetInstance().IsAuthorized(TEST_MODEL, USER_B));
+    EXPECT_TRUE(ModelAuthManager::GetInstance().IsAuthorized(TEST_MODEL, userB));
 }
 
 /**

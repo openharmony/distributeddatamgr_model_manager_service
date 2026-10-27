@@ -216,7 +216,8 @@ HWTEST_F(MmsEventSubscriberTest, OnReceiveEventInnerWifiDisconnected001, TestSiz
     };
     {
         std::lock_guard<std::mutex> lock(MmsCommonEventManager::GetInstance().callbackMutex_);
-        MmsCommonEventManager::GetInstance().eventCallbacks_[MmsCommonEvent::EVENT_WIFI_DISCONNECTED].push_back(callback);
+        MmsCommonEventManager::GetInstance().eventCallbacks_[MmsCommonEvent::EVENT_WIFI_DISCONNECTED]
+            .push_back(callback);
     }
     MmsCommonEventManager::GetInstance().OnReceiveEventInner(MmsCommonEvent::EVENT_WIFI_DISCONNECTED);
     EXPECT_TRUE(called.load());

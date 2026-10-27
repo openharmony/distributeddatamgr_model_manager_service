@@ -75,7 +75,7 @@ ModelStatus ModelStatusManager::TransitionTo(const ModelStatus &currentState, co
     }
 
     MMS_LOGW("Invalid transition from: %{public}s, to %{public}s.", ModelStatus2Str(currentState).c_str(),
-              ModelStatus2Str(targetStatus).c_str());
+        ModelStatus2Str(targetStatus).c_str());
     return currentState;
 }
 
@@ -95,13 +95,13 @@ int32_t ModelStatusManager::SetModelStatus(const std::string &modelName, const M
     if (PreferenceManager::GetInstance().SetPreferenceInt(modelName, static_cast<int32_t>(newState)) !=
         static_cast<int32_t>(MMSError::E_OK)) {
         MMS_LOGE("Failed to write model: %{public}s preference to :%{public}s", modelName.c_str(),
-                  ModelStatus2Str(newState).c_str());
+            ModelStatus2Str(newState).c_str());
         return static_cast<int32_t>(MMSError::MANAGE_E_MODEL_SET_STATUS_FAILED);
     }
 
     modelStatus_[modelName] = newState;
     MMS_LOGI("Set model: %{public}s status from: %{public}s to: %{public}s ", modelName.c_str(),
-              ModelStatus2Str(currentState).c_str(), ModelStatus2Str(newState).c_str());
+        ModelStatus2Str(currentState).c_str(), ModelStatus2Str(newState).c_str());
     return static_cast<int32_t>(MMSError::E_OK);
 }
 
@@ -117,7 +117,8 @@ ModelStatus ModelStatusManager::GetModelStatus(const std::string &modelName)
     return ModelStatus::UNKNOWN;
 }
 
-std::string ModelStatusManager::ModelStatus2Str(const ModelStatus &status) {
+std::string ModelStatusManager::ModelStatus2Str(const ModelStatus &status)
+{
     static const std::unordered_map<ModelStatus, std::string> statusToStringMap = {
         {ModelStatus::UNKNOWN, "UNKNOWN"},
         {ModelStatus::READY, "READY"},
@@ -193,7 +194,7 @@ bool ModelStatusManager::HasActiveDeployment()
             item.second == ModelStatus::COPYING ||
             item.second == ModelStatus::INSTALLING) {
             MMS_LOGI("HasActiveDeployment: model=%{public}s is in %{public}s state",
-                      item.first.c_str(), ModelStatus2Str(item.second).c_str());
+                item.first.c_str(), ModelStatus2Str(item.second).c_str());
             return true;
         }
     }

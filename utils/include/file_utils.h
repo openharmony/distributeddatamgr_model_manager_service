@@ -52,7 +52,6 @@ private:
     ~FileUtils() = delete;
     static std::string VerifyPath(const std::string &path);
     static bool IsPathInWhitelist(const std::string &path);
-
 };
 }  // namespace ModelManagerService
 }  // namespace OHOS

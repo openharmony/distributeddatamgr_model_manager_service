@@ -136,7 +136,6 @@ void ModelDownloadManager::ProcessWifiDisConnected()
     }
 
     int32_t ret = Pause(downloadModelConfig_);
-
     if (ret != static_cast<int32_t>(MMSError::E_OK)) {
         MMS_LOGW("Wifi disconnect pause download model failed");
     }
@@ -250,7 +249,7 @@ bool ModelDownloadManager::IsPendingTaskReady(const ModelConfig &config, bool is
     }
     if (!IsCellularAuthValid(config)) {
         MMS_LOGI("Pending cellular task skipped, no auth for current user: %{public}s",
-                  config.modelName.c_str());
+            config.modelName.c_str());
         return false;
     }
     return true;
@@ -423,7 +422,7 @@ void ModelDownloadManager::ProcessUnknownStatus(int32_t infoStatus, int32_t &ret
 void ModelDownloadManager::DownloadCallback(const ModelUpdateCallbackInfo &info)
 {
     MMS_LOGI("ModelDownloadManager DownloadCallback enter, progress: %{public}d, ModelUpgradeStatus: %{public}d",
-              info.progress, info.status);
+        info.progress, info.status);
     ModelConfig downloadConfig;
     int32_t ret = FindDownloadConfig(info.pluginName, downloadConfig);
     MMS_CHECK_LOGE(ret == static_cast<int32_t>(MMSError::E_OK), "OTA downloading model not find in queue");
@@ -562,7 +561,7 @@ void ModelDownloadManager::InstallModel(const ModelConfig &config)
 int32_t ModelDownloadManager::VerifyAndExtractModel(const ModelConfig &modelConfig)
 {
     MMS_CHECK_RETURN_LOGE(downloadCallback_ != nullptr, static_cast<int32_t>(MMSError::E_NULL_POINTER),
-                           "downloadCallback_ is null");
+        "downloadCallback_ is null");
     std::string zipFile = GetZipFile(modelConfig);
     ModelStatus status = ModelStatus::INSTALLING;
     ModelDownloadInfo modelInfo(modelConfig.modelName, modelConfig.downloadPath, modelConfig.modelVersionCode, status,
@@ -603,7 +602,8 @@ int32_t ModelDownloadManager::VerifyXmlAndInstallModel(const ModelConfig &newCon
     bool compatible = IsModelCompatible(xmlPath, modelInfo, oldConfig.modelVersionCode);
     if (!compatible) {
         MMS_LOGE("model isn't compatible");
-        if (downloadAdapter_ != nullptr && downloadAdapter_->Delete(newConfig) != static_cast<int32_t>(MMSError::E_OK)) {
+        if (downloadAdapter_ != nullptr &&
+            downloadAdapter_->Delete(newConfig) != static_cast<int32_t>(MMSError::E_OK)) {
             MMS_LOGW("Delete ota download file failed");
         }
         return static_cast<int32_t>(MMSError::E_MODEL_INCOMPATIBLE);
@@ -627,10 +627,7 @@ int32_t ModelDownloadManager::VerifyXmlAndInstallModel(const ModelConfig &newCon
     auto task = [deletePath, oldModelPath, compatible](const std::string &) {
         std::string pathToDelete = compatible ? oldModelPath : deletePath;
         for (int32_t retry = 0; retry < MAX_RETRY_COUNT; ++retry) {
-            if (!fs::exists(pathToDelete)) {
-                return;
-            }
-            if (FileUtils::DeleteDir(pathToDelete)) {
+            if (!fs::exists(pathToDelete) || FileUtils::DeleteDir(pathToDelete)) {
                 return;
             }
             MMS_LOGW("Delete old model dir failed, retry: %{public}d/%{public}d", retry + 1, MAX_RETRY_COUNT);
@@ -838,7 +835,7 @@ int32_t ModelDownloadManager::ExecuteNextDownload()
         // For cellular downloads, skip if auth is no longer valid for current user.
         if (config.network == NetworkType::NETWORK_CELLULAR_AND_WIFI && !IsCellularAuthValid(config)) {
             MMS_LOGI("Cellular task no auth for current user, move to pending: %{public}s",
-                      config.modelName.c_str());
+                config.modelName.c_str());
             downloadQueue_.erase(it);
             pendingDownloadQueue_[modelName] = config;
             continue;
@@ -923,13 +920,19 @@ int32_t ModelDownloadManager::CopySingleModelFromOta(const ModelConfig &config)
     MMS_LOGI("Starting async install for model: %{public}s", config.modelName.c_str());
     if (downloadAdapter_ == nullptr) {
         MMS_LOGE("downloadAdapter_ is null");
-        fclose(file);
+        int fcloseRet = fclose(file);
+        if (fcloseRet != 0) {
+            MMS_LOGE("fclose failed, ret=%{public}d", fcloseRet);
+        }
         return static_cast<int32_t>(MMSError::E_NULL_POINTER);
     }
     int32_t ret = downloadAdapter_->Install(configs, fds);
-    fclose(file);
+    int fcloseRet = fclose(file);
+    if (fcloseRet != 0) {
+        MMS_LOGE("fclose failed, ret=%{public}d", fcloseRet);
+    }
     MMS_CHECK_RETURN_LOGE(ret == static_cast<int32_t>(MMSError::E_OK), ret,
-                           "Copy model from ota path failed, ret=%{public}d", ret);
+        "Copy model from ota path failed, ret=%{public}d", ret);
     return static_cast<int32_t>(MMSError::E_OK);
 }
 
@@ -960,7 +963,7 @@ bool ModelDownloadManager::IsModelCompatible(const std::string &xmlPath, ModelDo
     // 1. 检查模型版本兼容性
     if (!IsModelVersionCompatible(curModelVer, xmlConfig.minCompatibleVersion)) {
         MMS_LOGE("Model version isn't compatible, curModelVer: %{public}s, minComp:  %{public}s", curModelVer.c_str(),
-                  xmlConfig.minCompatibleVersion.c_str());
+            xmlConfig.minCompatibleVersion.c_str());
         return false;
     }
     // 2. 检查系统版本兼容性

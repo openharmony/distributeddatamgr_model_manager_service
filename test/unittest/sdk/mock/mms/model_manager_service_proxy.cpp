@@ -22,7 +22,7 @@ namespace OHOS {
 namespace ModelManagerService {
 
 ErrCode ModelManagerServiceProxy::RegisterStatusCallback(const ModelDownloadInfo &info,
-                                                                  const sptr<IModelStatusCallback> &statusCallback)
+    const sptr<IModelStatusCallback> &statusCallback)
 {
     return ERR_OK;
 }
@@ -38,7 +38,7 @@ ErrCode ModelManagerServiceProxy::Download(const ModelDownloadInfo &modelInfo)
 }
 
 ErrCode ModelManagerServiceProxy::DownloadByCaller(const ModelDownloadInfo &modelInfo, int32_t callerPid,
-                                                          uint32_t callerTokenId)
+    uint32_t callerTokenId)
 {
     return ERR_OK;
 }
@@ -69,14 +69,14 @@ ErrCode ModelManagerServiceProxy::LoadModel(const std::string &modelName, const 
 }
 
 ErrCode ModelManagerServiceProxy::RunModel(const std::string &modelName,
-                                               const std::vector<std::vector<uint8_t>> &input,
-                                               std::vector<std::vector<float>> &output)
+    const std::vector<std::vector<uint8_t>> &input,
+    std::vector<std::vector<float>> &output)
 {
     return ERR_OK;
 }
 
 ErrCode ModelManagerServiceProxy::RunModel(const std::string &modelName, int inputFd, int32_t inputSize,
-                                               int outputFd, int32_t outputSize)
+    int outputFd, int32_t outputSize)
 {
     return ERR_OK;
 }

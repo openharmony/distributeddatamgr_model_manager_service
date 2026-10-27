@@ -55,12 +55,8 @@ class ModelFileManagerTest : public ::testing::Test {
 public:
     static void SetUpTestCase(void);
     static void TearDownTestCase(void);
-    void SetUp()
+    void SetupModelInfo()
     {
-        configMock_ = ModelConfigManagerMock::GetInstance();
-        manager_ = &ModelFileManager::GetInstance();
-        manager_->SetConfigManager(configMock_);
-
         invalidModel.SetName("testModel");
         invalidModel.SetVersion("1.0");
         invalidModel.SetPath("/data/local/tmp/");
@@ -68,7 +64,10 @@ public:
         invalidModel.SetStatus(ModelStatus::READY);
 
         validModel.SetName(VALID_NAME);
+    }
 
+    void SetupConfigManagerMock()
+    {
         // Set up default mock expectations
         EXPECT_CALL(*configMock_, InitModelConfig())
             .WillRepeatedly(Return(static_cast<int32_t>(MMSError::E_OK)));
@@ -101,11 +100,17 @@ public:
 
         EXPECT_CALL(*configMock_, FlushModelConfig(_, _))
             .WillRepeatedly(Return(static_cast<int32_t>(MMSError::E_OK)));
+    }
 
+    void SetupCommonEventManagerMock()
+    {
         // Default: MmsCommonEventManager returns screen off
         EXPECT_CALL(*MmsCommonEventManagerMock::GetInstance(), IsScreenOn())
             .WillRepeatedly(Return(false));
+    }
 
+    void SetupModelStatusManagerMock()
+    {
         // Default: ModelStatusManager returns READY
         EXPECT_CALL(*ModelStatusManagerMock::GetInstance(), GetModelStatus(VALID_NAME))
             .WillRepeatedly(Return(ModelStatus::READY));
@@ -115,7 +120,10 @@ public:
             .WillRepeatedly(Return(static_cast<int32_t>(MMSError::E_OK)));
         EXPECT_CALL(*ModelStatusManagerMock::GetInstance(), InitModelStatus())
             .WillRepeatedly(Return(static_cast<int32_t>(MMSError::E_OK)));
+    }
 
+    void SetupModelDownloadManagerMock()
+    {
         // Default: ModelDownloadManager stubs
         EXPECT_CALL(*ModelDownloadManagerMock::GetInstance(), RegisterDownloadCallback(_))
             .WillRepeatedly(Return());
@@ -133,11 +141,17 @@ public:
             .WillRepeatedly(Return(static_cast<int32_t>(MMSError::E_OK)));
         EXPECT_CALL(*ModelDownloadManagerMock::GetInstance(), EnsureDownloadCallback(_))
             .WillRepeatedly(Return(static_cast<int32_t>(MMSError::E_OK)));
+    }
 
+    void SetupCommonUtilsMock()
+    {
         // Default: CommonUtils
         EXPECT_CALL(*CommonUtilsMock::GetInstance(), CheckWlanState())
             .WillRepeatedly(Return(static_cast<int32_t>(MMSError::E_OK)));
+    }
 
+    void SetupMMSTimerMock()
+    {
         // Default: MMSTimer
         EXPECT_CALL(*MMSTimerMock::GetInstance(), StartTimer(_, _, _))
             .WillRepeatedly(Return(static_cast<int32_t>(MMSError::E_OK)));
@@ -145,6 +159,20 @@ public:
             .WillRepeatedly(Return(static_cast<int32_t>(MMSError::E_OK)));
         EXPECT_CALL(*MMSTimerMock::GetInstance(), CancelAllTimer())
             .WillRepeatedly(Return(static_cast<int32_t>(MMSError::E_OK)));
+    }
+
+    void SetUp()
+    {
+        configMock_ = ModelConfigManagerMock::GetInstance();
+        manager_ = &ModelFileManager::GetInstance();
+        manager_->SetConfigManager(configMock_);
+        SetupModelInfo();
+        SetupConfigManagerMock();
+        SetupCommonEventManagerMock();
+        SetupModelStatusManagerMock();
+        SetupModelDownloadManagerMock();
+        SetupCommonUtilsMock();
+        SetupMMSTimerMock();
     }
 
     void TearDown()

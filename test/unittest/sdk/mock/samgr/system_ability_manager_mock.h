@@ -44,7 +44,8 @@ class SystemAbilityManager : public ISystemAbilityManager {
 public:
     sptr<IRemoteObject> CheckSystemAbility(int32_t systemAbilityId) override;
     int32_t LoadSystemAbility(int32_t systemAbilityId, const sptr<ISystemAbilityLoadCallback> &callback) override;
-    int32_t SubscribeSystemAbility(int32_t systemAbilityId, const sptr<SystemAbilityStatusChangeStub> &callback) override;
+    int32_t SubscribeSystemAbility(int32_t systemAbilityId,
+        const sptr<SystemAbilityStatusChangeStub> &callback) override;
     sptr<IRemoteObject> GetSystemAbility(int32_t systemAbilityId) override;
     int32_t UnloadSystemAbility(int32_t systemAbilityId) override;
 };

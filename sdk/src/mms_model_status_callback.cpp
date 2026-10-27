@@ -33,7 +33,7 @@ MmsModelStatusCallback::~MmsModelStatusCallback()
 int32_t MmsModelStatusCallback::OnModelStatusChanged(int32_t error, const ModelDownloadInfo& info)
 {
     MMS_LOGI("MmsModelStatusCallback::OnModelStatusChanged: error=%{public}d, modelName=%{public}s",
-              error, info.GetName().c_str());
+        error, info.GetName().c_str());
     sptr<IModelStatusCallback> callback = nullptr;
     {
         std::lock_guard<std::mutex> lock(mutex_);

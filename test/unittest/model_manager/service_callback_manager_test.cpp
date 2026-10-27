@@ -20,6 +20,10 @@
 #include "mms_error_code.h"
 #include "model_download_info.h"
 
+constexpr int32_t TEST_PID_A = 100;
+constexpr int32_t TEST_PID_B = 200;
+constexpr int32_t TEST_PID_C = 300;
+
 namespace OHOS {
 namespace ModelManagerService {
 
@@ -44,9 +48,9 @@ public:
     {
         // Clean up all callbacks
         if (manager_ != nullptr) {
-            manager_->ClearCallbacksByPid(100);
-            manager_->ClearCallbacksByPid(200);
-            manager_->ClearCallbacksByPid(300);
+            manager_->ClearCallbacksByPid(TEST_PID_A);
+            manager_->ClearCallbacksByPid(TEST_PID_B);
+            manager_->ClearCallbacksByPid(TEST_PID_C);
         }
     }
 

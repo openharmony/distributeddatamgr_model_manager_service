@@ -33,9 +33,11 @@ public:
     MOCK_METHOD(int32_t, Cancel, (const ModelConfig &config), (override));
     MOCK_METHOD(int32_t, Delete, (const ModelConfig &config), (override));
     MOCK_METHOD(int32_t, RegisterAutoUpgrade, (const ModelConfig &config), (override));
-    MOCK_METHOD(int32_t, Install, (const std::vector<ModelConfig> &configs, const std::vector<int32_t> &fds), (override));
+    MOCK_METHOD(int32_t, Install,
+        (const std::vector<ModelConfig> &configs, const std::vector<int32_t> &fds), (override));
     MOCK_METHOD(int32_t, GetUpdateInfo, (const ModelConfig &config, ModelDownloadInfo &info), (override));
-    MOCK_METHOD(int32_t, RegisterDownloadCallback, (const ModelConfig &config, const ModelDownloadCallback &callback), (override));
+    MOCK_METHOD(int32_t, RegisterDownloadCallback,
+        (const ModelConfig &config, const ModelDownloadCallback &callback), (override));
     MOCK_METHOD(std::string, GetAuthAppName, (), (override));
 };
 

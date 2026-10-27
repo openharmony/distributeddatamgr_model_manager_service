@@ -26,6 +26,8 @@
 #include "mms_logger.h"
 #include "mms_error_code.h"
 
+constexpr mode_t FULL_ACCESS_MODE = 0777;
+
 using namespace testing::ext;
 
 namespace OHOS {
@@ -60,7 +62,7 @@ void CreateTestFile(const std::string &path, const std::string &content = "test 
     std::ofstream file(path);
     file << content;
     file.close();
-    chmod(path.c_str(), 0777);
+    chmod(path.c_str(), FULL_ACCESS_MODE);
 }
 
 bool CheckFileMode(const std::string &path, mode_t expectedMode)
@@ -69,7 +71,7 @@ bool CheckFileMode(const std::string &path, mode_t expectedMode)
     if (stat(path.c_str(), &statBuf) != 0) {
         return false;
     }
-    return (statBuf.st_mode & 0777) == expectedMode;
+    return (statBuf.st_mode & FULL_ACCESS_MODE) == expectedMode;
 }
 
 /**

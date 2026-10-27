@@ -33,8 +33,7 @@
 namespace OHOS {
 namespace ModelManagerService {
 class ModelManagerService
-    : public SystemAbility
-    , public ModelManagerServiceStub {
+    : public SystemAbility, public ModelManagerServiceStub {
     DECLARE_SYSTEM_ABILITY(ModelManagerService);
 
 public:

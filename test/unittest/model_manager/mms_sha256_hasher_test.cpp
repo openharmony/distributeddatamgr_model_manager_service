@@ -68,9 +68,9 @@ protected:
 
         EXPECT_FALSE(file.fail());
 
-        EXPECT_EQ(file.tellp(), static_cast<std::streamoff>(data.size()))
-            << "Incomplete write: expected " << data.size()
-            << " bytes, wrote " << file.tellp();
+        EXPECT_EQ(file.tellp(), static_cast<std::streamoff>(data.size())) <<
+            "Incomplete write: expected " << data.size() <<
+            " bytes, wrote " << file.tellp();
 
         file.close();
     }

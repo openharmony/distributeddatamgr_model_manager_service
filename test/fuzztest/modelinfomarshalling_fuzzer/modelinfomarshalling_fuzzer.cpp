@@ -39,7 +39,6 @@ void ModelInfoMarshallingFuzz(FuzzedDataProvider &provider)
 
     Parcel parcel;
     bool marshallingResult = modelInfoIn.Marshalling(parcel);
-
     if (marshallingResult) {
         ModelDownloadInfo *modelInfoOut = ModelDownloadInfo::Unmarshalling(parcel);
         if (modelInfoOut != nullptr) {

@@ -33,7 +33,6 @@ private:
     ~CommonUtils() = delete;
     static bool IsWifiConnected();
     static bool IsWlanAutoSwitchOn();
-
 };
 }  // namespace ModelManagerService
 }  // namespace OHOS

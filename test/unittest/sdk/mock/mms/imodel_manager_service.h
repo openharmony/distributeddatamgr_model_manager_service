@@ -58,9 +58,9 @@ public:
                              int32_t outputSize) = 0;
     virtual ErrCode UnloadModel(const std::string &modelName) = 0;
     virtual ErrCode DownloadByAuth(const ModelDownloadInfo &info, int32_t authResult) = 0;
-    static constexpr int VECTOR_MAX_SIZE = 102400;
-    static constexpr int SET_MAX_SIZE = 102400;
-    static constexpr int MAP_MAX_SIZE = 102400;
+    static constexpr int vectorMaxSize = 102400;
+    static constexpr int setMaxSize = 102400;
+    static constexpr int mapMaxSize = 102400;
 };
 }  // namespace ModelManagerService
 }  // namespace OHOS

@@ -98,7 +98,7 @@ bool ModelManagerService::VerifyOtaPermission()
     auto tokenId = IPCSkeleton::GetCallingTokenID();
     int32_t ret = Security::AccessToken::AccessTokenKit::VerifyAccessToken(tokenId, PERMISSION_MMS_OTA);
     MMS_CHECK_RETURN_LOGE(ret == Security::AccessToken::PermissionState::PERMISSION_GRANTED, false,
-                           "permission denied, perm=%{public}s", PERMISSION_MMS_OTA.c_str());
+        "permission denied, perm=%{public}s", PERMISSION_MMS_OTA.c_str());
     return true;
 }
 
@@ -107,7 +107,7 @@ bool ModelManagerService::VerifyRuntimePermission()
     auto tokenId = IPCSkeleton::GetCallingTokenID();
     int32_t ret = Security::AccessToken::AccessTokenKit::VerifyAccessToken(tokenId, PERMISSION_MMS_RUNTIME);
     MMS_CHECK_RETURN_LOGE(ret == Security::AccessToken::PermissionState::PERMISSION_GRANTED, false,
-                           "permission denied, perm=%{public}s", PERMISSION_MMS_RUNTIME.c_str());
+        "permission denied, perm=%{public}s", PERMISSION_MMS_RUNTIME.c_str());
     return true;
 }
 
@@ -123,11 +123,11 @@ void ModelManagerService::ClientDeathRecipient::OnRemoteDied(const wptr<IRemoteO
 }
 
 int32_t ModelManagerService::RegisterStatusCallback(const ModelDownloadInfo &info,
-                                                                    const sptr<IModelStatusCallback> &statusCallback)
+    const sptr<IModelStatusCallback> &statusCallback)
 {
     MMS_CHECK_RETURN_LOGE(isInitialized_, static_cast<int32_t>(MMSError::E_NOT_INIT), "Mms Service not init");
     MMS_CHECK_RETURN_LOGE(VerifyOtaPermission(), static_cast<int32_t>(MMSError::E_NO_PERMISSION),
-                           "Check permission failed");
+        "Check permission failed");
 
     MMS_LOGI("Register modelName=%{public}s", info.GetName().c_str());
 
@@ -162,7 +162,7 @@ int32_t ModelManagerService::CheckUpdate(ModelDownloadInfo &modelInfo, bool &isU
 {
     MMS_CHECK_RETURN_LOGE(isInitialized_, static_cast<int32_t>(MMSError::E_NOT_INIT), "Mms Service not init");
     MMS_CHECK_RETURN_LOGE(VerifyOtaPermission(), static_cast<int32_t>(MMSError::E_NO_PERMISSION),
-                           "Check permission failed");
+        "Check permission failed");
 
     MMS_LOGI("Check update modelName=%{public}s", modelInfo.GetName().c_str());
     isUpdateAvailable = ModelFileManager::GetInstance().CheckModelNeedUpdate(modelInfo);
@@ -173,7 +173,7 @@ int32_t ModelManagerService::GetInstallInfo(const std::string &modelName, ModelD
 {
     MMS_CHECK_RETURN_LOGE(isInitialized_, static_cast<int32_t>(MMSError::E_NOT_INIT), "Mms Service not init");
     MMS_CHECK_RETURN_LOGE(VerifyOtaPermission(), static_cast<int32_t>(MMSError::E_NO_PERMISSION),
-                           "Check permission failed");
+        "Check permission failed");
 
     MMS_LOGI("GetInstallInfo modelName=%{public}s", modelName.c_str());
     return ModelFileManager::GetInstance().GetInstallModelInfo(modelName, modelInfo);
@@ -183,7 +183,7 @@ int32_t ModelManagerService::Download(const ModelDownloadInfo &modelInfo)
 {
     MMS_CHECK_RETURN_LOGE(isInitialized_, static_cast<int32_t>(MMSError::E_NOT_INIT), "Mms Service not init");
     MMS_CHECK_RETURN_LOGE(VerifyOtaPermission(), static_cast<int32_t>(MMSError::E_NO_PERMISSION),
-                           "Check permission failed");
+        "Check permission failed");
 
     MMS_LOGI("Download modelName=%{public}s", modelInfo.GetName().c_str());
     return ModelFileManager::GetInstance().DownloadModel(modelInfo);
@@ -194,7 +194,7 @@ int32_t ModelManagerService::DownloadByCaller(const ModelDownloadInfo &modelInfo
 {
     MMS_CHECK_RETURN_LOGE(isInitialized_, static_cast<int32_t>(MMSError::E_NOT_INIT), "Mms Service not init");
     MMS_CHECK_RETURN_LOGE(VerifyAuthPermission(), static_cast<int32_t>(MMSError::E_NO_PERMISSION),
-                           "Check permission failed");
+        "Check permission failed");
 
     MMS_LOGI("DownloadByCaller modelName=%{public}s, callerPid=%{public}d", modelInfo.GetName().c_str(), callerPid);
     return ModelFileManager::GetInstance().TriggerAuthDownload(modelInfo, callerPid, callerTokenId);
@@ -204,7 +204,7 @@ int32_t ModelManagerService::Cancel(const ModelDownloadInfo &modelInfo)
 {
     MMS_CHECK_RETURN_LOGE(isInitialized_, static_cast<int32_t>(MMSError::E_NOT_INIT), "Mms Service not init");
     MMS_CHECK_RETURN_LOGE(VerifyOtaPermission(), static_cast<int32_t>(MMSError::E_NO_PERMISSION),
-                           "Check permission failed");
+        "Check permission failed");
 
     MMS_LOGI("Cancel modelName=%{public}s", modelInfo.GetName().c_str());
     return ModelFileManager::GetInstance().Cancel(modelInfo);
@@ -214,7 +214,7 @@ int32_t ModelManagerService::Pause(const ModelDownloadInfo &modelInfo)
 {
     MMS_CHECK_RETURN_LOGE(isInitialized_, static_cast<int32_t>(MMSError::E_NOT_INIT), "Mms Service not init");
     MMS_CHECK_RETURN_LOGE(VerifyOtaPermission(), static_cast<int32_t>(MMSError::E_NO_PERMISSION),
-                           "Check permission failed");
+        "Check permission failed");
 
     MMS_LOGI("Pause modelName=%{public}s", modelInfo.GetName().c_str());
     return ModelFileManager::GetInstance().Pause(modelInfo);
@@ -224,7 +224,7 @@ int32_t ModelManagerService::Resume(const ModelDownloadInfo &modelInfo)
 {
     MMS_CHECK_RETURN_LOGE(isInitialized_, static_cast<int32_t>(MMSError::E_NOT_INIT), "Mms Service not init");
     MMS_CHECK_RETURN_LOGE(VerifyOtaPermission(), static_cast<int32_t>(MMSError::E_NO_PERMISSION),
-                           "Check permission failed");
+        "Check permission failed");
 
     MMS_LOGI("Resume modelName=%{public}s", modelInfo.GetName().c_str());
     return ModelFileManager::GetInstance().Resume(modelInfo);
@@ -245,7 +245,7 @@ int32_t ModelManagerService::DownloadByAuth(const ModelDownloadInfo &info,
     MMS_CHECK_RETURN_LOGE(isInitialized_, static_cast<int32_t>(MMSError::E_NOT_INIT), "Mms Service not init");
 
     MMS_CHECK_RETURN_LOGE(VerifyAuthPermission(), static_cast<int32_t>(MMSError::E_NO_PERMISSION),
-                           "Check permission failed");
+        "Check permission failed");
 
     if (authResult != static_cast<int32_t>(DownloadAuthResult::AUTHORIZED) &&
         authResult != static_cast<int32_t>(DownloadAuthResult::DENIED)) {
@@ -254,7 +254,7 @@ int32_t ModelManagerService::DownloadByAuth(const ModelDownloadInfo &info,
     }
 
     MMS_LOGI("DownloadByAuth modelName=%{public}s, authResult=%{public}d",
-              info.GetName().c_str(), authResult);
+        info.GetName().c_str(), authResult);
     int32_t userId = MmsCommonEventManager::GetInstance().GetActiveUserId();
     std::string reqKey = ModelAuthManager::MakeAuthKey(info.GetName(), userId);
     return ModelAuthManager::GetInstance().HandleAuthResult(reqKey, authResult);
@@ -264,34 +264,34 @@ int32_t ModelManagerService::LoadModel(const std::string &modelName, const MmsMo
 {
     MMS_CHECK_RETURN_LOGE(isInitialized_, static_cast<int32_t>(MMSError::E_NOT_INIT), "Mms Service not init");
     MMS_CHECK_RETURN_LOGE(VerifyRuntimePermission(), static_cast<int32_t>(MMSError::E_NO_PERMISSION),
-                           "Check permission failed");
+        "Check permission failed");
 
     auto *runtimeAdapter = MmsSoLoader::GetInstance().GetRuntimeAdapter();
     MMS_CHECK_RETURN_LOGE(runtimeAdapter != nullptr, static_cast<int32_t>(MMSError::E_NULL_POINTER),
-                           "runtimeAdapter is null");
+        "runtimeAdapter is null");
 
     MMS_LOGI("LoadModel modelName=%{public}s", modelName.c_str());
     return runtimeAdapter->LoadModelInstance(modelName, config);
 }
 
 int32_t ModelManagerService::RunModel(const std::string &modelName,
-                                                 const std::vector<std::vector<uint8_t>> &input,
-                                                 std::vector<std::vector<float>> &output)
+    const std::vector<std::vector<uint8_t>> &input,
+    std::vector<std::vector<float>> &output)
 {
     MMS_CHECK_RETURN_LOGE(isInitialized_, static_cast<int32_t>(MMSError::E_NOT_INIT), "Mms Service not init");
     MMS_CHECK_RETURN_LOGE(VerifyRuntimePermission(), static_cast<int32_t>(MMSError::E_NO_PERMISSION),
-                           "Check permission failed");
+        "Check permission failed");
 
     auto *runtimeAdapter = MmsSoLoader::GetInstance().GetRuntimeAdapter();
     MMS_CHECK_RETURN_LOGE(runtimeAdapter != nullptr, static_cast<int32_t>(MMSError::E_NULL_POINTER),
-                           "runtimeAdapter is null");
+        "runtimeAdapter is null");
 
     MMS_LOGI("RunModel modelName=%{public}s", modelName.c_str());
     return runtimeAdapter->RunModelInstance(modelName, input, output);
 }
 
 int32_t ModelManagerService::RunModel(const std::string &modelName, int inputFd, int inputSize, int outputFd,
-                                                 int outputSize)
+    int outputSize)
 {
     auto closeFds = [inputFd, outputFd]() {
         if (inputFd >= 0) {
@@ -330,11 +330,11 @@ int32_t ModelManagerService::UnloadModel(const std::string &modelName)
 {
     MMS_CHECK_RETURN_LOGE(isInitialized_, static_cast<int32_t>(MMSError::E_NOT_INIT), "Mms Service not init");
     MMS_CHECK_RETURN_LOGE(VerifyRuntimePermission(), static_cast<int32_t>(MMSError::E_NO_PERMISSION),
-                           "Check permission failed");
+        "Check permission failed");
 
     auto *runtimeAdapter = MmsSoLoader::GetInstance().GetRuntimeAdapter();
     MMS_CHECK_RETURN_LOGE(runtimeAdapter != nullptr, static_cast<int32_t>(MMSError::E_NULL_POINTER),
-                           "runtimeAdapter is null");
+        "runtimeAdapter is null");
 
     MMS_LOGI("UnloadModel modelName=%{public}s", modelName.c_str());
     return runtimeAdapter->UnloadModelInstance(modelName);
@@ -354,7 +354,7 @@ void ModelManagerService::OnStart()
             bool hasActiveDeployment = ModelStatusManager::GetInstance().HasActiveDeployment();
             if (hasPendingAuth || isDownloading || hasActiveDeployment) {
                 MMS_LOGI("Keep alive: auth=%{public}d, downloading=%{public}d, deploying=%{public}d",
-                          hasPendingAuth, isDownloading, hasActiveDeployment);
+                    hasPendingAuth, isDownloading, hasActiveDeployment);
                 return true;
             }
             return false;
@@ -374,7 +374,7 @@ void ModelManagerService::OnStop()
     bool hasActiveDeployment = ModelStatusManager::GetInstance().HasActiveDeployment();
     if (isDownloading || hasActiveDeployment) {
         MMS_LOGW("SA stopping while deployment active: downloading=%{public}d, deploying=%{public}d",
-                  isDownloading, hasActiveDeployment);
+            isDownloading, hasActiveDeployment);
     }
     MmsCommonEventManager::GetInstance().UnSubscribe();
     auto *adapter = MmsSoLoader::GetInstance().GetRuntimeAdapter();

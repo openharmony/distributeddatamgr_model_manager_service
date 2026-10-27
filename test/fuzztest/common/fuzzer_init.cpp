@@ -19,8 +19,8 @@ namespace OHOS {
 namespace ModelManagerService {
 
 ModelDownloadInfo MmsFuzzerInit::CreateModelInfo(const std::string &name, const std::string &path,
-                                          const std::string &version, ModelStatus status,
-                                          bool isEnable, uint8_t progress)
+    const std::string &version, ModelStatus status,
+    bool isEnable, uint8_t progress)
 {
     return ModelDownloadInfo(name, path, version, status, isEnable, progress);
 }

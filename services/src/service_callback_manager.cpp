@@ -37,7 +37,7 @@ int32_t ServiceCallbackManager::RegisterCallback(pid_t pid, const std::string &m
     auto &pidMap = callbackMap_[modelName];
     pidMap[pid] = callback;
     MMS_LOGI("RegisterCallback success, PID=%{public}d, model=%{public}s, total PIDs=%{public}zu", pid,
-              modelName.c_str(), pidMap.size());
+        modelName.c_str(), pidMap.size());
     return static_cast<int32_t>(MMSError::E_OK);
 }
 
@@ -72,7 +72,7 @@ int32_t ServiceCallbackManager::OnModelStatusChanged(int32_t errCode, const Mode
     for (const auto &[pid, callback] : pidMap) {
         if (callback != nullptr) {
             MMS_LOGI("OnModelStatusChanged notify PID=%{public}d, model=%{public}s, status=%{public}d", pid,
-                      info.GetName().c_str(), static_cast<int>(info.GetStatus()));
+                info.GetName().c_str(), static_cast<int>(info.GetStatus()));
             callback->OnModelStatusChanged(errCode, info);
         }
     }

@@ -54,7 +54,7 @@ protected:
         return info;
     }
 
-    static constexpr uint32_t MMS_SA_ID = 66524;
+    static constexpr uint32_t mmsSaId = 66524;
 };
 
 HWTEST_F(MMSManagerTest, MMSManager_SetDeathCallback, TestSize.Level1)
@@ -148,37 +148,39 @@ HWTEST_F(MMSManagerTest, MMSManager_ResetMmsProxy_NullProxy, TestSize.Level1)
     EXPECT_EQ(manager.mmsProxy_, nullptr);
 }
 
-HWTEST_F(MMSManagerTest, MMSManager_SystemAbilityStatusChangeListener_OnAddSystemAbility_MMS_SA_ID, TestSize.Level1)
+HWTEST_F(MMSManagerTest, MMSManager_SystemAbilityStatusChangeListener_OnAddSystemAbility_mmsSaId, TestSize.Level1)
 {
     auto listener = sptr<MMSManager::MMSSystemAbilityStatusChangeListener>::MakeSptr();
     ASSERT_NE(listener, nullptr);
-    EXPECT_NO_FATAL_FAILURE(listener->OnAddSystemAbility(MMS_SA_ID, "device123"));
+    EXPECT_NO_FATAL_FAILURE(listener->OnAddSystemAbility(mmsSaId, "device123"));
 }
 
 HWTEST_F(MMSManagerTest, MMSManager_SystemAbilityStatusChangeListener_OnAddSystemAbility_Other_SA_ID, TestSize.Level1)
 {
     auto listener = sptr<MMSManager::MMSSystemAbilityStatusChangeListener>::MakeSptr();
     ASSERT_NE(listener, nullptr);
-    EXPECT_NO_FATAL_FAILURE(listener->OnAddSystemAbility(MMS_SA_ID + 1, "device123"));
+    EXPECT_NO_FATAL_FAILURE(listener->OnAddSystemAbility(mmsSaId + 1, "device123"));
 }
 
-HWTEST_F(MMSManagerTest, MMSManager_SystemAbilityStatusChangeListener_OnRemoveSystemAbility_MMS_SA_ID, TestSize.Level1)
+HWTEST_F(MMSManagerTest, MMSManager_SystemAbilityStatusChangeListener_OnRemoveSystemAbility_mmsSaId, TestSize.Level1)
 {
     MMSManager& manager = MMSManager::GetInstance();
     manager.mmsProxy_ = nullptr;
     auto listener = sptr<MMSManager::MMSSystemAbilityStatusChangeListener>::MakeSptr();
     ASSERT_NE(listener, nullptr);
-    listener->OnRemoveSystemAbility(MMS_SA_ID, "device123");
+    listener->OnRemoveSystemAbility(mmsSaId, "device123");
     EXPECT_EQ(manager.mmsProxy_, nullptr);
 }
 
-HWTEST_F(MMSManagerTest, MMSManager_SystemAbilityStatusChangeListener_OnRemoveSystemAbility_Other_SA_ID, TestSize.Level1)
+HWTEST_F(MMSManagerTest,
+    MMSManager_SystemAbilityStatusChangeListener_OnRemoveSystemAbility_Other_SA_ID,
+    TestSize.Level1)
 {
     MMSManager& manager = MMSManager::GetInstance();
     manager.mmsProxy_ = nullptr;
     auto listener = sptr<MMSManager::MMSSystemAbilityStatusChangeListener>::MakeSptr();
     ASSERT_NE(listener, nullptr);
-    listener->OnRemoveSystemAbility(MMS_SA_ID + 1, "device123");
+    listener->OnRemoveSystemAbility(mmsSaId + 1, "device123");
     EXPECT_EQ(manager.mmsProxy_, nullptr);
 }
 

@@ -24,7 +24,6 @@ public:
     MmsDataShareObserver() = default;
     ~MmsDataShareObserver() = default;
     void OnChange();
-
 };
 class MmsBaseRdbHelper {
 public:

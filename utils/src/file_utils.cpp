@@ -26,6 +26,8 @@
 #include "mms_logger.h"
 #include "mms_error_code.h"
 
+constexpr int64_t MODEL_SIZE_BUFFER_FACTOR = 2; // downloaded size must not exceed 2x model size + reserved buffer
+
 namespace OHOS {
 namespace ModelManagerService {
 
@@ -223,7 +225,6 @@ bool FileUtils::CopyFile(const std::string &srcPath, const std::string &dstPath,
 {
     std::string canonicalSrcPath = VerifyPath(srcPath);
     std::string canonicalDstPath = VerifyPath(dstPath);
-
     if (canonicalSrcPath.empty() || canonicalDstPath.empty()) {
         MMS_LOGE("Invalid src or dst path");
         return false;
@@ -333,12 +334,12 @@ uint64_t FileUtils::GetRequiredDiskSpace(const std::string &downloadPath, uint64
         return 0;
     }
     // Zip file + unzip file size
-    if (downloadedSize > modelSize * 2 + reservedSize) {
+    if (downloadedSize > modelSize * MODEL_SIZE_BUFFER_FACTOR + reservedSize) {
         MMS_LOGE("Downloaded size is larger than required space.");
         return 0;
     }
 
-    return modelSize * 2 + reservedSize - downloadedSize;
+    return modelSize * MODEL_SIZE_BUFFER_FACTOR + reservedSize - downloadedSize;
 }
 
 int32_t FileUtils::CheckModelDownloadFile(const std::string &downloadPath, uint64_t &size)
@@ -379,8 +380,8 @@ int32_t FileUtils::CheckAvailDiskSpace(const std::string &path, uint64_t require
     MMS_LOGI("Available space: %{public}llu MB\n", static_cast<unsigned long long>(availableSpace / (ONE_MB_SIZE)));
     if (availableSpace < requiredSize) {
         MMS_LOGW("requiredSize: %{public}llu MB, availableSpace: %{public}llu MB\n",
-                  static_cast<unsigned long long>(requiredSize / (ONE_MB_SIZE)),
-                  static_cast<unsigned long long>(availableSpace / (ONE_MB_SIZE)));
+            static_cast<unsigned long long>(requiredSize / (ONE_MB_SIZE)),
+            static_cast<unsigned long long>(availableSpace / (ONE_MB_SIZE)));
         return static_cast<int32_t>(MMSError::E_NO_DISK_SPACE);
     }
 
