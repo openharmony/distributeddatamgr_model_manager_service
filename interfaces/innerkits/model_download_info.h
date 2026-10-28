@@ -75,7 +75,8 @@ public:
           status_(ModelStatus::UNKNOWN),
           isEnabled_(false),
           progress_(0),
-          modelSize_(0)
+          modelSize_(0),
+          extParam_()
     {
     }
     ModelDownloadInfo(const std::string &name, const std::string &path, const std::string &version, ModelStatus status,
@@ -86,7 +87,8 @@ public:
           status_(status),
           isEnabled_(isEnable),
           progress_(progress_),
-          modelSize_(0)
+          modelSize_(0),
+          extParam_()
     {
     }
 
@@ -97,7 +99,8 @@ public:
           status_(ModelStatus::UNKNOWN),
           isEnabled_(false),
           progress_(0),
-          modelSize_(0)
+          modelSize_(0),
+          extParam_()
     {
     }
 
@@ -136,6 +139,11 @@ public:
         return modelSize_;
     }
 
+    const std::string &GetExtParam() const
+    {
+        return extParam_;
+    }
+
     ModelDownloadInfo &SetName(const std::string &name)
     {
         name_ = name;
@@ -172,11 +180,18 @@ public:
         return *this;
     }
 
+    ModelDownloadInfo &SetExtParam(const std::string &extParam)
+    {
+        extParam_ = extParam;
+        return *this;
+    }
+
     bool Marshalling(Parcel &parcel) const
     {
         return parcel.WriteInt32(static_cast<int32_t>(status_)) && parcel.WriteString(name_) &&
                parcel.WriteString(path_) && parcel.WriteString(version_) && parcel.WriteBool(isEnabled_) &&
-               parcel.WriteUint8(progress_) && parcel.WriteUint32(modelSize_);
+               parcel.WriteUint8(progress_) && parcel.WriteUint32(modelSize_) &&
+               parcel.WriteString(extParam_);
     }
 
     static ModelDownloadInfo *Unmarshalling(Parcel &parcel)
@@ -221,6 +236,11 @@ public:
             MMS_LOGE("Read modelSize from parcel failed");
             return false;
         }
+
+        if (!parcel.ReadString(extParam_)) {
+            MMS_LOGW("Read extParam from parcel failed");
+            extParam_.clear();
+        }
         return true;
     }
 
@@ -232,6 +252,7 @@ private:
     bool isEnabled_;
     uint8_t progress_;
     uint32_t modelSize_;
+    std::string extParam_;
 };
 
 }  // namespace ModelManagerService

@@ -33,7 +33,8 @@ struct ModelRunResult {
 class IModelRuntimeAdapter {
 public:
     virtual ~IModelRuntimeAdapter() = default;
-    virtual int32_t LoadModelInstance(const std::string& modelName, const MmsModelRuntimeConfig& config) = 0;
+    virtual int32_t LoadModelInstance(const std::string& modelName, const std::string& modelPath,
+        int32_t deviceId, int32_t modelType) = 0;
     virtual int32_t RunModelInstance(const std::string& modelName,
         const std::vector<std::vector<uint8_t>>& inputData,
         std::vector<std::vector<float>>& outputData) = 0;

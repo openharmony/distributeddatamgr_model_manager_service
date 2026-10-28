@@ -104,11 +104,6 @@ int32_t ModelFileManager::DownLoadCallback(int32_t errCode, ModelDownloadInfo &i
     return static_cast<int32_t>(MMSError::E_OK);
 }
 
-void ModelFileManager::SetConfigManager(IModelConfigManager *manager)
-{
-    configManager_ = manager;
-}
-
 int32_t ModelFileManager::Init()
 {
     std::lock_guard<std::recursive_mutex> lock(mutex_);
@@ -117,7 +112,7 @@ int32_t ModelFileManager::Init()
         return static_cast<int32_t>(MMSError::E_INIT_FAILED);
     }
 
-    int32_t ret = configManager_->InitModelConfig();
+    int32_t ret = ModelConfigManager::GetInstance().InitModelConfig();
     if (ret != static_cast<int32_t>(MMSError::E_OK)) {
         MMS_LOGE("Init model config manager failed");
         return ret;
@@ -163,7 +158,7 @@ void ModelFileManager::DeleteUnusedModel()
     for (const auto &entry : dirIter) {
         std::string modelName = entry.path().filename().string();
         ModelConfig romConfig;
-        if (configManager_->IsModelSupported(modelName, romConfig)) {
+        if (ModelConfigManager::GetInstance().IsModelSupported(modelName, romConfig)) {
             continue;
         }
 
@@ -182,7 +177,7 @@ void ModelFileManager::DeleteUnusedModel()
         return;
     }
     // Remove unused models from config
-    int32_t ret = configManager_->FlushModelConfig(unusedModels, false);
+    int32_t ret = ModelConfigManager::GetInstance().FlushModelConfig(unusedModels, false);
     if (ret != static_cast<int32_t>(MMSError::E_OK)) {
         MMS_LOGE("Flush model config failed");
         return;
@@ -193,7 +188,7 @@ void ModelFileManager::DeleteUnusedModel()
 void ModelFileManager::InitAllModelUpdateStatus()
 {
     std::vector<ModelConfig> modelConfigs;
-    configManager_->GetAllModelConfig(modelConfigs);
+    ModelConfigManager::GetInstance().GetAllModelConfig(modelConfigs);
     std::lock_guard<std::recursive_mutex> lock(mutex_);
     for (auto config : modelConfigs) {
         modelNewVersions_[config.modelName] = "";
@@ -206,7 +201,7 @@ int32_t ModelFileManager::FlushModelInfoToConfig(const ModelDownloadInfo &modelI
         modelInfo.GetName().c_str(), modelInfo.GetVersion().c_str());
     std::lock_guard<std::recursive_mutex> lock(mutex_);
     ModelConfig modelConfig;
-    int32_t ret = configManager_->GetInstallModelConfig(modelInfo.GetName(), modelConfig);
+    int32_t ret = ModelConfigManager::GetInstance().GetInstallModelConfig(modelInfo.GetName(), modelConfig);
     if (ret == static_cast<int32_t>(MMSError::MANAGE_E_MODEL_TYPE_NOT_FOUND)) {
         MMS_LOGE("Not find install model info");
         return ret;
@@ -216,7 +211,7 @@ int32_t ModelFileManager::FlushModelInfoToConfig(const ModelDownloadInfo &modelI
 
     std::vector<ModelConfig> models;
     models.push_back(modelConfig);
-    ret = configManager_->FlushModelConfig(models, true);
+    ret = ModelConfigManager::GetInstance().FlushModelConfig(models, true);
     if (ret != static_cast<int32_t>(MMSError::E_OK)) {
         MMS_LOGE("Flush model config failed");
         return ret;
@@ -227,7 +222,7 @@ int32_t ModelFileManager::FlushModelInfoToConfig(const ModelDownloadInfo &modelI
 int32_t ModelFileManager::CheckModelInfoAndState(const ModelDownloadInfo &info, ModelStatus &currentStatus,
                                                  ModelConfig &romConfig)
 {
-    if (!configManager_->IsModelSupported(info.GetName(), romConfig)) {
+    if (!ModelConfigManager::GetInstance().IsModelSupported(info.GetName(), romConfig)) {
         MMS_LOGE("Model not support");
         return static_cast<int32_t>(MMSError::E_MODEL_NOT_SUPPORT);
     }
@@ -266,7 +261,7 @@ int32_t ModelFileManager::GetInstallModelInfo(const std::string &modelName, Mode
 
     std::lock_guard<std::recursive_mutex> lock(mutex_);
     ModelConfig modelConfig;
-    int32_t ret = configManager_->GetInstallModelConfig(modelName, modelConfig);
+    int32_t ret = ModelConfigManager::GetInstance().GetInstallModelConfig(modelName, modelConfig);
     MMS_CHECK_RETURN_LOGE(ret == static_cast<int32_t>(MMSError::E_OK), ret, "Not find install model info");
 
     modelInfo.SetName(modelConfig.modelName)
@@ -296,12 +291,12 @@ bool ModelFileManager::CheckModelNeedUpdate(ModelDownloadInfo &info)
     std::lock_guard<std::recursive_mutex> lock(mutex_);
     ModelConfig romConfig;
     std::string modelName = info.GetName();
-    if (!configManager_->IsModelSupported(modelName, romConfig)) {
+    if (!ModelConfigManager::GetInstance().IsModelSupported(modelName, romConfig)) {
         MMS_LOGE("Model not support");
         return false;
     }
     ModelConfig modelConfig;
-    int32_t ret = configManager_->GetInstallModelConfig(modelName, modelConfig);
+    int32_t ret = ModelConfigManager::GetInstance().GetInstallModelConfig(modelName, modelConfig);
     MMS_CHECK_RETURN_LOGE(ret != static_cast<int32_t>(MMSError::MANAGE_E_MODEL_TYPE_NOT_FOUND), false,
         "Model not support");
 
@@ -539,7 +534,7 @@ int32_t ModelFileManager::RegisterStatusCallback(const ModelDownloadInfo &info,
     }
     std::lock_guard<std::recursive_mutex> lock(mutex_);
     ModelConfig romConfig;
-    if (!configManager_->IsModelSupported(info.GetName(), romConfig)) {
+    if (!ModelConfigManager::GetInstance().IsModelSupported(info.GetName(), romConfig)) {
         MMS_LOGE("Model not support");
         return static_cast<int32_t>(MMSError::E_MODEL_NOT_SUPPORT);
     }

@@ -34,7 +34,7 @@ ohos_unittest("MMSSha256HasherTest") {
   ]
    include_dirs = [
     "${mms_common_path}/include",
-    "${mms_framework_path}/native/deployment/model_manager/include",
+    "${mms_framework_path}/native/model_manager/include",
     "${mms_utils_path}/include",
     "${target_gen_dir}",
   ]
@@ -71,7 +71,7 @@ ohos_unittest("FileUtilTest") {
   ]
    include_dirs = [
     "${mms_common_path}/include",
-    "${mms_framework_path}/native/deployment/model_manager/include",
+    "${mms_framework_path}/native/model_manager/include",
     "${mms_utils_path}/include",
     "${target_gen_dir}",
   ]
@@ -204,8 +204,77 @@ ohos_unittest("MMSModelStatusManagerTest") {
   ]
 }
 
-# MMSModelXmlParserTest removed — ModelXmlParser migrated to closed-source repo
-# MmsModelConfigManagerTest removed — ModelConfigManager migrated to closed-source repo
+ohos_unittest("MmsModelConfigManagerTest") {
+  module_out_path = module_output_path
+  cflags_cc = ["-Wno-unused-variable","-Dprivate=public"]
+  sanitize = {
+    ubsan = true
+    boundary_sanitize = true
+    cfi = true
+    cfi_cross_dso = true
+    debug = false
+  }
+
+  sources = [
+    "mms_model_config_manager_test.cpp",
+    "${mms_frameworks_deployment_path}/model_manager/src/model_config_manager.cpp",
+    "${mms_frameworks_deployment_path}/model_manager/src/preference_manager.cpp",
+    "${mms_utils_path}/src/file_utils.cpp",
+  ]
+  include_dirs = [
+    "${mms_common_path}/include",
+    "${mms_frameworks_deployment_path}/model_manager/include",
+    "${mms_interfaces_path}/innerkits",
+    "${mms_utils_path}/include",
+  ]
+
+  deps = [
+    "${mms_utils_path}:mms_utils",
+  ]
+  external_deps = [
+    "bounds_checking_function:libsec_static",
+    "cJSON:cjson",
+    "c_utils:utils",
+    "googletest:gtest_main",
+    "hilog:libhilog",
+    "preferences:native_preferences",
+    "init:libbegetutil",
+  ]
+}
+
+ohos_unittest("MMSModelXmlParserTest") {
+  module_out_path = module_output_path
+  cflags_cc = ["-Wno-unused-variable","-Dprivate=public"]
+  sanitize = {
+    ubsan = true
+    boundary_sanitize = true
+    cfi = true
+    cfi_cross_dso = true
+    debug = false
+  }
+
+  sources = [
+    "model_xml_parser_test.cpp",
+    "${mms_frameworks_deployment_path}/model_manager/src/model_xml_parser.cpp",
+    "${mms_utils_path}/src/file_utils.cpp",
+  ]
+  include_dirs = [
+    "${mms_common_path}/include",
+    "${mms_frameworks_deployment_path}/model_manager/include",
+    "${mms_utils_path}/include",
+  ]
+
+  deps = [
+    "${mms_utils_path}:mms_utils",
+  ]
+  external_deps = [
+    "bounds_checking_function:libsec_static",
+    "c_utils:utils",
+    "googletest:gtest_main",
+    "hilog:libhilog",
+    "libxml2:libxml2",
+  ]
+}
 
 ohos_unittest("MmsEventSubscriberTest") {
   module_out_path = module_output_path
@@ -345,6 +414,8 @@ ohos_unittest("ModelDownloadManagerTest") {
     "model_download_manager_test.cpp",
     "${mms_frameworks_deployment_path}/model_manager/src/model_download_manager.cpp",
     "${mms_frameworks_deployment_path}/model_manager/src/model_status_manager.cpp",
+    "${mms_frameworks_deployment_path}/model_manager/src/model_config_manager.cpp",
+    "${mms_frameworks_deployment_path}/model_manager/src/model_xml_parser.cpp",
     "${mms_frameworks_deployment_path}/model_manager/src/preference_manager.cpp",
     "${mms_utils_path}/src/file_utils.cpp",
     "${mms_utils_path}/src/mms_sha256_hasher.cpp",
@@ -699,5 +770,7 @@ group("unittest") {
     ":ModelFileManagerTest",
     ":ModelFileManagerMockTest",
     ":ServiceCallbackManagerTest",
+    ":MmsModelConfigManagerTest",
+    ":MMSModelXmlParserTest",
   ]
 }

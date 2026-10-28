@@ -23,8 +23,8 @@
 #include "mms_ffrt.h"
 #include "mms_zip_extractor.h"
 #include "i_model_download_adapter.h"
-#include "i_model_config_manager.h"
-#include "i_model_xml_parser.h"
+#include "model_config_manager.h"
+#include "model_xml_parser.h"
 #include "model_download_info.h"
 
 namespace OHOS {
@@ -51,8 +51,6 @@ public:
     int32_t DeleteModel(const ModelConfig &modelConfig);
     int32_t EnsureDownloadCallback(const ModelConfig &modelConfig);
     void SetDownloadAdapter(IModelDownloadAdapter *adapter);
-    void SetConfigManager(IModelConfigManager *manager);
-    void SetXmlParser(IModelXmlParser *parser);
 
     bool IsDownloading() const { return isDownloading_.load(); }
 
@@ -120,8 +118,6 @@ private:
     AuthCheckFunc authCheckFunc_;
     std::atomic<bool> isDownloading_ = false;
     IModelDownloadAdapter *downloadAdapter_ = nullptr;
-    IModelConfigManager *configManager_ = nullptr;
-    IModelXmlParser *xmlParser_ = nullptr;
 };
 }  // namespace ModelManagerService
 }  // namespace OHOS

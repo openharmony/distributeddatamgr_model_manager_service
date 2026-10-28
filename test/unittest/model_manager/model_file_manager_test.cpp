@@ -55,8 +55,11 @@ class ModelFileManagerTest : public ::testing::Test {
 public:
     static void SetUpTestCase(void);
     static void TearDownTestCase(void);
-    void SetupModelInfo()
+    void SetUp()
     {
+        configMock_ = ModelConfigManagerMock::GetInstance();
+        manager_ = &ModelFileManager::GetInstance();
+
         invalidModel.SetName("testModel");
         invalidModel.SetVersion("1.0");
         invalidModel.SetPath("/data/local/tmp/");
@@ -64,54 +67,41 @@ public:
         invalidModel.SetStatus(ModelStatus::READY);
 
         validModel.SetName(VALID_NAME);
+
+        SetupConfigMockExpectations();
+        SetupStatusManagerMockExpectations();
+        SetupDownloadManagerMockExpectations();
+        SetupOtherMockExpectations();
     }
 
-    void SetupConfigManagerMock()
+    void SetupConfigMockExpectations()
     {
-        // Set up default mock expectations
         EXPECT_CALL(*configMock_, InitModelConfig())
             .WillRepeatedly(Return(static_cast<int32_t>(MMSError::E_OK)));
         EXPECT_CALL(*configMock_, GetAllModelConfig(_))
             .WillRepeatedly([](std::vector<ModelConfig> &configs) { configs.clear(); });
-
-        // Catch-all: any unrecognised model name is not supported
         EXPECT_CALL(*configMock_, IsModelSupported(_, _))
             .WillRepeatedly(Return(false));
-
-        // Invalid model is not supported
         EXPECT_CALL(*configMock_, IsModelSupported("testModel", _))
             .WillRepeatedly(Return(false));
-
-        // Valid model is supported, returns romConfig
         EXPECT_CALL(*configMock_, IsModelSupported(VALID_NAME, _))
             .WillRepeatedly(DoAll(
                 SetArgReferee<1>(CreateValidModelConfig()),
                 Return(true)));
-
-        // Valid model install config found
         EXPECT_CALL(*configMock_, GetInstallModelConfig(VALID_NAME, _))
             .WillRepeatedly(DoAll(
                 SetArgReferee<1>(CreateValidModelConfig()),
                 Return(static_cast<int32_t>(MMSError::E_OK))));
-
-        // Invalid model install config not found
         EXPECT_CALL(*configMock_, GetInstallModelConfig("testModel", _))
             .WillRepeatedly(Return(static_cast<int32_t>(MMSError::MANAGE_E_MODEL_TYPE_NOT_FOUND)));
-
         EXPECT_CALL(*configMock_, FlushModelConfig(_, _))
             .WillRepeatedly(Return(static_cast<int32_t>(MMSError::E_OK)));
     }
 
-    void SetupCommonEventManagerMock()
+    void SetupStatusManagerMockExpectations()
     {
-        // Default: MmsCommonEventManager returns screen off
         EXPECT_CALL(*MmsCommonEventManagerMock::GetInstance(), IsScreenOn())
             .WillRepeatedly(Return(false));
-    }
-
-    void SetupModelStatusManagerMock()
-    {
-        // Default: ModelStatusManager returns READY
         EXPECT_CALL(*ModelStatusManagerMock::GetInstance(), GetModelStatus(VALID_NAME))
             .WillRepeatedly(Return(ModelStatus::READY));
         EXPECT_CALL(*ModelStatusManagerMock::GetInstance(), GetModelStatus("testModel"))
@@ -122,9 +112,8 @@ public:
             .WillRepeatedly(Return(static_cast<int32_t>(MMSError::E_OK)));
     }
 
-    void SetupModelDownloadManagerMock()
+    void SetupDownloadManagerMockExpectations()
     {
-        // Default: ModelDownloadManager stubs
         EXPECT_CALL(*ModelDownloadManagerMock::GetInstance(), RegisterDownloadCallback(_))
             .WillRepeatedly(Return());
         EXPECT_CALL(*ModelDownloadManagerMock::GetInstance(), GetModelUpdateInfo(_, _))
@@ -143,36 +132,16 @@ public:
             .WillRepeatedly(Return(static_cast<int32_t>(MMSError::E_OK)));
     }
 
-    void SetupCommonUtilsMock()
+    void SetupOtherMockExpectations()
     {
-        // Default: CommonUtils
         EXPECT_CALL(*CommonUtilsMock::GetInstance(), CheckWlanState())
             .WillRepeatedly(Return(static_cast<int32_t>(MMSError::E_OK)));
-    }
-
-    void SetupMMSTimerMock()
-    {
-        // Default: MMSTimer
         EXPECT_CALL(*MMSTimerMock::GetInstance(), StartTimer(_, _, _))
             .WillRepeatedly(Return(static_cast<int32_t>(MMSError::E_OK)));
         EXPECT_CALL(*MMSTimerMock::GetInstance(), CancelTimer(_))
             .WillRepeatedly(Return(static_cast<int32_t>(MMSError::E_OK)));
         EXPECT_CALL(*MMSTimerMock::GetInstance(), CancelAllTimer())
             .WillRepeatedly(Return(static_cast<int32_t>(MMSError::E_OK)));
-    }
-
-    void SetUp()
-    {
-        configMock_ = ModelConfigManagerMock::GetInstance();
-        manager_ = &ModelFileManager::GetInstance();
-        manager_->SetConfigManager(configMock_);
-        SetupModelInfo();
-        SetupConfigManagerMock();
-        SetupCommonEventManagerMock();
-        SetupModelStatusManagerMock();
-        SetupModelDownloadManagerMock();
-        SetupCommonUtilsMock();
-        SetupMMSTimerMock();
     }
 
     void TearDown()
@@ -347,12 +316,12 @@ HWTEST_F(ModelFileManagerTest, ModelFileManagerCheckModelInfoAndState003, TestSi
 }
 
 /**
- * @tc.name: ModelFileManagerGetInstallInfo001
+ * @tc.name: ModelFileManagerGetInstallModelInfo001
  * @tc.desc: Test for GetInstallInfo function
  * @tc.type: FUNC
  * @tc.require: Get installed model info
  */
-HWTEST_F(ModelFileManagerTest, GetInstallInfo001, TestSize.Level1)
+HWTEST_F(ModelFileManagerTest, GetInstallModelInfo001, TestSize.Level1)
 {
     ModelFileManager &manager = ModelFileManager::GetInstance();
     ModelDownloadInfo info;

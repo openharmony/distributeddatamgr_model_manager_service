@@ -28,6 +28,7 @@
 #include "model_file_manager.h"
 #include "model_download_manager.h"
 #include "model_status_manager.h"
+#include "model_config_manager.h"
 #include "mms_event_subscriber.h"
 #include "model_auth_manager.h"
 
@@ -47,7 +48,7 @@ ModelManagerService::ModelManagerService(int32_t saId, bool runOnCreate)
 int32_t ModelManagerService::Init()
 {
     MMS_LOGI("MMS init");
-    // 0. Subscribe system events first, before any singleton (e.g. ModelDownloadManager)
+    // 1. Subscribe system events first, before any singleton (e.g. ModelDownloadManager)
     //    is constructed, because those singletons call RegisterEvent in their constructors
     //    and require instance_ to be non-null.
     MmsCommonEventManager::GetInstance().Subscribe();
@@ -67,23 +68,7 @@ int32_t ModelManagerService::Init()
         MMS_LOGW("downloadAdapter is null, OTA features unavailable");
     }
 
-    // 4b. Inject config manager and xml parser into deployment managers
-    auto *configManager = MmsSoLoader::GetInstance().GetConfigManager();
-    if (configManager != nullptr) {
-        ModelFileManager::GetInstance().SetConfigManager(configManager);
-        ModelDownloadManager::GetInstance().SetConfigManager(configManager);
-        ModelStatusManager::GetInstance().SetConfigManager(configManager);
-    } else {
-        MMS_LOGW("configManager is null, config features unavailable");
-    }
-    auto *xmlParser = MmsSoLoader::GetInstance().GetXmlParser();
-    if (xmlParser != nullptr) {
-        ModelDownloadManager::GetInstance().SetXmlParser(xmlParser);
-    } else {
-        MMS_LOGW("xmlParser is null, xml parse features unavailable");
-    }
-
-    // 5. Init deployment
+    // 4. Init deployment
     ret = ModelFileManager::GetInstance().Init();
     if (ret != static_cast<int32_t>(MMSError::E_OK)) {
         MMS_LOGE("Model file manager init failed");
@@ -271,7 +256,17 @@ int32_t ModelManagerService::LoadModel(const std::string &modelName, const MmsMo
         "runtimeAdapter is null");
 
     MMS_LOGI("LoadModel modelName=%{public}s", modelName.c_str());
-    return runtimeAdapter->LoadModelInstance(modelName, config);
+    ModelConfig modelConfig;
+    std::string modelPath = ModelConfigManager::GetInstance().GetInstalledModelPath(
+        modelName, config.modelFile_, modelConfig);
+    if (modelPath.empty()) {
+        MMS_LOGE("Model file not found in config, modelName=%{public}s", modelName.c_str());
+        return static_cast<int32_t>(MMSError::MANAGE_E_MODEL_TYPE_NOT_FOUND);
+    }
+    int32_t deviceId = config.devices_.empty() ? 0 : static_cast<int32_t>(config.devices_[0]);
+
+    return runtimeAdapter->LoadModelInstance(modelName, modelPath, deviceId,
+        static_cast<int32_t>(modelConfig.modelType));
 }
 
 int32_t ModelManagerService::RunModel(const std::string &modelName,

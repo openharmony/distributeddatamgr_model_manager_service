@@ -23,8 +23,8 @@
 
 #include "mms_error_code.h"
 #include "mms_ffrt.h"
-#include "i_model_config_manager.h"
-#include "i_model_xml_parser.h"
+#include "model_config_manager.h"
+#include "model_xml_parser.h"
 #include "model_download_info.h"
 #include "model_runtime_types.h"
 #include "model_download_manager.h"
@@ -53,7 +53,7 @@ private:
     ModelStatusManagerMock &operator=(const ModelStatusManagerMock &) = delete;
 };
 
-class ModelConfigManagerMock : public IModelConfigManager {
+class ModelConfigManagerMock {
 public:
     static ModelConfigManagerMock *GetInstance()
     {
@@ -61,15 +61,15 @@ public:
         return &instance;
     }
 
-    MOCK_METHOD(int32_t, InitModelConfig, (), (override));
+    MOCK_METHOD(int32_t, InitModelConfig, (), (const));
     MOCK_METHOD(int32_t, GetInstallModelConfig,
-                (const std::string &modelName, ModelConfig &modelConfig), (override));
+                (const std::string &modelName, ModelConfig &modelConfig), (const));
     MOCK_METHOD(std::string, GetInstalledModelPath,
-                (const std::string &modelName, const std::string &modelFile, ModelConfig &modelConfig), (override));
-    MOCK_METHOD(bool, IsModelSupported, (const std::string &modelName, ModelConfig &romConfig), (override));
-    MOCK_METHOD(int32_t, FlushModelConfig, (const std::vector<ModelConfig> &modelConfigs, bool isAdd), (override));
-    MOCK_METHOD(void, GetAllModelConfig, (std::vector<ModelConfig> &modelConfigs), (override));
-    MOCK_METHOD(int32_t, GetModelConfig, (const std::string &modelName, ModelConfig &modelConfig), (override));
+                (const std::string &modelName, const std::string &modelFile, ModelConfig &modelConfig), (const));
+    MOCK_METHOD(bool, IsModelSupported, (const std::string &modelName, ModelConfig &romConfig), (const));
+    MOCK_METHOD(int32_t, FlushModelConfig, (const std::vector<ModelConfig> &modelConfigs, bool isAdd), (const));
+    MOCK_METHOD(void, GetAllModelConfig, (std::vector<ModelConfig> &modelConfigs), (const));
+    MOCK_METHOD(int32_t, GetModelConfig, (const std::string &modelName, ModelConfig &modelConfig), (const));
 
     static ModelConfigManagerMock *GetMock() { return GetInstance(); }
 
@@ -139,7 +139,7 @@ private:
     MMSTimerMock &operator=(const MMSTimerMock &) = delete;
 };
 
-class ModelXmlParserMock : public IModelXmlParser {
+class ModelXmlParserMock {
 public:
     static ModelXmlParserMock *GetInstance()
     {
@@ -147,7 +147,7 @@ public:
         return &instance;
     }
 
-    MOCK_METHOD(int32_t, Parse, (const std::string &xmlPath, ModelXmlConfig &config), (override));
+    MOCK_METHOD(int32_t, Parse, (const std::string &xmlPath, ModelXmlConfig &config), (const));
 
     static ModelXmlParserMock *GetMock() { return GetInstance(); }
 
