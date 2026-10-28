@@ -75,7 +75,6 @@ ohos_shared_library("mms_adapter_interface") {
     "ipc:ipc_core",
     "safwk:system_ability_fwk",
     "samgr:samgr_proxy",
-    "utf8proc:utf8proc",
   ]
 
   subsystem_name = "distributeddatamgr"

@@ -13,6 +13,8 @@
  * limitations under the License.
  */
 
+#include <cinttypes>
+
 #include "mms_error_code.h"
 #include "mms_logger.h"
 #include "mms_scheduled_timer.h"
@@ -38,7 +40,7 @@ uint64_t MmsScheduledTimer::GetCurrentTimeMs()
     const auto &client = OHOS::MiscServices::TimeServiceClient::GetInstance();
     client->GetWallTimeMs(currentTime);
     if (currentTime <= 0) {
-        MMS_LOGE("Invalid wall time obtained: %{public}ld (must be positive)", currentTime);
+        MMS_LOGE("Invalid wall time obtained: %{public}" PRId64 " (must be positive)", currentTime);
         return 0;
     }
     uint64_t time = static_cast<uint64_t>(currentTime);
@@ -70,7 +72,7 @@ int32_t MmsScheduledTimer::StartTimer(const std::string &name, uint64_t timeoutM
 
         const auto &client = OHOS::MiscServices::TimeServiceClient::GetInstance();
         uint64_t timerId = client->CreateTimer(timerInfo);
-        MMS_LOGI("Timer created with ID: %{public}lu", timerId);
+        MMS_LOGI("Timer created with ID: %{public}" PRIu64, timerId);
         if (timerId == 0) {
             MMS_LOGE("Failed to create timer: zero returned");
             return static_cast<int32_t>(MMSError::E_INVALID_PARAM);
@@ -90,7 +92,7 @@ int32_t MmsScheduledTimer::StartTimer(const std::string &name, uint64_t timeoutM
         bool isStarted = client->StartTimer(timerId, triggerTime);
         if (!isStarted) {
             CancelInternal(name);
-            MMS_LOGE("Failed to start timer: %{public}lu", timerId);
+            MMS_LOGE("Failed to start timer: %{public}" PRIu64, timerId);
             return static_cast<int32_t>(MMSError::E_START_TIMER_FAILED);
         }
     }
@@ -137,7 +139,7 @@ int32_t MmsScheduledTimer::CancelInternal(const std::string &name)
     const auto &client = OHOS::MiscServices::TimeServiceClient::GetInstance();
     bool isDestroy = client->DestroyTimer(timerId);
     if (!isDestroy) {
-        MMS_LOGE("Destroy timer failed, timerId:%{public}lu", timerId);
+        MMS_LOGE("Destroy timer failed, timerId:%{public}" PRIu64, timerId);
         return static_cast<int32_t>(MMSError::E_DESTROY_TIMER_FAILED);
     }
 
