@@ -33,7 +33,6 @@
 #include "file_utils.h"
 #include "model_download_info.h"
 #include "model_status_manager.h"
-#include "i_model_xml_parser.h"
 #include "parameters.h"
 
 namespace OHOS {
@@ -273,18 +272,13 @@ void ModelDownloadManager::ProcessDownloadOver(int32_t ret, ModelDownloadInfo &m
 void ModelDownloadManager::ProcessDownloadCancel(const ModelDownloadInfo &modelInfo)
 {
     ModelStatus defaultStatus = ModelStatus::READY;  // Restore Model State
-    ModelConfig modelConfig; // TOCHECK
-    if (configManager_ == nullptr) {
-        MMS_LOGW("configManager_ is null");
+    ModelConfig modelConfig;
+    int32_t ret = ModelConfigManager::GetInstance().GetInstallModelConfig(modelInfo.GetName(), modelConfig);
+    if (ret != static_cast<int32_t>(MMSError::E_OK)) {
+        MMS_LOGI("Not find install model info");
         defaultStatus = ModelStatus::UNDOWNLOADED;
-    } else {
-        int32_t ret = configManager_->GetInstallModelConfig(modelInfo.GetName(), modelConfig);
-        if (ret != static_cast<int32_t>(MMSError::E_OK)) {
-            MMS_LOGI("Not find install model info");
-            defaultStatus = ModelStatus::UNDOWNLOADED;
-        }
     }
-    int32_t ret = ModelStatusManager::GetInstance().SetModelStatus(modelInfo.GetName(), defaultStatus);
+    ret = ModelStatusManager::GetInstance().SetModelStatus(modelInfo.GetName(), defaultStatus);
     if (ret != static_cast<int32_t>(MMSError::E_OK)) {
         MMS_LOGW("Cancel success update model status failed");
         return;
@@ -521,16 +515,6 @@ void ModelDownloadManager::SetDownloadAdapter(IModelDownloadAdapter *adapter)
     downloadAdapter_ = adapter;
 }
 
-void ModelDownloadManager::SetConfigManager(IModelConfigManager *manager)
-{
-    configManager_ = manager;
-}
-
-void ModelDownloadManager::SetXmlParser(IModelXmlParser *parser)
-{
-    xmlParser_ = parser;
-}
-
 int32_t ModelDownloadManager::Download(const ModelConfig &modelConfig)
 {
     AddTaskToQueue(modelConfig);
@@ -590,10 +574,8 @@ int32_t ModelDownloadManager::VerifyXmlAndInstallModel(const ModelConfig &newCon
     const std::string &zipPath)
 {
     // Get old ota model path, delete later
-    MMS_CHECK_RETURN_LOGE(
-        configManager_ != nullptr, static_cast<int32_t>(MMSError::E_NULL_POINTER), "configManager_ is null");
     ModelConfig oldConfig;
-    int32_t ret = configManager_->GetInstallModelConfig(newConfig.modelName, oldConfig);
+    int32_t ret = ModelConfigManager::GetInstance().GetInstallModelConfig(newConfig.modelName, oldConfig);
     MMS_CHECK_RETURN_LOGE(ret != static_cast<int32_t>(MMSError::MANAGE_E_MODEL_TYPE_NOT_FOUND), ret,
         "Not find old ota install model info");
     std::string oldModelPath = FileUtils::NormalizePath(oldConfig.otaPath + "/" + oldConfig.modelVersionCode);
@@ -949,12 +931,8 @@ bool ModelDownloadManager::IsModelCompatible(const std::string &xmlPath, ModelDo
         MMS_LOGE("xml path is empty");
         return false;
     }
-    if (xmlParser_ == nullptr) {
-        MMS_LOGE("xmlParser_ is null");
-        return false;
-    }
     ModelXmlConfig xmlConfig{};
-    int32_t ret = xmlParser_->Parse(xmlPath, xmlConfig);
+    int32_t ret = ModelXmlParser::GetInstance().Parse(xmlPath, xmlConfig);
     if (ret != static_cast<int32_t>(MMSError::E_OK)) {
         MMS_LOGE("Xml parse failed, ret=%{public}d", ret);
         return false;

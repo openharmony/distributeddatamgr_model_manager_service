@@ -88,9 +88,7 @@
           "header": {
             "header_files": [
               "i_model_download_adapter.h",
-              "i_model_runtime_adapter.h",
-              "i_model_config_manager.h",
-              "i_model_xml_parser.h"
+              "i_model_runtime_adapter.h"
             ],
             "header_base": "//foundation/distributeddatamgr/model_manager_service/interfaces/adapter"
           }

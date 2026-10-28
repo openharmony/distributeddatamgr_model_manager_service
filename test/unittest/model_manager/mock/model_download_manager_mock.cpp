@@ -19,9 +19,7 @@
 #include "mms_event_subscriber.h"
 #include "mms_ffrt.h"
 #include "ffrt.h"
-#include "i_model_config_manager.h"
 #include "model_status_manager.h"
-#include "i_model_xml_parser.h"
 
 namespace OHOS {
 namespace ModelManagerService {
@@ -54,6 +52,82 @@ int32_t ModelStatusManager::InitModelStatus()
 {
     if (auto mock = ModelStatusManagerMock::GetMock()) {
         return mock->InitModelStatus();
+    }
+    return static_cast<int32_t>(MMSError::E_OK);
+}
+
+ModelConfigManager &ModelConfigManager::GetInstance()
+{
+    static ModelConfigManager instance;
+    return instance;
+}
+
+int32_t ModelConfigManager::InitModelConfig()
+{
+    if (auto mock = ModelConfigManagerMock::GetMock()) {
+        return mock->InitModelConfig();
+    }
+    return static_cast<int32_t>(MMSError::E_OK);
+}
+
+int32_t ModelConfigManager::GetInstallModelConfig(const std::string &modelName, ModelConfig &modelConfig)
+{
+    if (auto mock = ModelConfigManagerMock::GetMock()) {
+        return mock->GetInstallModelConfig(modelName, modelConfig);
+    }
+    return static_cast<int32_t>(MMSError::E_OK);
+}
+
+std::string ModelConfigManager::GetInstalledModelPath(const std::string &modelName,
+    const std::string &modelFile, ModelConfig &modelConfig)
+{
+    if (auto mock = ModelConfigManagerMock::GetMock()) {
+        return mock->GetInstalledModelPath(modelName, modelFile, modelConfig);
+    }
+    return "";
+}
+
+bool ModelConfigManager::IsModelSupported(const std::string &modelName, ModelConfig &romConfig)
+{
+    if (auto mock = ModelConfigManagerMock::GetMock()) {
+        return mock->IsModelSupported(modelName, romConfig);
+    }
+    return false;
+}
+
+int32_t ModelConfigManager::FlushModelConfig(const std::vector<ModelConfig> &modelConfigs, bool isAdd)
+{
+    if (auto mock = ModelConfigManagerMock::GetMock()) {
+        return mock->FlushModelConfig(modelConfigs, isAdd);
+    }
+    return static_cast<int32_t>(MMSError::E_OK);
+}
+
+void ModelConfigManager::GetAllModelConfig(std::vector<ModelConfig> &modelConfigs)
+{
+    if (auto mock = ModelConfigManagerMock::GetMock()) {
+        mock->GetAllModelConfig(modelConfigs);
+    }
+}
+
+int32_t ModelConfigManager::GetModelConfig(const std::string &modelName, ModelConfig &modelConfig)
+{
+    if (auto mock = ModelConfigManagerMock::GetMock()) {
+        return mock->GetModelConfig(modelName, modelConfig);
+    }
+    return static_cast<int32_t>(MMSError::E_OK);
+}
+
+ModelXmlParser &ModelXmlParser::GetInstance()
+{
+    static ModelXmlParser instance;
+    return instance;
+}
+
+int32_t ModelXmlParser::Parse(const std::string &xmlPath, ModelXmlConfig &config)
+{
+    if (auto mock = ModelXmlParserMock::GetMock()) {
+        return mock->Parse(xmlPath, config);
     }
     return static_cast<int32_t>(MMSError::E_OK);
 }

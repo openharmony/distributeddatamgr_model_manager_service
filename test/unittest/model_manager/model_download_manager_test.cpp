@@ -20,7 +20,7 @@
 
 #include "mms_error_code.h"
 #include "model_download_manager.h"
-#include "i_model_config_manager.h"
+#include "model_config_manager.h"
 #include "model_status_manager.h"
 #include "mms_event_subscriber.h"
 #include "wifi_device.h"
