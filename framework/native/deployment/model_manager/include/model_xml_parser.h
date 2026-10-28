@@ -13,8 +13,8 @@
  * limitations under the License.
  */
 
-#ifndef MMS_I_MODEL_XML_PARSER_H
-#define MMS_I_MODEL_XML_PARSER_H
+#ifndef MODEL_XML_PARSER_H
+#define MODEL_XML_PARSER_H
 
 #include <string>
 #include <vector>
@@ -40,13 +40,19 @@ struct ModelXmlConfig {
     std::vector<XmlModelFileInfo> files;
 };
 
-class IModelXmlParser {
+class ModelXmlParser {
 public:
-    virtual ~IModelXmlParser() = default;
-    virtual int32_t Parse(const std::string &xmlPath, ModelXmlConfig &config) = 0;
+    static ModelXmlParser &GetInstance();
+    int32_t Parse(const std::string &xmlPath, ModelXmlConfig &config);
+
+private:
+    ModelXmlParser() = default;
+    ~ModelXmlParser() = default;
+    ModelXmlParser(const ModelXmlParser &) = delete;
+    ModelXmlParser &operator=(const ModelXmlParser &) = delete;
 };
 
-} // namespace ModelManagerService
-} // namespace OHOS
+}  // namespace ModelManagerService
+}  // namespace OHOS
 
-#endif // MMS_I_MODEL_XML_PARSER_H
+#endif  // MODEL_XML_PARSER_H

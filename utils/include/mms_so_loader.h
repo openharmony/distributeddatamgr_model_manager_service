@@ -20,8 +20,6 @@
 #include <string>
 #include "i_model_download_adapter.h"
 #include "i_model_runtime_adapter.h"
-#include "i_model_config_manager.h"
-#include "i_model_xml_parser.h"
 
 namespace OHOS {
 namespace ModelManagerService {
@@ -33,8 +31,6 @@ public:
     void UnloadAdapters();
     IModelDownloadAdapter* GetDownloadAdapter() const;
     IModelRuntimeAdapter* GetRuntimeAdapter() const;
-    IModelConfigManager* GetConfigManager() const;
-    IModelXmlParser* GetXmlParser() const;
 
 private:
     MmsSoLoader() = default;
@@ -51,8 +47,6 @@ private:
 
     IModelDownloadAdapter* downloadAdapter_ = nullptr;
     IModelRuntimeAdapter* runtimeAdapter_ = nullptr;
-    IModelConfigManager* configManager_ = nullptr;
-    IModelXmlParser* xmlParser_ = nullptr;
 
     bool adaptersLoaded_ = false;
 };

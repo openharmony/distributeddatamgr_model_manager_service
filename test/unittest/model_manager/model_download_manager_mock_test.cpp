@@ -53,8 +53,6 @@ public:
         xmlParserMock_ = ModelXmlParserMock::GetInstance();
         manager_ = &ModelDownloadManager::GetInstance();
         manager_->SetDownloadAdapter(&downloadAdapterMock_);
-        manager_->SetConfigManager(modelConfigMock_);
-        manager_->SetXmlParser(xmlParserMock_);
         manager_->downloadQueue_.clear();
         manager_->pendingDownloadQueue_.clear();
         manager_->isDownloading_.store(false);

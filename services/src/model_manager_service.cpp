@@ -47,7 +47,7 @@ ModelManagerService::ModelManagerService(int32_t saId, bool runOnCreate)
 int32_t ModelManagerService::Init()
 {
     MMS_LOGI("MMS init");
-    // 0. Subscribe system events first, before any singleton (e.g. ModelDownloadManager)
+    // 1. Subscribe system events first, before any singleton (e.g. ModelDownloadManager)
     //    is constructed, because those singletons call RegisterEvent in their constructors
     //    and require instance_ to be non-null.
     MmsCommonEventManager::GetInstance().Subscribe();
@@ -67,23 +67,7 @@ int32_t ModelManagerService::Init()
         MMS_LOGW("downloadAdapter is null, OTA features unavailable");
     }
 
-    // 4b. Inject config manager and xml parser into deployment managers
-    auto *configManager = MmsSoLoader::GetInstance().GetConfigManager();
-    if (configManager != nullptr) {
-        ModelFileManager::GetInstance().SetConfigManager(configManager);
-        ModelDownloadManager::GetInstance().SetConfigManager(configManager);
-        ModelStatusManager::GetInstance().SetConfigManager(configManager);
-    } else {
-        MMS_LOGW("configManager is null, config features unavailable");
-    }
-    auto *xmlParser = MmsSoLoader::GetInstance().GetXmlParser();
-    if (xmlParser != nullptr) {
-        ModelDownloadManager::GetInstance().SetXmlParser(xmlParser);
-    } else {
-        MMS_LOGW("xmlParser is null, xml parse features unavailable");
-    }
-
-    // 5. Init deployment
+    // 4. Init deployment
     ret = ModelFileManager::GetInstance().Init();
     if (ret != static_cast<int32_t>(MMSError::E_OK)) {
         MMS_LOGE("Model file manager init failed");
