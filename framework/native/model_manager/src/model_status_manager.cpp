@@ -17,7 +17,6 @@
 
 #include "mms_logger.h"
 #include "file_utils.h"
-#include "i_model_config_manager.h"
 #include "preference_manager.h"
 
 namespace OHOS {
@@ -54,11 +53,6 @@ void ModelStatusManager::BuildValidTransitions()
 ModelStatusManager::ModelStatusManager()
 {
     BuildValidTransitions();
-}
-
-void ModelStatusManager::SetConfigManager(IModelConfigManager *manager)
-{
-    configManager_ = manager;
 }
 
 ModelStatus ModelStatusManager::TransitionTo(const ModelStatus &currentState, const ModelStatus &targetStatus)
@@ -143,7 +137,7 @@ std::string ModelStatusManager::ModelStatus2Str(const ModelStatus &status)
 int32_t ModelStatusManager::InitModelStatus()
 {
     std::vector<ModelConfig> modelConfigs;
-    configManager_->GetAllModelConfig(modelConfigs);
+    ModelConfigManager::GetInstance().GetAllModelConfig(modelConfigs);
 
     for (const auto &modelConfig : modelConfigs) {
         const std::string &modelName = modelConfig.modelName;

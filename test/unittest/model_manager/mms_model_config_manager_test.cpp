@@ -14,7 +14,7 @@
  */
 
 #include <gtest/gtest.h>
-#include "i_model_config_manager.h"
+#include "model_config_manager.h"
 #include "file_utils.h"
 #include "mms_error_code.h"
 #include "file_utils.h"

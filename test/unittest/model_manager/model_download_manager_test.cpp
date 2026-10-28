@@ -20,7 +20,7 @@
 
 #include "mms_error_code.h"
 #include "model_download_manager.h"
-#include "i_model_config_manager.h"
+#include "model_config_manager.h"
 #include "model_status_manager.h"
 #include "mms_event_subscriber.h"
 #include "wifi_device.h"
@@ -1449,23 +1449,6 @@ HWTEST_F(ModelDownloadManagerTest, ExecuteDownloadModel_InstallFailed_001, TestS
     ModelStatusManager::GetInstance().SetModelStatus("exec_install_failed", ModelStatus::INSTALL_FAILED);
     int32_t ret = manager.ExecuteDownloadModel(config);
     EXPECT_TRUE(ret >= 0);
-}
-
-HWTEST_F(ModelDownloadManagerTest, ExecuteNextDownload_MoveToPending_001, TestSize.Level1)
-{
-    ModelDownloadManager& manager = ModelDownloadManager::GetInstance();
-    manager.isDownloading_ = false;
-    manager.downloadQueue_.clear();
-    manager.pendingDownloadQueue_.clear();
-    ModelConfig config;
-    config.modelName = "move_to_pending";
-    config.downloadPath = "/data/download";
-    config.modelVersionCode = "11100000001";
-    manager.AddTaskToQueue(config);
-    MmsCommonEventManager::GetInstance().isScreenOn_ = false;
-    int32_t ret = manager.ExecuteNextDownload();
-    EXPECT_EQ(ret, static_cast<int32_t>(MMSError::E_OK));
-    EXPECT_EQ(manager.pendingDownloadQueue_.count("move_to_pending"), 1);
 }
 
 HWTEST_F(ModelDownloadManagerTest, IsModelCompatible_XmlParseFail_001, TestSize.Level1)

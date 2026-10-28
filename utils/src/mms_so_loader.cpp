@@ -26,8 +26,6 @@ static const std::string ADAPTER_SO_PATH = "libdcas_adapter.z.so";
 // Factory function types (used in UnloadAdapters)
 using DestroyDownloadAdapterFunc = void (*)(IModelDownloadAdapter*);
 using DestroyRuntimeAdapterFunc = void (*)(IModelRuntimeAdapter*);
-using DestroyModelConfigManagerFunc = void (*)(IModelConfigManager*);
-using DestroyModelXmlParserFunc = void (*)(IModelXmlParser*);
 
 MmsSoLoader& MmsSoLoader::GetInstance()
 {
@@ -82,10 +80,6 @@ template IModelDownloadAdapter* MmsSoLoader::CreateAdapter<IModelDownloadAdapter
     void* handle, const char* symbolName, const char* adapterName);
 template IModelRuntimeAdapter* MmsSoLoader::CreateAdapter<IModelRuntimeAdapter>(
     void* handle, const char* symbolName, const char* adapterName);
-template IModelConfigManager* MmsSoLoader::CreateAdapter<IModelConfigManager>(
-    void* handle, const char* symbolName, const char* adapterName);
-template IModelXmlParser* MmsSoLoader::CreateAdapter<IModelXmlParser>(
-    void* handle, const char* symbolName, const char* adapterName);
 
 int32_t MmsSoLoader::LoadAdapters()
 {
@@ -113,14 +107,6 @@ int32_t MmsSoLoader::LoadAdapters()
     // Create runtime adapter (optional — failure only warns, does not block init)
     runtimeAdapter_ = CreateAdapter<IModelRuntimeAdapter>(
         adapterHandle_, "CreateModelRuntimeAdapter", "runtime adapter");
-
-    // Create model config manager (optional — failure only warns)
-    configManager_ = CreateAdapter<IModelConfigManager>(
-        adapterHandle_, "CreateModelConfigManager", "config manager");
-
-    // Create model xml parser (optional — failure only warns)
-    xmlParser_ = CreateAdapter<IModelXmlParser>(
-        adapterHandle_, "CreateModelXmlParser", "xml parser");
 
     adaptersLoaded_ = true;
     MMS_LOGI("All adapters loaded successfully");
@@ -150,22 +136,6 @@ void MmsSoLoader::UnloadAdapters()
         }
         runtimeAdapter_ = nullptr;
 
-        // Destroy model config manager (from the same SO handle)
-        auto destroyConfigManager = reinterpret_cast<DestroyModelConfigManagerFunc>(
-            dlsym(adapterHandle_, "DestroyModelConfigManager"));
-        if (destroyConfigManager != nullptr) {
-            destroyConfigManager(configManager_);
-        }
-        configManager_ = nullptr;
-
-        // Destroy model xml parser (from the same SO handle)
-        auto destroyXmlParser = reinterpret_cast<DestroyModelXmlParserFunc>(
-            dlsym(adapterHandle_, "DestroyModelXmlParser"));
-        if (destroyXmlParser != nullptr) {
-            destroyXmlParser(xmlParser_);
-        }
-        xmlParser_ = nullptr;
-
         UnloadSo(adapterHandle_);
     }
 
@@ -181,16 +151,6 @@ IModelDownloadAdapter* MmsSoLoader::GetDownloadAdapter() const
 IModelRuntimeAdapter* MmsSoLoader::GetRuntimeAdapter() const
 {
     return runtimeAdapter_;
-}
-
-IModelConfigManager* MmsSoLoader::GetConfigManager() const
-{
-    return configManager_;
-}
-
-IModelXmlParser* MmsSoLoader::GetXmlParser() const
-{
-    return xmlParser_;
 }
 
 } // namespace ModelManagerService

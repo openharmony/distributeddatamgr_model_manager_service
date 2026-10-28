@@ -19,7 +19,7 @@
 #include <functional>
 #include <string>
 #include <vector>
-#include "i_model_config_manager.h"
+#include "model_config_manager.h"
 #include "model_download_info.h"
 
 namespace OHOS {

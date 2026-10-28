@@ -20,7 +20,7 @@
 #include <sstream>
 
 #include "mms_error_code.h"
-#include "i_model_xml_parser.h"
+#include "model_xml_parser.h"
 
 using namespace testing::ext;
 

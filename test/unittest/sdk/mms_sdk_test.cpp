@@ -480,7 +480,6 @@ HWTEST_F(MmsSdkTest, DownloadByCallerTest001, TestSize.Level1)
     MMS_LOGI("start DownloadByCallerTest001");
 
     ModelDownloadInfo modelInfo(MSDP_BERT_NAME);
-    modelInfo.SetNetworkType(NetworkType::NETWORK_CELLULAR_AND_WIFI);
     int32_t callerPid = static_cast<int32_t>(getpid());
     int32_t ret = MMSClient::GetInstance().DownloadByCaller(modelInfo, callerPid, 0);
     EXPECT_EQ(ret, static_cast<int32_t>(MMSError::E_OK));
@@ -581,7 +580,6 @@ HWTEST_F(MmsSdkHotaTest, CheckUpdateTest002, TestSize.Level1)
     MMS_LOGI("start CheckUpdateTest002");
 
     ModelDownloadInfo modelInfo(HOTA_FEATURE_NAME);
-    modelInfo.SetNetworkType(NetworkType::NETWORK_CELLULAR_AND_WIFI);
     bool ret = MMSClient::GetInstance().CheckUpdate(modelInfo);
     EXPECT_TRUE(ret);
 

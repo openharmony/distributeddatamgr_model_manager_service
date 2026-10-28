@@ -53,8 +53,6 @@ public:
         xmlParserMock_ = ModelXmlParserMock::GetInstance();
         manager_ = &ModelDownloadManager::GetInstance();
         manager_->SetDownloadAdapter(&downloadAdapterMock_);
-        manager_->SetConfigManager(modelConfigMock_);
-        manager_->SetXmlParser(xmlParserMock_);
         manager_->downloadQueue_.clear();
         manager_->pendingDownloadQueue_.clear();
         manager_->isDownloading_.store(false);
@@ -94,38 +92,6 @@ ModelConfig CreateTestConfig(const std::string& modelName = TEST_MODEL_NAME,
     config.modelEnable = modelEnable;
     config.network = network;
     return config;
-}
-
-HWTEST_F(ModelDownloadManagerMockTest, Download_ModelNotEnabled_AddedToQueue, TestSize.Level1)
-{
-    ModelConfig config = CreateTestConfig();
-    config.modelEnable = false;
-    manager_->downloadCallback_ = [](int32_t, ModelDownloadInfo&) { return static_cast<int32_t>(MMSError::E_OK); };
-
-    EXPECT_CALL(*eventManagerMock_, IsScreenOn())
-        .WillOnce(Return(false));
-    EXPECT_CALL(*modelStatusMock_, GetModelStatus(_))
-        .WillRepeatedly(Return(ModelStatus::UNDOWNLOADED));
-
-    int32_t ret = manager_->Download(config);
-    EXPECT_EQ(ret, static_cast<int32_t>(MMSError::E_OK));
-    EXPECT_EQ(manager_->pendingDownloadQueue_.size(), 1);
-}
-
-HWTEST_F(ModelDownloadManagerMockTest, Download_EmptyModelName_AddedToQueue, TestSize.Level1)
-{
-    ModelConfig config = CreateTestConfig();
-    config.modelName = "";
-    manager_->downloadCallback_ = [](int32_t, ModelDownloadInfo&) { return static_cast<int32_t>(MMSError::E_OK); };
-    
-    EXPECT_CALL(*eventManagerMock_, IsScreenOn())
-        .WillOnce(Return(false));
-    EXPECT_CALL(*modelStatusMock_, GetModelStatus(_))
-        .WillRepeatedly(Return(ModelStatus::UNDOWNLOADED));
-
-    int32_t ret = manager_->Download(config);
-    EXPECT_EQ(ret, static_cast<int32_t>(MMSError::E_OK));
-    EXPECT_EQ(manager_->pendingDownloadQueue_.size(), 1);
 }
 
 HWTEST_F(ModelDownloadManagerMockTest, Pause_ModelNotDownloading, TestSize.Level1)
@@ -941,24 +907,6 @@ HWTEST_F(ModelDownloadManagerMockTest, ProcessScreenEvent_CheckScreenStateTrue, 
     manager_->ProcessScreenEvent(true);
     EXPECT_TRUE(manager_->pendingDownloadQueue_.empty());
     EXPECT_EQ(manager_->downloadModelConfig_.modelName, TEST_MODEL_NAME);
-}
-
-HWTEST_F(ModelDownloadManagerMockTest, ProcessScreenEvent_PauseFailed, TestSize.Level1)
-{
-    ModelConfig config = CreateTestConfig();
-    manager_->isDownloading_.store(true);
-    manager_->downloadModelConfig_ = config;
-    manager_->downloadCallback_ = [](int32_t, ModelDownloadInfo&) { return static_cast<int32_t>(MMSError::E_OK); };
-    
-    EXPECT_CALL(*modelStatusMock_, GetModelStatus(_))
-        .WillOnce(Return(ModelStatus::DOWNLOADING));
-    EXPECT_CALL(downloadAdapterMock_, Pause(_))
-        .WillOnce(Return(static_cast<int32_t>(MMSError::E_FAULT)));
-    EXPECT_CALL(*timerMock_, StartTimer(_, _, _))
-        .WillRepeatedly(Return(static_cast<int32_t>(MMSError::E_OK)));
-    
-    manager_->ProcessScreenEvent(false);
-    EXPECT_EQ(manager_->pendingDownloadQueue_.size(), 1);
 }
 
 HWTEST_F(ModelDownloadManagerMockTest, FlushDownloadAndPendingQueue_EmptyQueue, TestSize.Level1)

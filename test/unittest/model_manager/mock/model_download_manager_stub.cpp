@@ -99,14 +99,6 @@ void ModelDownloadManager::SetDownloadAdapter(IModelDownloadAdapter *adapter)
 {
 }
 
-void ModelDownloadManager::SetConfigManager(IModelConfigManager *manager)
-{
-}
-
-void ModelDownloadManager::SetXmlParser(IModelXmlParser *parser)
-{
-}
-
 void ModelDownloadManager::RegisterDownloadCallback(
     const std::function<int32_t(int32_t, ModelDownloadInfo&)> &callback)
 {

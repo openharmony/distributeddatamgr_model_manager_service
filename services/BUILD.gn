@@ -100,6 +100,8 @@ ohos_shared_library("mms_service") {
     "${mms_service_path}/src/model_manager_service.cpp",
     "${mms_service_path}/src/service_callback_manager.cpp",
     "${mms_service_path}/src/auth_result_callback.cpp",
+    "${mms_frameworks_deployment_path}/model_manager/src/model_config_manager.cpp",
+    "${mms_frameworks_deployment_path}/model_manager/src/model_xml_parser.cpp",
     "${mms_frameworks_deployment_path}/model_manager/src/model_file_manager.cpp",
     "${mms_frameworks_deployment_path}/model_manager/src/model_status_manager.cpp",
     "${mms_frameworks_deployment_path}/model_manager/src/model_download_manager.cpp",
@@ -142,6 +144,8 @@ ohos_shared_library("mms_service") {
     "openssl:libcrypto_shared",
     "common_event_service:cesfwk_innerkits",
     "preferences:native_preferences",
+    "cJSON:cjson",
+    "libxml2:libxml2",
   ]
 
   configs = [

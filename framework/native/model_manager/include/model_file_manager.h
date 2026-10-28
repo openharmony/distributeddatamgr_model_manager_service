@@ -24,7 +24,7 @@
 #include "model_auth_manager.h"
 #include "imodel_status_callback.h"
 #include "model_download_info.h"
-#include "i_model_config_manager.h"
+#include "model_config_manager.h"
 
 namespace OHOS {
 namespace ModelManagerService {
@@ -46,7 +46,6 @@ public:
     int32_t TriggerAuthDownload(const ModelDownloadInfo &info, int32_t callerPid, uint32_t callerTokenId);
     int32_t DownloadModelInner(const ModelDownloadInfo &info, bool skipAuth, int32_t callerPid,
                                uint32_t callerTokenId);
-    void SetConfigManager(IModelConfigManager *manager);
 
 private:
     ModelFileManager() = default;
@@ -70,7 +69,6 @@ private:
     std::map<std::string, std::string> modelNewVersions_;
     std::map<std::string, uint32_t> modelSizes_;
     std::recursive_mutex mutex_;
-    IModelConfigManager *configManager_ = nullptr;
 };
 }  // namespace ModelManagerService
 }  // namespace OHOS

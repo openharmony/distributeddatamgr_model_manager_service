@@ -21,7 +21,7 @@
 #include <unordered_map>
 
 #include "model_download_info.h"
-#include "i_model_config_manager.h"
+#include "model_config_manager.h"
 
 namespace OHOS {
 namespace ModelManagerService {
@@ -34,7 +34,6 @@ public:
     std::string ModelStatus2Str(const ModelStatus &status);
     ModelStatus TransitionTo(const ModelStatus &currentState, const ModelStatus &targetStatus);
     bool HasActiveDeployment();
-    void SetConfigManager(IModelConfigManager *manager);
 
 private:
     ModelStatusManager();
@@ -49,7 +48,6 @@ private:
     std::recursive_mutex mutex_;
     std::unordered_map<std::string, ModelStatus> modelStatus_;
     std::unordered_map<ModelStatus, std::vector<ModelStatus>> validStateTrans_;
-    IModelConfigManager *configManager_ = nullptr;
 };
 }  // namespace ModelManagerService
 }  // namespace OHOS
