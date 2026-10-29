@@ -39,9 +39,6 @@ enum class ModelStatus {
     INSTALLING,
     INSTALL_FAILED,
     WAITING_AUTH,
-    PAUSED,
-    CANCELED,
-    INSTALLED,
 
     // Runtime Status
     UNLOADED = 100,
@@ -49,16 +46,6 @@ enum class ModelStatus {
     LOADED,
     RUNNING,
     UNLOADING,
-};
-
-enum class NetworkType {
-    NETWORK_WIFI = 0,
-    NETWORK_CELLULAR_AND_WIFI = 1,
-};
-
-enum class UpdateType {
-    PLUGIN = 0,
-    CLOUD_ROM = 1,
 };
 
 enum class DownloadAuthResult : int32_t {
@@ -215,14 +202,8 @@ public:
 
         if (statusInt < static_cast<int32_t>(ModelStatus::UNKNOWN) ||
             statusInt > static_cast<int32_t>(ModelStatus::WAITING_AUTH)) {
-            // For backward compatibility, accept legacy status values up to WAITING_AUTH
-            // New status values PAUSED/CANCELED/INSTALLED are also valid
-            if (statusInt != static_cast<int32_t>(ModelStatus::PAUSED) &&
-                statusInt != static_cast<int32_t>(ModelStatus::CANCELED) &&
-                statusInt != static_cast<int32_t>(ModelStatus::INSTALLED)) {
-                MMS_LOGE("Invalid status from parcel");
-                return false;
-            }
+            MMS_LOGE("Invalid status from parcel");
+            return false;
         }
         status_ = static_cast<ModelStatus>(statusInt);
 

@@ -921,7 +921,7 @@ HWTEST_F(ModelDownloadManagerTest, ConvertConfigToModelInfo_NetworkCellularAndWi
     modelConfig.modelName = "test_cloud_rom";
     modelConfig.modelVersionCode = "11100000001";
     modelConfig.serviceName = "mms_service";
-    modelConfig.network = NetworkType::NETWORK_CELLULAR_AND_WIFI;
+    modelConfig.network = NetworkType::NETWORK_WIFI_AND_CELLULAR;
     modelConfig.otaPath = "/data/ota";
     modelConfig.downloadPath = "/data/download";
     modelConfig.modelEnable = true;
@@ -940,7 +940,7 @@ HWTEST_F(ModelDownloadManagerTest, ProcessWifiDisConnected_CloudRom_001, TestSiz
     modelConfig.modelName = "cloud_rom_wifi_model";
     modelConfig.downloadPath = "/data/download";
     modelConfig.modelVersionCode = "11100000001";
-    modelConfig.network = NetworkType::NETWORK_WIFI;
+    modelConfig.network = NetworkType::NETWORK_ONLY_WIFI;
     modelConfig.updateType = UpdateType::CLOUD_ROM;
  
     manager.isDownloading_ = true;
@@ -956,7 +956,7 @@ HWTEST_F(ModelDownloadManagerTest, ProcessWifiDisConnected_Plugin_001, TestSize.
     modelConfig.modelName = "plugin_wifi_model";
     modelConfig.downloadPath = "/data/download";
     modelConfig.modelVersionCode = "11100000001";
-    modelConfig.network = NetworkType::NETWORK_WIFI;
+    modelConfig.network = NetworkType::NETWORK_ONLY_WIFI;
     modelConfig.updateType = UpdateType::PLUGIN;
  
     manager.isDownloading_ = true;
@@ -1002,7 +1002,7 @@ HWTEST_F(ModelDownloadManagerTest, FlushDownloadAndPendingQueue_CellularAndWifi_
     modelConfig.modelName = "cellular_wifi_model";
     modelConfig.downloadPath = "/data/download";
     modelConfig.modelVersionCode = "11100000001";
-    modelConfig.network = NetworkType::NETWORK_CELLULAR_AND_WIFI;
+    modelConfig.network = NetworkType::NETWORK_WIFI_AND_CELLULAR;
  
     manager.pendingDownloadQueue_[modelConfig.modelName] = modelConfig;
     EXPECT_NO_FATAL_FAILURE(manager.FlushDownloadAndPendingQueue(true));
@@ -1078,7 +1078,7 @@ HWTEST_F(ModelDownloadManagerTest, ExecuteDownloadModel_CloudRom_001, TestSize.L
     modelConfig.downloadPath = "/data/download";
     modelConfig.modelVersionCode = "11100000001";
     modelConfig.updateType = UpdateType::CLOUD_ROM;
-    modelConfig.network = NetworkType::NETWORK_CELLULAR_AND_WIFI;
+    modelConfig.network = NetworkType::NETWORK_WIFI_AND_CELLULAR;
  
     int32_t ret = manager.ExecuteDownloadModel(modelConfig);
     EXPECT_TRUE(ret >= 0 || ret != static_cast<int32_t>(MMSError::E_OK));
@@ -1092,7 +1092,7 @@ HWTEST_F(ModelDownloadManagerTest, ExecuteDownloadModel_Plugin_001, TestSize.Lev
     modelConfig.downloadPath = "/data/download";
     modelConfig.modelVersionCode = "11100000001";
     modelConfig.updateType = UpdateType::PLUGIN;
-    modelConfig.network = NetworkType::NETWORK_WIFI;
+    modelConfig.network = NetworkType::NETWORK_ONLY_WIFI;
  
     int32_t ret = manager.ExecuteDownloadModel(modelConfig);
     EXPECT_TRUE(ret >= 0);
@@ -1105,7 +1105,7 @@ HWTEST_F(ModelDownloadManagerTest, FlushDownloadAndPendingQueue_WifiOnly_001, Te
     modelConfig.modelName = "wifi_only_pending";
     modelConfig.downloadPath = "/data/download";
     modelConfig.modelVersionCode = "11100000001";
-    modelConfig.network = NetworkType::NETWORK_WIFI;
+    modelConfig.network = NetworkType::NETWORK_ONLY_WIFI;
  
     manager.pendingDownloadQueue_[modelConfig.modelName] = modelConfig;
     EXPECT_NO_FATAL_FAILURE(manager.FlushDownloadAndPendingQueue(true));
@@ -1204,7 +1204,7 @@ HWTEST_F(ModelDownloadManagerTest, ProcessWifiDisConnected_NotWifiNetwork_001, T
 {
     ModelDownloadManager& manager = ModelDownloadManager::GetInstance();
     manager.isDownloading_ = true;
-    manager.downloadModelConfig_.network = NetworkType::NETWORK_WIFI;
+    manager.downloadModelConfig_.network = NetworkType::NETWORK_ONLY_WIFI;
     manager.downloadModelConfig_.modelName = "wifi_not_wifi_net";
     EXPECT_NO_FATAL_FAILURE(manager.ProcessWifiDisConnected());
 }
@@ -1522,7 +1522,7 @@ HWTEST_F(ModelDownloadManagerTest, ProcessWifiDisConnected_PauseFail_001, TestSi
 {
     ModelDownloadManager& manager = ModelDownloadManager::GetInstance();
     manager.isDownloading_ = true;
-    manager.downloadModelConfig_.network = NetworkType::NETWORK_WIFI;
+    manager.downloadModelConfig_.network = NetworkType::NETWORK_ONLY_WIFI;
     manager.downloadModelConfig_.modelName = "wifi_disconnect_pause_fail";
     EXPECT_NO_FATAL_FAILURE(manager.ProcessWifiDisConnected());
 }
@@ -1553,7 +1553,7 @@ HWTEST_F(ModelDownloadManagerTest, FlushDownloadAndPendingQueue_MoveToDownload_0
     config.modelName = "flush_move_test";
     config.downloadPath = "/data/download";
     config.modelVersionCode = "11100000001";
-    config.network = NetworkType::NETWORK_WIFI;
+    config.network = NetworkType::NETWORK_ONLY_WIFI;
     manager.pendingDownloadQueue_[config.modelName] = config;
     MmsCommonEventManager::GetInstance().isScreenOn_ = true;
     EXPECT_NO_FATAL_FAILURE(manager.FlushDownloadAndPendingQueue(true));
@@ -1725,7 +1725,7 @@ HWTEST_F(ModelDownloadManagerTest, ExecuteNextDownload_ExecuteFail_001, TestSize
     config.modelName = "exec_next_fail";
     config.downloadPath = "/data/download";
     config.modelVersionCode = "11100000001";
-    config.network = NetworkType::NETWORK_WIFI;
+    config.network = NetworkType::NETWORK_ONLY_WIFI;
     manager.AddTaskToQueue(config);
     ModelStatusManager::GetInstance().SetModelStatus("exec_next_fail", ModelStatus::DOWNLOADING);
     int32_t ret = manager.ExecuteNextDownload();

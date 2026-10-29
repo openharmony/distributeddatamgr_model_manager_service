@@ -232,6 +232,7 @@ ohos_unittest("MmsModelConfigManagerTest") {
     "${mms_utils_path}:mms_utils",
   ]
   external_deps = [
+    "ipc:ipc_core",
     "bounds_checking_function:libsec_static",
     "cJSON:cjson",
     "c_utils:utils",

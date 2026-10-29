@@ -81,7 +81,7 @@ protected:
 
 ModelConfig CreateTestConfig(const std::string& modelName = TEST_MODEL_NAME,
                              bool modelEnable = true,
-                             NetworkType network = NetworkType::NETWORK_WIFI)
+                             NetworkType network = NetworkType::NETWORK_ONLY_WIFI)
 {
     ModelConfig config;
     config.modelName = modelName;
@@ -309,7 +309,7 @@ HWTEST_F(ModelDownloadManagerMockTest, ExecuteNextDownload_ExecuteFail_MoveBackT
     manager_->pendingDownloadQueue_.clear();
     manager_->downloadCallback_ = [](int32_t, ModelDownloadInfo&) { return static_cast<int32_t>(MMSError::E_OK); };
  
-    ModelConfig config = CreateTestConfig("exec_fail_task", true, NetworkType::NETWORK_WIFI);
+    ModelConfig config = CreateTestConfig("exec_fail_task", true, NetworkType::NETWORK_ONLY_WIFI);
     manager_->downloadQueue_[config.modelName] = config;
  
     // Download fails synchronously inside ExecuteDownloadModel -> DownloadSingleModel.
@@ -332,7 +332,7 @@ HWTEST_F(ModelDownloadManagerMockTest, ExecuteNextDownload_ExecuteFail_MoveBackT
 
 HWTEST_F(ModelDownloadManagerMockTest, CheckDownloadParam_WifiRequiredButUnavailable, TestSize.Level1)
 {
-    ModelConfig config = CreateTestConfig(TEST_MODEL_NAME, true, NetworkType::NETWORK_WIFI);
+    ModelConfig config = CreateTestConfig(TEST_MODEL_NAME, true, NetworkType::NETWORK_ONLY_WIFI);
     
     EXPECT_CALL(*commonUtilsMock_, CheckWlanState())
         .WillOnce(Return(static_cast<int32_t>(MMSError::E_WLAN_UNAVAILABLE)));
@@ -343,7 +343,7 @@ HWTEST_F(ModelDownloadManagerMockTest, CheckDownloadParam_WifiRequiredButUnavail
 
 HWTEST_F(ModelDownloadManagerMockTest, CheckDownloadParam_ValidParams, TestSize.Level1)
 {
-    ModelConfig config = CreateTestConfig(TEST_MODEL_NAME, true, NetworkType::NETWORK_WIFI);
+    ModelConfig config = CreateTestConfig(TEST_MODEL_NAME, true, NetworkType::NETWORK_ONLY_WIFI);
 
     EXPECT_CALL(*commonUtilsMock_, CheckWlanState())
         .WillOnce(Return(static_cast<int32_t>(MMSError::E_OK)));

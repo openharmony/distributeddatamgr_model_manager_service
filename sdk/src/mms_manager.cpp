@@ -95,10 +95,6 @@ void MMSManager::ProcessSwitched()
 {
     std::lock_guard<std::mutex> lock(proxyMutex_);
     int32_t activeUserId = MmsCommonEventManager::GetInstance().GetActiveUserId();
-    // Only cellular downloads are affected by user switch (auth is user-level).
-    // If a cellular download is in progress and the new active user is not
-    // authorized, the service will pause it; we skip it here.
-    // For non-cellular downloads or idle state, just try to resume.
     for (auto &pair : downloadInfo_) {
         SdkModelInfo &info = pair.second;
         if (!info.isTriggerDownload) {
@@ -182,11 +178,6 @@ void MMSManager::SetModelIsTriggerDownload(const ModelDownloadInfo &info, bool t
     std::lock_guard<std::mutex> lock(proxyMutex_);
     auto it = downloadInfo_.find(info.GetName());
     if (it != downloadInfo_.end()) {
-        // The record already exists (created when the business triggered the download).
-        // Preserve the business-passed modelInfo (screen/network) and resumeCount;
-        // only update the trigger flag. The status callback passes a service-built
-        // info whose screen/network differ from the business one, so overwriting
-        // modelInfo here would break SDK auto-resume conditions.
         it->second.isTriggerDownload = triggerDownload;
         if (it->second.userId == ERROR_USERID) {
             it->second.userId = MmsCommonEventManager::GetInstance().GetActiveUserId();

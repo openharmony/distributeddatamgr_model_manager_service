@@ -344,9 +344,9 @@ AdapterFrameworkType ModelConfigManager::ConvertModelType(const std::string &mod
 NetworkType ModelConfigManager::ConvertIdleDownloadToNetworkType(int32_t idleDownload) const
 {
     if (idleDownload == 1) {
-        return NetworkType::NETWORK_CELLULAR_AND_WIFI;
+        return NetworkType::NETWORK_WIFI_AND_CELLULAR;
     }
-    return NetworkType::NETWORK_WIFI;
+    return NetworkType::NETWORK_ONLY_WIFI;
 }
 
 std::string ModelConfigManager::ConvertModelTypeToStr(AdapterFrameworkType modelType) const
