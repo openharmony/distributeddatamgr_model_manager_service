@@ -31,6 +31,7 @@ public:
 
     int32_t OnModelStatusChanged(int32_t error, const ModelDownloadInfo& info) override;
     void RegisterCallback(const std::string &modelName, const sptr<IModelStatusCallback> &callback);
+    void UnregisterCallback(const std::string &modelName);
 
 private:
 

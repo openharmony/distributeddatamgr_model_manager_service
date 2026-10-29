@@ -53,7 +53,13 @@ void MMSClient::RunUpdateChecker()
     std::lock_guard<std::mutex> lock(mutex_);
     for (const auto& modelName : registeredModels_) {
         ModelDownloadInfo info(modelName);
-        if (CheckUpdate(info)) {
+        bool isUpdateAvailable = false;
+        int32_t ret = CheckUpdate(info, isUpdateAvailable);
+        if (ret != static_cast<int32_t>(MMSError::E_OK)) {
+            MMS_LOGE("AutoCheckUpdate failed, modelName: %{public}s, ret=%{public}d", modelName.c_str(), ret);
+            continue;
+        }
+        if (isUpdateAvailable) {
             MMS_LOGI("AutoCheckUpdate modelName: %{public}s need update", modelName.c_str());
             mmsModelCallback_->OnModelStatusChanged(static_cast<int32_t>(MMSError::E_OK), info);
         }
@@ -85,22 +91,21 @@ void MMSClient::StartAutoCheckUpdate(const std::string &modelName)
     }
 }
 
-bool MMSClient::CheckUpdate(ModelDownloadInfo &modelInfo)
+int32_t MMSClient::CheckUpdate(ModelDownloadInfo &modelInfo, bool &isUpdateAvailable)
 {
     if (modelInfo.GetName().empty()) {
         MMS_LOGE("CheckUpdate failed: modelName is empty");
-        return false;
+        return static_cast<int32_t>(MMSError::E_INVALID_PARAM);
     }
     auto proxy = MMSManager::GetInstance().GetMMSProxy();
-    MMS_CHECK_NULL_RETURN(proxy, false);
-    bool isUpdateAvailable = false;
+    MMS_CHECK_NULL_RETURN(proxy, static_cast<int32_t>(MMSError::E_NULL_POINTER));
+    isUpdateAvailable = false;
     int32_t ret = proxy->CheckUpdate(modelInfo, isUpdateAvailable);
     if (ret != static_cast<int32_t>(MMSError::E_OK)) {
         MMS_LOGE("CheckUpdate failed, ret=%{public}d", ret);
-        return false;
+        return ret;
     }
-
-    return isUpdateAvailable;
+    return static_cast<int32_t>(MMSError::E_OK);
 }
 
 int32_t MMSClient::RegisterSdkCallback(const ModelDownloadInfo &info, sptr<IModelManagerService> proxy)
@@ -139,6 +144,29 @@ int32_t MMSClient::RegisterStatusCallback(const ModelDownloadInfo &info,
     int32_t ret = proxy->RegisterStatusCallback(info, mmsModelCallback_);
     MMS_CHECK_RETURN_LOGE(ret == static_cast<int32_t>(MMSError::E_OK), ret,
         "RegisterStatusCallback failed, ret=%{public}d", ret);
+    return static_cast<int32_t>(MMSError::E_OK);
+}
+
+int32_t MMSClient::UnregisterStatusCallback(const ModelDownloadInfo &info)
+{
+    if (info.GetName().empty()) {
+        MMS_LOGE("UnregisterStatusCallback failed: modelName is empty");
+        return static_cast<int32_t>(MMSError::E_INVALID_PARAM);
+    }
+
+    std::lock_guard<std::mutex> lock(mutex_);
+    if (mmsModelCallback_ == nullptr) {
+        MMS_LOGE("UnregisterStatusCallback failed: mmsModelCallback_ is null");
+        return static_cast<int32_t>(MMSError::E_NULL_POINTER);
+    }
+    mmsModelCallback_->UnregisterCallback(info.GetName());
+    registeredModels_.erase(info.GetName());
+    // No registered models left, stop the auto-check timer to avoid useless wakeups.
+    if (registeredModels_.empty()) {
+        MmsScheduledTimer::GetInstance().CancelTimer(AUTO_CHECK_UPDATE);
+        MMS_LOGI("No registered models, auto-check timer stopped");
+    }
+    MMS_LOGI("UnregisterStatusCallback success, model=%{public}s", info.GetName().c_str());
     return static_cast<int32_t>(MMSError::E_OK);
 }
 

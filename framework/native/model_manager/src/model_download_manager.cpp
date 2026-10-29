@@ -129,7 +129,7 @@ void ModelDownloadManager::ProcessWifiDisConnected()
         return;
     }
 
-    if (downloadModelConfig_.network != NetworkType::NETWORK_WIFI) {
+    if (downloadModelConfig_.network != NetworkType::NETWORK_ONLY_WIFI) {
         MMS_LOGI("Not network wifi task, no need process");
         return;
     }
@@ -145,7 +145,7 @@ void ModelDownloadManager::ProcessWifiDisConnected()
 bool ModelDownloadManager::IsCellularAuthValid(const ModelConfig &config)
 {
     // Only cellular downloads require auth; WiFi-only downloads are not affected.
-    if (config.network != NetworkType::NETWORK_CELLULAR_AND_WIFI) {
+    if (config.network != NetworkType::NETWORK_WIFI_AND_CELLULAR) {
         return true;
     }
     std::lock_guard<std::mutex> lock(cbMutex_);
@@ -157,7 +157,7 @@ bool ModelDownloadManager::IsCellularAuthValid(const ModelConfig &config)
 
 void ModelDownloadManager::PauseCellularDownloadIfUnauthorized(const ModelConfig &config, int32_t progress)
 {
-    if (config.network != NetworkType::NETWORK_CELLULAR_AND_WIFI) {
+    if (config.network != NetworkType::NETWORK_WIFI_AND_CELLULAR) {
         return;
     }
     if (IsCellularAuthValid(config)) {
@@ -188,7 +188,7 @@ void ModelDownloadManager::ProcessUserSwitched()
     std::lock_guard<std::recursive_mutex> lock(mapMutex_);
     if (isDownloading_.load()) {
         // Only cellular downloads are affected by user switch (auth is user-level).
-        if (downloadModelConfig_.network == NetworkType::NETWORK_CELLULAR_AND_WIFI &&
+        if (downloadModelConfig_.network == NetworkType::NETWORK_WIFI_AND_CELLULAR &&
             !IsCellularAuthValid(downloadModelConfig_)) {
             PauseCellularDownloadIfUnauthorized(downloadModelConfig_, 0);
             return;
@@ -240,10 +240,10 @@ void ModelDownloadManager::FlushDownloadAndPendingQueue(bool isScreenOn)
 
 bool ModelDownloadManager::IsPendingTaskReady(const ModelConfig &config, bool isScreenOn, bool wlanState)
 {
-    if (wlanState && config.network == NetworkType::NETWORK_WIFI) {
+    if (wlanState && config.network == NetworkType::NETWORK_ONLY_WIFI) {
         return true;
     }
-    if (config.network != NetworkType::NETWORK_CELLULAR_AND_WIFI) {
+    if (config.network != NetworkType::NETWORK_WIFI_AND_CELLULAR) {
         return false;
     }
     if (!IsCellularAuthValid(config)) {
@@ -359,7 +359,7 @@ void ModelDownloadManager::ProcessDownloadProgress(int32_t ret, ModelDownloadInf
     // auto-resuming under an unauthorized user.
     ModelConfig downloadConfig;
     if (FindDownloadConfig(modelInfo.GetName(), downloadConfig) == static_cast<int32_t>(MMSError::E_OK) &&
-        downloadConfig.network == NetworkType::NETWORK_CELLULAR_AND_WIFI &&
+        downloadConfig.network == NetworkType::NETWORK_WIFI_AND_CELLULAR &&
         !IsCellularAuthValid(downloadConfig)) {
         PauseCellularDownloadIfUnauthorized(downloadConfig, modelInfo.GetProgress());
         return;
@@ -739,9 +739,9 @@ bool ModelDownloadManager::CheckDownloadParam(const ModelConfig &config)
     ModelDownloadInfo modelInfo(config.modelName, config.downloadPath, config.modelVersionCode,
                         ModelStatusManager::GetInstance().GetModelStatus(config.modelName), config.modelEnable, 0);
 
-    if (config.network == NetworkType::NETWORK_WIFI &&
+    if (config.network == NetworkType::NETWORK_ONLY_WIFI &&
         CommonUtils::CheckWlanState() != static_cast<int32_t>(MMSError::E_OK)) {
-        MMS_LOGW("Wlan unavailable, no need precess NETWORK_WIFI task");
+        MMS_LOGW("Wlan unavailable, no need precess NETWORK_ONLY_WIFI task");
         return false;
     }
     return true;
@@ -769,8 +769,8 @@ int32_t ModelDownloadManager::ExecuteDownloadModel(const ModelConfig &config)
     }
 
     // Unified download entry: network check + adapter.Download
-    // PLUGIN always checks wifi; CLOUD_ROM only checks when NETWORK_WIFI
-    if (config.updateType == UpdateType::PLUGIN || config.network == NetworkType::NETWORK_WIFI) {
+    // PLUGIN always checks wifi; CLOUD_ROM only checks when NETWORK_ONLY_WIFI
+    if (config.updateType == UpdateType::PLUGIN || config.network == NetworkType::NETWORK_ONLY_WIFI) {
         int32_t ret = CommonUtils::CheckWlanState();
         if (ret != static_cast<int32_t>(MMSError::E_OK)) {
             MMS_LOGE("Network not available for model: %{public}s", config.modelName.c_str());
@@ -815,7 +815,7 @@ int32_t ModelDownloadManager::ExecuteNextDownload()
             continue;
         }
         // For cellular downloads, skip if auth is no longer valid for current user.
-        if (config.network == NetworkType::NETWORK_CELLULAR_AND_WIFI && !IsCellularAuthValid(config)) {
+        if (config.network == NetworkType::NETWORK_WIFI_AND_CELLULAR && !IsCellularAuthValid(config)) {
             MMS_LOGI("Cellular task no auth for current user, move to pending: %{public}s",
                 config.modelName.c_str());
             downloadQueue_.erase(it);

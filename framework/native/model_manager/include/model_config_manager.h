@@ -31,6 +31,16 @@ enum class ConfigFileStatus {
     READY,
 };
 
+enum class NetworkType {
+    NETWORK_ONLY_WIFI = 0,
+    NETWORK_WIFI_AND_CELLULAR = 1,
+};
+
+enum class UpdateType {
+    PLUGIN = 0,
+    CLOUD_ROM = 1,
+};
+
 using ModelParamMap = std::map<std::string, std::string>;
 
 struct ModelConfig {
@@ -45,7 +55,7 @@ struct ModelConfig {
     std::vector<std::string> usingServices;
     bool modelEnable = false;
     bool romInstall = false;
-    NetworkType network = NetworkType::NETWORK_WIFI;
+    NetworkType network = NetworkType::NETWORK_ONLY_WIFI;
     AdapterFrameworkType modelType = AdapterFrameworkType::FRAMEWORK_UNKNOWN;
     UpdateType updateType = UpdateType::PLUGIN;
     std::string hash;  // runtime value from CheckModelInfo, used for ZIP verification

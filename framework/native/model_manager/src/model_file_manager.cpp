@@ -300,7 +300,7 @@ bool ModelFileManager::CheckModelNeedUpdate(ModelDownloadInfo &info)
     MMS_CHECK_RETURN_LOGE(ret != static_cast<int32_t>(MMSError::MANAGE_E_MODEL_TYPE_NOT_FOUND), false,
         "Model not support");
 
-    if (romConfig.network == NetworkType::NETWORK_WIFI &&
+    if (romConfig.network == NetworkType::NETWORK_ONLY_WIFI &&
         CommonUtils::CheckWlanState() != static_cast<int32_t>(MMSError::E_OK)) {
         MMS_LOGE("WLAN not available for model: %{public}s", modelName.c_str());
         return false;
@@ -412,7 +412,7 @@ int32_t ModelFileManager::DownloadModelInner(const ModelDownloadInfo &info, bool
     }
 
     // CELLULAR_AND_WIFI mode requires auth, trigger dialog if not authorized
-    if (!skipAuth && romConfig.network == NetworkType::NETWORK_CELLULAR_AND_WIFI) {
+    if (!skipAuth && romConfig.network == NetworkType::NETWORK_WIFI_AND_CELLULAR) {
         int32_t currentUserId = MmsCommonEventManager::GetInstance().GetActiveUserId();
         if (!ModelAuthManager::GetInstance().IsAuthorized(info.GetName(), currentUserId)) {
             int32_t authRet = ModelAuthManager::GetInstance().RequestAuthViaDialog(

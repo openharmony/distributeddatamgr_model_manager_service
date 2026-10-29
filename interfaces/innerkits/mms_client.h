@@ -39,9 +39,10 @@ class API_EXPORT MMSClient {
 public:
     static MMSClient &GetInstance();
 
-    bool CheckUpdate(ModelDownloadInfo &modelInfo);
+    int32_t CheckUpdate(ModelDownloadInfo &modelInfo, bool &isUpdateAvailable);
     int32_t RegisterStatusCallback(const ModelDownloadInfo &info,
                                         const sptr<IModelStatusCallback> &statusCallback);
+    int32_t UnregisterStatusCallback(const ModelDownloadInfo &info);
     int32_t GetInstallInfo(const std::string &modelName, ModelDownloadInfo &info);
     int32_t Download(const ModelDownloadInfo &info);
     int32_t DownloadByCaller(const ModelDownloadInfo &info, int32_t callerPid, uint32_t callerTokenId);
