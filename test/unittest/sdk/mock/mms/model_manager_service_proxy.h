@@ -42,7 +42,7 @@ public:
     ErrCode Pause(const ModelDownloadInfo &modelInfo) override;
     ErrCode Resume(const ModelDownloadInfo &modelInfo) override;
 
-    bool CheckUpdate(ModelDownloadInfo &info, bool isUpdateAvailable) override;
+    ErrCode CheckUpdate(ModelDownloadInfo &info, bool &isUpdateAvailable) override;
 
     ErrCode LoadModel(const std::string &modelName, const MmsModelRuntimeConfig &config) override;
 

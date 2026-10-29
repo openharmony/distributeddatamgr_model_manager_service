@@ -50,7 +50,7 @@ public:
     virtual ErrCode Cancel(const ModelDownloadInfo &modelInfo) = 0;
     virtual ErrCode Pause(const ModelDownloadInfo &modelInfo) = 0;
     virtual ErrCode Resume(const ModelDownloadInfo &modelInfo) = 0;
-    virtual bool CheckUpdate(ModelDownloadInfo &info, bool isUpdateAvailable) = 0;
+    virtual ErrCode CheckUpdate(ModelDownloadInfo &info, bool &isUpdateAvailable) = 0;
     virtual ErrCode LoadModel(const std::string &modelName, const MmsModelRuntimeConfig &config) = 0;
     virtual ErrCode RunModel(const std::string &modelName, const std::vector<std::vector<uint8_t>> &input,
                              std::vector<std::vector<float>> &output) = 0;

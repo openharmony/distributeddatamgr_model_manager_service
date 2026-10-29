@@ -58,9 +58,10 @@ ErrCode ModelManagerServiceProxy::Resume(const ModelDownloadInfo &modelInfo)
     return ERR_OK;
 }
 
-bool ModelManagerServiceProxy::CheckUpdate(ModelDownloadInfo &info, bool isUpdateAvailable)
+ErrCode ModelManagerServiceProxy::CheckUpdate(ModelDownloadInfo &info, bool &isUpdateAvailable)
 {
-    return true;
+    isUpdateAvailable = true;
+    return ERR_OK;
 }
 
 ErrCode ModelManagerServiceProxy::LoadModel(const std::string &modelName, const MmsModelRuntimeConfig &config)

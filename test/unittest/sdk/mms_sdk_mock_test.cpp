@@ -84,9 +84,10 @@ public:
         return static_cast<int32_t>(MMSError::E_OK);
     }
 
-    bool CheckUpdate(ModelDownloadInfo &info, bool isUpdateAvailable) override
+    ErrCode CheckUpdate(ModelDownloadInfo &info, bool &isUpdateAvailable) override
     {
-        return true;
+        isUpdateAvailable = true;
+        return ERR_OK;
     }
 };
 
@@ -154,11 +155,13 @@ HWTEST_F(MmsSdkMockTest, InvalidModelNameTest001, TestSize.Level1)
 {
     MMS_LOGI("start InvalidModelNameTest001");
     ModelDownloadInfo modelInfo;
-    bool update = MMSClient::GetInstance().CheckUpdate(modelInfo);
-    EXPECT_FALSE(update);
+    bool isUpdateAvailable = false;
+    int32_t ret = MMSClient::GetInstance().CheckUpdate(modelInfo, isUpdateAvailable);
+    EXPECT_EQ(ret, static_cast<int32_t>(MMSError::E_INVALID_PARAM));
+    EXPECT_FALSE(isUpdateAvailable);
 
     sptr<IModelStatusCallback> statusCallback = new ModelStatusCallbackImpl();
-    int32_t ret = MMSClient::GetInstance().RegisterStatusCallback(modelInfo, statusCallback);
+    ret = MMSClient::GetInstance().RegisterStatusCallback(modelInfo, statusCallback);
     EXPECT_EQ(ret, static_cast<int32_t>(MMSError::E_INVALID_PARAM));
 
     ret = MMSClient::GetInstance().Download(modelInfo);
@@ -213,6 +216,33 @@ HWTEST_F(MmsSdkMockTest, ValidModelNameTest001, TestSize.Level1)
 
     ret = MMSClient::GetInstance().DownloadByCaller(modelInfo, 1000, 0);
     EXPECT_EQ(ret, static_cast<int32_t>(MMSError::E_NULL_POINTER));
+}
+
+/**
+ * @tc.name: UnregisterStatusCallbackTest001
+ * @tc.desc: Test UnregisterStatusCallback input validation and local cleanup (no proxy needed).
+ * @tc.type: FUNC
+ * @tc.require: UnregisterStatusCallback validates params and removes the local callback entry.
+ */
+HWTEST_F(MmsSdkMockTest, UnregisterStatusCallbackTest001, TestSize.Level1)
+{
+    MMS_LOGI("start UnregisterStatusCallbackTest001");
+
+    // Empty modelName returns E_INVALID_PARAM (no proxy interaction required).
+    ModelDownloadInfo emptyInfo("");
+    int32_t ret = MMSClient::GetInstance().UnregisterStatusCallback(emptyInfo);
+    EXPECT_EQ(ret, static_cast<int32_t>(MMSError::E_INVALID_PARAM));
+
+    // Unregister a model that was never registered: succeeds idempotently.
+    ModelDownloadInfo modelInfo(MSDP_BERT_NAME);
+    ret = MMSClient::GetInstance().UnregisterStatusCallback(modelInfo);
+    EXPECT_EQ(ret, static_cast<int32_t>(MMSError::E_OK));
+
+    // Unregister the same model again: still idempotent.
+    ret = MMSClient::GetInstance().UnregisterStatusCallback(modelInfo);
+    EXPECT_EQ(ret, static_cast<int32_t>(MMSError::E_OK));
+
+    MMS_LOGI("end UnregisterStatusCallbackTest001");
 }
 
 } // ModelManagerService

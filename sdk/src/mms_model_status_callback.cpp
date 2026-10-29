@@ -79,5 +79,17 @@ void MmsModelStatusCallback::RegisterCallback(const std::string &modelName, cons
     MMS_LOGI("Mms sdk register callback success");
 }
 
+void MmsModelStatusCallback::UnregisterCallback(const std::string &modelName)
+{
+    if (modelName.empty()) {
+        MMS_LOGE("UnregisterCallback failed: modelName is empty");
+        return;
+    }
+    std::lock_guard<std::mutex> lock(mutex_);
+    callbacks_.erase(modelName);
+    status_.erase(modelName);
+    MMS_LOGI("Mms sdk unregister callback success, model=%{public}s", modelName.c_str());
+}
+
 }  // namespace ModelManagerService
 }  // namespace OHOS
