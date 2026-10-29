@@ -138,11 +138,12 @@ void MmsCommonEventManager::Subscribe()
     instance_ = std::make_shared<MmsSubscriber>(subscribeInfo);
 
     if (!EventFwk::CommonEventManager::SubscribeCommonEvent(instance_)) {
-        MMS_LOGE("Subscribe common event failed, retry without user_switched");
+        MMS_LOGE("Subscribe common event failed, retry subscribing to common events");
         EventFwk::MatchingSkills fallbackSkills;
         fallbackSkills.AddEvent(EventFwk::CommonEventSupport::COMMON_EVENT_SCREEN_OFF);
         fallbackSkills.AddEvent(EventFwk::CommonEventSupport::COMMON_EVENT_SCREEN_ON);
         fallbackSkills.AddEvent(EventFwk::CommonEventSupport::COMMON_EVENT_WIFI_CONN_STATE);
+        fallbackSkills.AddEvent(EventFwk::CommonEventSupport::COMMON_EVENT_USER_SWITCHED);
         EventFwk::CommonEventSubscribeInfo fallbackInfo(fallbackSkills);
         instance_ = std::make_shared<MmsSubscriber>(fallbackInfo);
         if (!EventFwk::CommonEventManager::SubscribeCommonEvent(instance_)) {
