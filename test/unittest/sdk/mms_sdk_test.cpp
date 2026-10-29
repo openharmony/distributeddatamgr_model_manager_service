@@ -605,20 +605,21 @@ HWTEST_F(MmsSdkHotaTest, HotaDownloadTest001, TestSize.Level1)
     ModelDownloadInfo modelInfo(HOTA_FEATURE_NAME);
     bool isUpdateAvailable = false;
     int32_t ret = MMSClient::GetInstance().CheckUpdate(modelInfo, isUpdateAvailable);
-    std::cout << "HotaDownloadTest001 CheckUpdate: ret=" << ret << ", isUpdateAvailable=" << isUpdateAvailable << std::endl;
+    std::cout << "HotaDownloadTest001 CheckUpdate: ret=" << ret <<
+        ", isUpdateAvailable=" << isUpdateAvailable << std::endl;
 
     int32_t ret2 = MMSClient::GetInstance().Download(modelInfo);
     EXPECT_EQ(ret2, static_cast<int32_t>(MMSError::E_OK));
     std::this_thread::sleep_for(std::chrono::seconds(8));
 
-    bool isUpdateAvailable_1 = false; MMSClient::GetInstance().CheckUpdate(modelInfo, isUpdateAvailable_1);
+    bool isUpdateAvailable1 = false; MMSClient::GetInstance().CheckUpdate(modelInfo, isUpdateAvailable1);
     EXPECT_EQ(modelInfo.GetStatus(), ModelStatus::DOWNLOADING);
 
     int32_t ret3 = MMSClient::GetInstance().Pause(modelInfo);
     EXPECT_EQ(ret3, static_cast<int32_t>(MMSError::E_OK));
     std::this_thread::sleep_for(std::chrono::seconds(8));
 
-    bool isUpdateAvailable_2 = false; MMSClient::GetInstance().CheckUpdate(modelInfo, isUpdateAvailable_2);
+    bool isUpdateAvailable2 = false; MMSClient::GetInstance().CheckUpdate(modelInfo, isUpdateAvailable2);
     EXPECT_EQ(modelInfo.GetStatus(), ModelStatus::DOWNLOAD_PAUSED);
 
     int32_t ret7 = MMSClient::GetInstance().Pause(modelInfo);
@@ -629,7 +630,7 @@ HWTEST_F(MmsSdkHotaTest, HotaDownloadTest001, TestSize.Level1)
     EXPECT_EQ(ret4, static_cast<int32_t>(MMSError::E_OK));
     std::this_thread::sleep_for(std::chrono::seconds(8));
 
-    bool isUpdateAvailable_3 = false; MMSClient::GetInstance().CheckUpdate(modelInfo, isUpdateAvailable_3);
+    bool isUpdateAvailable3 = false; MMSClient::GetInstance().CheckUpdate(modelInfo, isUpdateAvailable3);
     EXPECT_EQ(modelInfo.GetStatus(), ModelStatus::DOWNLOADING);
 
     int32_t ret8 = MMSClient::GetInstance().Resume(modelInfo);
@@ -639,7 +640,7 @@ HWTEST_F(MmsSdkHotaTest, HotaDownloadTest001, TestSize.Level1)
     int32_t ret9 = MMSClient::GetInstance().Cancel(modelInfo);
     std::this_thread::sleep_for(std::chrono::seconds(6));
     EXPECT_EQ(ret9, static_cast<int32_t>(MMSError::E_OK));
-    bool isUpdateAvailable_4 = false; MMSClient::GetInstance().CheckUpdate(modelInfo, isUpdateAvailable_4);
+    bool isUpdateAvailable4 = false; MMSClient::GetInstance().CheckUpdate(modelInfo, isUpdateAvailable4);
     EXPECT_EQ(modelInfo.GetStatus(), ModelStatus::UNDOWNLOADED);
 
     MMS_LOGI("End HotaDownloadTest001");
@@ -664,8 +665,10 @@ HWTEST_F(MmsSdkHotaTest, HotaConcurrentSameModelDownloadTest001, TestSize.Level1
     bool isUpdateAvailable = false;
 
     int32_t ret = MMSClient::GetInstance().CheckUpdate(modelInfo1, isUpdateAvailable);
-    MMS_LOGI("HotaConcurrentSameModelDownloadTest001 CheckUpdate: ret=%{public}d, isUpdateAvailable=%{public}d", ret, isUpdateAvailable);
-    std::cout << "HotaConcurrentSameModelDownloadTest001 CheckUpdate: ret=" << ret << ", isUpdateAvailable=" << isUpdateAvailable << std::endl;
+    MMS_LOGI("HotaConcurrentSameModelDownloadTest001 CheckUpdate: ret=%{public}d, isUpdateAvailable=%{public}d",
+        ret, isUpdateAvailable);
+    std::cout << "HotaConcurrentSameModelDownloadTest001 CheckUpdate: ret=" << ret <<
+        ", isUpdateAvailable=" << isUpdateAvailable << std::endl;
 
     EXPECT_NE(oldVersion1, modelInfo1.GetVersion());
     std::string productVersion = OHOS::system::GetParameter(PRODUCT_VERSION_KEY, "");
@@ -691,7 +694,7 @@ HWTEST_F(MmsSdkHotaTest, HotaConcurrentSameModelDownloadTest001, TestSize.Level1
     int32_t ret5 = MMSClient::GetInstance().Pause(modelInfo2);
     EXPECT_EQ(ret5, static_cast<int32_t>(MMSError::E_OK));
     std::this_thread::sleep_for(std::chrono::seconds(6));
-    bool isUpdateAvailable_5 = false; MMSClient::GetInstance().CheckUpdate(modelInfo1, isUpdateAvailable_5);
+    bool isUpdateAvailable5 = false; MMSClient::GetInstance().CheckUpdate(modelInfo1, isUpdateAvailable5);
     EXPECT_EQ(modelInfo1.GetStatus(), ModelStatus::DOWNLOAD_PAUSED);
 
     int32_t ret8 = MMSClient::GetInstance().Pause(modelInfo1);
@@ -701,7 +704,7 @@ HWTEST_F(MmsSdkHotaTest, HotaConcurrentSameModelDownloadTest001, TestSize.Level1
     int32_t ret6 = MMSClient::GetInstance().Resume(modelInfo2);
     EXPECT_EQ(ret6, static_cast<int32_t>(MMSError::E_OK));
     std::this_thread::sleep_for(std::chrono::seconds(6));
-    bool isUpdateAvailable_6 = false; MMSClient::GetInstance().CheckUpdate(modelInfo1, isUpdateAvailable_6);
+    bool isUpdateAvailable6 = false; MMSClient::GetInstance().CheckUpdate(modelInfo1, isUpdateAvailable6);
     EXPECT_EQ(modelInfo1.GetStatus(), ModelStatus::DOWNLOADING);
 
     int32_t ret9 = MMSClient::GetInstance().Resume(modelInfo1);
@@ -711,7 +714,7 @@ HWTEST_F(MmsSdkHotaTest, HotaConcurrentSameModelDownloadTest001, TestSize.Level1
     int32_t ret7 = MMSClient::GetInstance().Cancel(modelInfo1);
     EXPECT_EQ(ret7, static_cast<int32_t>(MMSError::E_OK));
     std::this_thread::sleep_for(std::chrono::seconds(6));
-    bool isUpdateAvailable_7 = false; MMSClient::GetInstance().CheckUpdate(modelInfo2, isUpdateAvailable_7);
+    bool isUpdateAvailable7 = false; MMSClient::GetInstance().CheckUpdate(modelInfo2, isUpdateAvailable7);
     EXPECT_EQ(modelInfo2.GetStatus(), ModelStatus::UNDOWNLOADED);
 
     MMS_LOGI("End HotaConcurrentSameModelDownloadTest001");
@@ -731,7 +734,8 @@ HWTEST_F(MmsSdkHotaTest, HotaWifiDownloadTest001, TestSize.Level1)
     bool isUpdateAvailable = false;
 
     int32_t ret = MMSClient::GetInstance().CheckUpdate(modelInfo, isUpdateAvailable);
-    std::cout << "HotaWifiDownloadTest001 CheckUpdate: ret=" << ret << ", isUpdateAvailable=" << isUpdateAvailable << std::endl;
+    std::cout << "HotaWifiDownloadTest001 CheckUpdate: ret=" << ret <<
+        ", isUpdateAvailable=" << isUpdateAvailable << std::endl;
 
     int32_t downloadRet = MMSClient::GetInstance().Download(modelInfo);
     EXPECT_EQ(downloadRet, static_cast<int32_t>(MMSError::E_OK));
@@ -742,12 +746,12 @@ HWTEST_F(MmsSdkHotaTest, HotaWifiDownloadTest001, TestSize.Level1)
 
     std::cout << "Please turn on the WLAN, the model status should be [downloading]." << std::endl;
     std::this_thread::sleep_for(std::chrono::seconds(12));
-    bool isUpdateAvailable_8 = false; MMSClient::GetInstance().CheckUpdate(modelInfo, isUpdateAvailable_8);
+    bool isUpdateAvailable8 = false; MMSClient::GetInstance().CheckUpdate(modelInfo, isUpdateAvailable8);
     EXPECT_EQ(modelInfo.GetStatus(),  ModelStatus::DOWNLOADING);
 
     MMSClient::GetInstance().Cancel(modelInfo);
     std::this_thread::sleep_for(std::chrono::seconds(5));
-    bool isUpdateAvailable_9 = false; MMSClient::GetInstance().CheckUpdate(modelInfo, isUpdateAvailable_9);
+    bool isUpdateAvailable9 = false; MMSClient::GetInstance().CheckUpdate(modelInfo, isUpdateAvailable9);
     EXPECT_EQ(modelInfo.GetStatus(),  ModelStatus::UNDOWNLOADED);
 
     MMS_LOGI("End HotaWifiDownloadTest001");
@@ -768,7 +772,8 @@ HWTEST_F(MmsSdkHotaTest, HotaScreenOnDownloadTest001, TestSize.Level1)
     bool isUpdateAvailable = false;
 
     int32_t ret = MMSClient::GetInstance().CheckUpdate(modelInfo, isUpdateAvailable);
-    std::cout << "HotaScreenOnDownloadTest001 CheckUpdate: ret=" << ret << ", isUpdateAvailable=" << isUpdateAvailable << std::endl;
+    std::cout << "HotaScreenOnDownloadTest001 CheckUpdate: ret=" << ret <<
+        ", isUpdateAvailable=" << isUpdateAvailable << std::endl;
 
     int32_t downloadRet = MMSClient::GetInstance().Download(modelInfo);
     EXPECT_EQ(downloadRet, static_cast<int32_t>(MMSError::E_OK));
@@ -778,17 +783,17 @@ HWTEST_F(MmsSdkHotaTest, HotaScreenOnDownloadTest001, TestSize.Level1)
                  "the model status should be [pause]." << std::endl;
     std::this_thread::sleep_for(std::chrono::seconds(12));
 
-    bool isUpdateAvailable_10 = false; MMSClient::GetInstance().CheckUpdate(modelInfo, isUpdateAvailable_10);
+    bool isUpdateAvailable10 = false; MMSClient::GetInstance().CheckUpdate(modelInfo, isUpdateAvailable10);
     EXPECT_EQ(modelInfo.GetStatus(),  ModelStatus::DOWNLOAD_PAUSED);
 
     std::cout << "Please turn on the screen, the model status should be [downloading]." << std::endl;
     std::this_thread::sleep_for(std::chrono::seconds(15));
-    bool isUpdateAvailable_11 = false; MMSClient::GetInstance().CheckUpdate(modelInfo, isUpdateAvailable_11);
+    bool isUpdateAvailable11 = false; MMSClient::GetInstance().CheckUpdate(modelInfo, isUpdateAvailable11);
     EXPECT_EQ(modelInfo.GetStatus(),  ModelStatus::DOWNLOADING);
 
     MMSClient::GetInstance().Cancel(modelInfo);
     std::this_thread::sleep_for(std::chrono::seconds(5));
-    bool isUpdateAvailable_12 = false; MMSClient::GetInstance().CheckUpdate(modelInfo, isUpdateAvailable_12);
+    bool isUpdateAvailable12 = false; MMSClient::GetInstance().CheckUpdate(modelInfo, isUpdateAvailable12);
     EXPECT_EQ(modelInfo.GetStatus(),  ModelStatus::UNDOWNLOADED);
 
     MMS_LOGI("End HotaScreenOnDownloadTest001");
@@ -807,7 +812,8 @@ HWTEST_F(MmsSdkHotaTest, HotaScreenOffDownloadTest001, TestSize.Level1)
     ModelDownloadInfo modelInfo(HOTA_FEATURE_NAME);
     bool isUpdateAvailable = false;
     int32_t ret = MMSClient::GetInstance().CheckUpdate(modelInfo, isUpdateAvailable);
-    std::cout << "HotaScreenOffDownloadTest001 CheckUpdate: ret=" << ret << ", isUpdateAvailable=" << isUpdateAvailable << std::endl;
+    std::cout << "HotaScreenOffDownloadTest001 CheckUpdate: ret=" << ret <<
+        ", isUpdateAvailable=" << isUpdateAvailable << std::endl;
 
     int32_t downloadRet = MMSClient::GetInstance().Download(modelInfo);
     EXPECT_EQ(downloadRet, static_cast<int32_t>(MMSError::E_OK));
@@ -817,17 +823,17 @@ HWTEST_F(MmsSdkHotaTest, HotaScreenOffDownloadTest001, TestSize.Level1)
                  "the model status should be [pause]." << std::endl;
     std::this_thread::sleep_for(std::chrono::seconds(12));
 
-    bool isUpdateAvailable_13 = false; MMSClient::GetInstance().CheckUpdate(modelInfo, isUpdateAvailable_13);
+    bool isUpdateAvailable13 = false; MMSClient::GetInstance().CheckUpdate(modelInfo, isUpdateAvailable13);
     EXPECT_EQ(modelInfo.GetStatus(),  ModelStatus::DOWNLOAD_PAUSED);
 
     std::cout << "Please turn off the screen, the model status should be [downloading]." << std::endl;
     std::this_thread::sleep_for(std::chrono::seconds(15));
-    bool isUpdateAvailable_14 = false; MMSClient::GetInstance().CheckUpdate(modelInfo, isUpdateAvailable_14);
+    bool isUpdateAvailable14 = false; MMSClient::GetInstance().CheckUpdate(modelInfo, isUpdateAvailable14);
     EXPECT_EQ(modelInfo.GetStatus(),  ModelStatus::DOWNLOADING);
 
     MMSClient::GetInstance().Cancel(modelInfo);
     std::this_thread::sleep_for(std::chrono::seconds(5));
-    bool isUpdateAvailable_15 = false; MMSClient::GetInstance().CheckUpdate(modelInfo, isUpdateAvailable_15);
+    bool isUpdateAvailable15 = false; MMSClient::GetInstance().CheckUpdate(modelInfo, isUpdateAvailable15);
     EXPECT_EQ(modelInfo.GetStatus(),  ModelStatus::UNDOWNLOADED);
 
     MMS_LOGI("End HotaScreenOffDownloadTest001");
@@ -881,46 +887,49 @@ HWTEST_F(MmsSdkHotaTest, HotaCellularDownloadTest001, TestSize.Level1)
 
     int32_t ret = MMSClient::GetInstance().CheckUpdate(modelInfo, isUpdateAvailable);
 
-    MMS_LOGI("HotaCellularDownloadTest001 CheckUpdate: ret=%{public}d, isUpdateAvailable=%{public}d", ret, isUpdateAvailable);
-    std::cout << "HotaCellularDownloadTest001 CheckUpdate: ret=" << ret << ", isUpdateAvailable=" << isUpdateAvailable << std::endl;
+    MMS_LOGI("HotaCellularDownloadTest001 CheckUpdate: ret=%{public}d, isUpdateAvailable=%{public}d",
+
+        ret, isUpdateAvailable);
+    std::cout << "HotaCellularDownloadTest001 CheckUpdate: ret=" << ret <<
+        ", isUpdateAvailable=" << isUpdateAvailable << std::endl;
 
     int32_t ret2 = MMSClient::GetInstance().Download(modelInfo);
     EXPECT_EQ(ret2, static_cast<int32_t>(MMSError::E_OK));
     std::this_thread::sleep_for(std::chrono::seconds(8));
-    bool isUpdateAvailable_16 = false; MMSClient::GetInstance().CheckUpdate(modelInfo, isUpdateAvailable_16);
+    bool isUpdateAvailable16 = false; MMSClient::GetInstance().CheckUpdate(modelInfo, isUpdateAvailable16);
     EXPECT_EQ(modelInfo.GetStatus(),  ModelStatus::DOWNLOADING);
 
     int32_t ret3 = MMSClient::GetInstance().Pause(modelInfo);
     EXPECT_EQ(ret3, static_cast<int32_t>(MMSError::E_OK));
     std::this_thread::sleep_for(std::chrono::seconds(12));
-    bool isUpdateAvailable_17 = false; MMSClient::GetInstance().CheckUpdate(modelInfo, isUpdateAvailable_17);
+    bool isUpdateAvailable17 = false; MMSClient::GetInstance().CheckUpdate(modelInfo, isUpdateAvailable17);
     EXPECT_EQ(modelInfo.GetStatus(),  ModelStatus::DOWNLOAD_PAUSED);
     std::cout << "pause download" << std::endl;
 
     int32_t ret5 = MMSClient::GetInstance().Cancel(modelInfo);
     EXPECT_EQ(ret5, static_cast<int32_t>(MMSError::E_OK));
     std::this_thread::sleep_for(std::chrono::seconds(6));
-    bool isUpdateAvailable_18 = false; MMSClient::GetInstance().CheckUpdate(modelInfo, isUpdateAvailable_18);
+    bool isUpdateAvailable18 = false; MMSClient::GetInstance().CheckUpdate(modelInfo, isUpdateAvailable18);
     EXPECT_EQ(modelInfo.GetStatus(),  ModelStatus::UNDOWNLOADED);
     std::cout << "cancel download" << std::endl;
 
     int32_t ret4 = MMSClient::GetInstance().Resume(modelInfo);
     EXPECT_EQ(ret4, static_cast<int32_t>(MMSError::E_OK));
     std::this_thread::sleep_for(std::chrono::seconds(5));
-    bool isUpdateAvailable_19 = false; MMSClient::GetInstance().CheckUpdate(modelInfo, isUpdateAvailable_19);
+    bool isUpdateAvailable19 = false; MMSClient::GetInstance().CheckUpdate(modelInfo, isUpdateAvailable19);
     EXPECT_EQ(modelInfo.GetStatus(), ModelStatus::DOWNLOADING);
     if (modelInfo.GetStatus() != ModelStatus::DOWNLOADING) {
         std::cout << "resume download failed" << std::endl;
         int32_t ret6 = MMSClient::GetInstance().Cancel(modelInfo);
         EXPECT_EQ(ret6, static_cast<int32_t>(MMSError::E_OK));
         std::this_thread::sleep_for(std::chrono::seconds(6));
-        bool isUpdateAvailable_20 = false; MMSClient::GetInstance().CheckUpdate(modelInfo, isUpdateAvailable_20);
+        bool isUpdateAvailable20 = false; MMSClient::GetInstance().CheckUpdate(modelInfo, isUpdateAvailable20);
         EXPECT_EQ(modelInfo.GetStatus(),  ModelStatus::UNDOWNLOADED);
         std::cout << "cancel download" << std::endl;
     } else {
         std::cout << "resume download" << std::endl;
         std::this_thread::sleep_for(std::chrono::minutes(8));
-        bool isUpdateAvailable_21 = false; MMSClient::GetInstance().CheckUpdate(modelInfo, isUpdateAvailable_21);
+        bool isUpdateAvailable21 = false; MMSClient::GetInstance().CheckUpdate(modelInfo, isUpdateAvailable21);
         EXPECT_EQ(modelInfo.GetStatus(),  ModelStatus::READY);
 
         std::string configVersion = GetModelVersionCodeFromOtaConfig(HOTA_FEATURE_NAME);
@@ -949,10 +958,10 @@ HWTEST_F(MmsSdkHotaTest, HotaConcurrentDifferentModelDownloadTest001, TestSize.L
     int32_t ret1 = MMSClient::GetInstance().CheckUpdate(modelInfo1, isUpdateAvailable1);
     bool isUpdateAvailable2 = false;
     int32_t ret2 = MMSClient::GetInstance().CheckUpdate(modelInfo2, isUpdateAvailable2);
-    std::cout << "HotaConcurrentDifferentModelDownloadTest001 CheckUpdate1: ret=" << ret1
-              << ", isUpdateAvailable=" << isUpdateAvailable1 << std::endl;
-    std::cout << "HotaConcurrentDifferentModelDownloadTest001 CheckUpdate2: ret=" << ret2
-              << ", isUpdateAvailable=" << isUpdateAvailable2 << std::endl;
+    std::cout << "HotaConcurrentDifferentModelDownloadTest001 CheckUpdate1: ret=" << ret1 <<
+        ", isUpdateAvailable=" << isUpdateAvailable1 << std::endl;
+    std::cout << "HotaConcurrentDifferentModelDownloadTest001 CheckUpdate2: ret=" << ret2 <<
+        ", isUpdateAvailable=" << isUpdateAvailable2 << std::endl;
 
     int32_t downloadRet1 = MMSClient::GetInstance().Download(modelInfo1);
     EXPECT_EQ(downloadRet1, static_cast<int32_t>(MMSError::E_OK));
@@ -964,20 +973,20 @@ HWTEST_F(MmsSdkHotaTest, HotaConcurrentDifferentModelDownloadTest001, TestSize.L
 
     std::this_thread::sleep_for(std::chrono::seconds(5));
 
-    bool isUpdateAvailable_22 = false; MMSClient::GetInstance().CheckUpdate(modelInfo1, isUpdateAvailable_22);
+    bool isUpdateAvailable22 = false; MMSClient::GetInstance().CheckUpdate(modelInfo1, isUpdateAvailable22);
     EXPECT_EQ(modelInfo1.GetStatus(), ModelStatus::DOWNLOADING);
 
-    bool isUpdateAvailable_23 = false; MMSClient::GetInstance().CheckUpdate(modelInfo2, isUpdateAvailable_23);
+    bool isUpdateAvailable23 = false; MMSClient::GetInstance().CheckUpdate(modelInfo2, isUpdateAvailable23);
     EXPECT_EQ(modelInfo2.GetStatus(), ModelStatus::UNDOWNLOADED);
     std::cout << "img_caption is downloaded first, now status is downloading, "
                  "and then img_edit_recom is downloaded, now status is undownloaded" << std::endl;
 
     std::this_thread::sleep_for(std::chrono::minutes(8));
 
-    bool isUpdateAvailable_24 = false; MMSClient::GetInstance().CheckUpdate(modelInfo1, isUpdateAvailable_24);
+    bool isUpdateAvailable24 = false; MMSClient::GetInstance().CheckUpdate(modelInfo1, isUpdateAvailable24);
     EXPECT_EQ(modelInfo1.GetStatus(), ModelStatus::READY);
 
-    bool isUpdateAvailable_25 = false; MMSClient::GetInstance().CheckUpdate(modelInfo2, isUpdateAvailable_25);
+    bool isUpdateAvailable25 = false; MMSClient::GetInstance().CheckUpdate(modelInfo2, isUpdateAvailable25);
     EXPECT_EQ(modelInfo2.GetStatus(), ModelStatus::READY);
 
     MMS_LOGI("End HotaConcurrentDifferentModelDownloadTest001");
@@ -1067,7 +1076,7 @@ HWTEST_F(MmsSdkHotaTest, MultiAppCallbackTest001, TestSize.Level1)
 
     std::this_thread::sleep_for(std::chrono::minutes(8));
 
-    bool isUpdateAvailable_26 = false; MMSClient::GetInstance().CheckUpdate(modelInfo, isUpdateAvailable_26);
+    bool isUpdateAvailable26 = false; MMSClient::GetInstance().CheckUpdate(modelInfo, isUpdateAvailable26);
     std::string configVersion = GetModelVersionCodeFromOtaConfig(HOTA_FEATURE_NAME);
     EXPECT_EQ(configVersion, modelInfo.GetVersion());
 
@@ -1088,16 +1097,16 @@ HWTEST_F(MmsSdkHotaTest, MultiAppCallbackTest002, TestSize.Level1)
     ModelDownloadInfo modelInfo1(HOTA_FEATURE_NAME);
     ModelDownloadInfo modelInfo2(HOTA_FEATURE_NAME_2);
 
-    bool isUpdateAvailable_27 = false; MMSClient::GetInstance().CheckUpdate(modelInfo1, isUpdateAvailable_27);
-    bool isUpdateAvailable_28 = false; MMSClient::GetInstance().CheckUpdate(modelInfo2, isUpdateAvailable_28);
+    bool isUpdateAvailable27 = false; MMSClient::GetInstance().CheckUpdate(modelInfo1, isUpdateAvailable27);
+    bool isUpdateAvailable28 = false; MMSClient::GetInstance().CheckUpdate(modelInfo2, isUpdateAvailable28);
 
     EXPECT_EQ(modelInfo1.GetStatus(),  ModelStatus::DOWNLOADING);
     EXPECT_EQ(modelInfo2.GetStatus(),  ModelStatus::UNDOWNLOADED);
 
     std::this_thread::sleep_for(std::chrono::minutes(12));
 
-    bool isUpdateAvailable_29 = false; MMSClient::GetInstance().CheckUpdate(modelInfo1, isUpdateAvailable_29);
-    bool isUpdateAvailable_30 = false; MMSClient::GetInstance().CheckUpdate(modelInfo2, isUpdateAvailable_30);
+    bool isUpdateAvailable29 = false; MMSClient::GetInstance().CheckUpdate(modelInfo1, isUpdateAvailable29);
+    bool isUpdateAvailable30 = false; MMSClient::GetInstance().CheckUpdate(modelInfo2, isUpdateAvailable30);
 
     std::string configVersion = GetModelVersionCodeFromOtaConfig(HOTA_FEATURE_NAME);
     EXPECT_EQ(configVersion, modelInfo1.GetVersion());
