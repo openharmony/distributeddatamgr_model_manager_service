@@ -231,6 +231,11 @@ sptr<IModelManagerService> MMSManager::GetMMSProxyInner(std::unique_lock<std::mu
     if (object != nullptr) {
         MMS_LOGI("Check systemAbility success.");
         mmsProxy_ = iface_cast<IModelManagerService>(object);
+        // Register the death recipient on this path too, otherwise a service death that occurs
+        // before the SA-status subscription takes effect would leave a stale proxy forever.
+        if (mmsRecipient_ != nullptr) {
+            object->AddDeathRecipient(mmsRecipient_);
+        }
         SubscribeMmsStatusEvent();
         return mmsProxy_;
     }

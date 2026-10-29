@@ -100,6 +100,7 @@ private:
     void ProcessUnknownStatus(int32_t infoStatus, int32_t &ret);
     int32_t ExecuteDownloadModel(const ModelConfig &config);
     int32_t FindDownloadConfig(const std::string &modelName, ModelConfig &config);
+    void NotifyDownloadCallback(int32_t ret, ModelDownloadInfo &modelInfo);
     void ProcessWifiConnected();
     void ProcessWifiDisConnected();
     void ProcessUserSwitched();

@@ -289,6 +289,12 @@ bool FileUtils::DeleteDir(const std::string &dirPath)
         MMS_LOGW("file not exist");
         return false;
     }
+    // recursive remove_all is destructive; restrict it to the whitelisted roots, the same
+    // way DeleteFile does, to avoid deleting data outside the service box.
+    if (!IsPathInWhitelist(normalPath)) {
+        MMS_LOGE("Dir path is not in white list");
+        return false;
+    }
     std::error_code ec;
     if (std::filesystem::is_regular_file(normalPath, ec)) {
         MMS_LOGE("Attempted to delete file instead of dir");

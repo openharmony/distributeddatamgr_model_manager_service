@@ -25,7 +25,8 @@ namespace ModelManagerService {
 class MmsZipExtractor {
 public:
     int32_t ExtractZip(const std::string &downloadPath, const std::string &outputDir, uint64_t modelSize);
-    bool WriteToFile(unzFile archive, const std::string &fullPath, const std::string &filename);
+    bool WriteToFile(unzFile archive, const std::string &fullPath, uint64_t alreadyExtracted,
+        uint64_t maxTotalSize, uint64_t &entryWritten);
 };
 }  // namespace ModelManagerService
 }  // namespace OHOS

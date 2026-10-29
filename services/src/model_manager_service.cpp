@@ -32,6 +32,11 @@
 #include "mms_event_subscriber.h"
 #include "model_auth_manager.h"
 
+#include <fcntl.h>
+#include <sstream>
+#include <sys/stat.h>
+#include <unistd.h>
+
 namespace OHOS {
 namespace ModelManagerService {
 
@@ -134,8 +139,14 @@ int32_t ModelManagerService::RegisterStatusCallback(const ModelDownloadInfo &inf
     {
         std::lock_guard<std::mutex> lock(deathMutex_);
         if (deathRecipients_.find(pid) == deathRecipients_.end()) {
+            auto remote = statusCallback->AsObject();
+            if (remote == nullptr) {
+                MMS_LOGE("statusCallback AsObject is null");
+                ServiceCallbackManager::GetInstance()->UnregisterCallback(pid, info.GetName());
+                return static_cast<int32_t>(MMSError::E_NULL_POINTER);
+            }
             auto deathRecipient = sptr<ClientDeathRecipient>::MakeSptr(pid, this);
-            statusCallback->AsObject()->AddDeathRecipient(deathRecipient);
+            remote->AddDeathRecipient(deathRecipient);
             deathRecipients_[pid] = deathRecipient;
         }
     }
@@ -180,6 +191,8 @@ int32_t ModelManagerService::DownloadByCaller(const ModelDownloadInfo &modelInfo
     MMS_CHECK_RETURN_LOGE(isInitialized_, static_cast<int32_t>(MMSError::E_NOT_INIT), "Mms Service not init");
     MMS_CHECK_RETURN_LOGE(VerifyAuthPermission(), static_cast<int32_t>(MMSError::E_NO_PERMISSION),
         "Check permission failed");
+    MMS_CHECK_RETURN_LOGE(VerifyCallerIdentity(callerPid, callerTokenId),
+        static_cast<int32_t>(MMSError::E_INVALID_PARAM), "Verify caller identity failed");
 
     MMS_LOGI("DownloadByCaller modelName=%{public}s, callerPid=%{public}d", modelInfo.GetName().c_str(), callerPid);
     return ModelFileManager::GetInstance().TriggerAuthDownload(modelInfo, callerPid, callerTokenId);
@@ -221,6 +234,39 @@ bool ModelManagerService::VerifyAuthPermission()
     int32_t ret = Security::AccessToken::AccessTokenKit::VerifyAccessToken(tokenId, PERMISSION_MMS_AUTH_MODEL);
     MMS_CHECK_RETURN_LOGE(ret == Security::AccessToken::PermissionState::PERMISSION_GRANTED, false,
         "permission denied, perm=%{public}s", PERMISSION_MMS_AUTH_MODEL.c_str());
+    return true;
+}
+
+bool ModelManagerService::VerifyCallerIdentity(int32_t callerPid, uint32_t callerTokenId)
+{
+    // The pid/token pair comes from a privileged caller. Make sure it identifies one real,
+    // alive HAP process so the caller cannot trigger an auth download as an arbitrary app.
+    if (callerPid <= 0) {
+        MMS_LOGE("Invalid callerPid: %{public}d", callerPid);
+        return false;
+    }
+    ATokenTypeEnum tokenType = AccessTokenKit::GetTokenTypeFlag(callerTokenId);
+    if (tokenType != ATokenTypeEnum::TOKEN_HAP) {
+        MMS_LOGE("Caller token is not a HAP token, tokenType=%{public}d", static_cast<int32_t>(tokenType));
+        return false;
+    }
+    HapTokenInfo hapInfo;
+    if (AccessTokenKit::GetHapTokenInfo(callerTokenId, hapInfo) != 0) {
+        MMS_LOGE("GetHapTokenInfo failed for token: %{public}u", callerTokenId);
+        return false;
+    }
+    // stat /proc/<pid>: a failed stat means the process is gone (or pid is invalid).
+    std::ostringstream procPath;
+    procPath << "/proc/" << callerPid;
+    struct stat procStat;
+    if (stat(procPath.str().c_str(), &procStat) != 0) {
+        MMS_LOGE("Caller process is not alive, pid=%{public}d", callerPid);
+        return false;
+    }
+    if (procStat.st_uid != static_cast<uid_t>(hapInfo.uid)) {
+        MMS_LOGE("Caller pid uid does not match token uid, pid=%{public}d", callerPid);
+        return false;
+    }
     return true;
 }
 
@@ -312,6 +358,22 @@ int32_t ModelManagerService::RunModel(const std::string &modelName, int inputFd,
         MMS_LOGE("runtimeAdapter is null");
         closeFds();
         return static_cast<int32_t>(MMSError::E_NULL_POINTER);
+    }
+
+    // Validate caller-controlled fds and sizes before handing them to the runtime adapter, which
+    // uses them for mmap/read lengths. Reject negative fds and non-positive or oversized lengths.
+    constexpr int32_t MAX_RUNMODEL_FD_SIZE = 512 * 1024 * 1024; // 512 MB safety bound
+    if (inputFd < 0 || outputFd < 0 || inputSize <= 0 || outputSize <= 0 ||
+        inputSize > MAX_RUNMODEL_FD_SIZE || outputSize > MAX_RUNMODEL_FD_SIZE) {
+        MMS_LOGE("Invalid fd or size: inputFd=%{public}d, inputSize=%{public}d, outputFd=%{public}d, "
+            "outputSize=%{public}d", inputFd, inputSize, outputFd, outputSize);
+        closeFds();
+        return static_cast<int32_t>(MMSError::E_INVALID_PARAM);
+    }
+    if (fcntl(inputFd, F_GETFD) < 0 || fcntl(outputFd, F_GETFD) < 0) {
+        MMS_LOGE("Invalid file descriptor passed to RunModel");
+        closeFds();
+        return static_cast<int32_t>(MMSError::E_INVALID_PARAM);
     }
 
     MMS_LOGI("RunModelWithFd modelName=%{public}s", modelName.c_str());

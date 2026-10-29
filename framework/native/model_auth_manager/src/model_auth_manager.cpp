@@ -87,7 +87,7 @@ int32_t ModelAuthManager::RequestAuthViaDialog(const ModelDownloadInfo &info, in
     std::string reqKey = MakeAuthKey(modelName, userId);
     std::lock_guard<std::mutex> lock(requestMutex_);
     if (pendingRequests_.count(reqKey) > 0) {
-        MMS_LOGI("Auth dialog already pending for %{public}s, userId=%{public}d", modelName.c_str(), userId);
+        MMS_LOGI("Auth dialog already pending for %{public}s, userId=%{private}d", modelName.c_str(), userId);
         return static_cast<int32_t>(MMSError::MANAGE_E_WAITING_AUTH);
     }
 
@@ -118,7 +118,7 @@ int32_t ModelAuthManager::GetCallerAppInfo(AppInfo &info, uint32_t callerTokenId
     info.appIndex = hapInfo.instIndex;
     info.userId = hapInfo.userID;
 
-    MMS_LOGD("GetAppInfo complete: bundleName=%{public}s, userId=%{public}d, tokenType=%{public}d",
+    MMS_LOGD("GetAppInfo complete: bundleName=%{private}s, userId=%{private}d, tokenType=%{public}d",
         info.bundleName.c_str(), info.userId, info.tokenType);
     return static_cast<int32_t>(MMSError::E_OK);
 }
@@ -240,7 +240,7 @@ int32_t ModelAuthManager::ConnectAuthAbility(const AuthRequest &req)
     ModelFileManager::GetInstance().NotifyDownloadStatusToBusiness(0, statusInfo);
     pendingRequests_[reqKey] = std::move(storedReq);
 
-    MMS_LOGI("Auth dialog launched for %{public}s, userId=%{public}d, returning ERR_AUTH_WAITING",
+    MMS_LOGI("Auth dialog launched for %{public}s, userId=%{private}d, returning ERR_AUTH_WAITING",
         req.modelName.c_str(), req.userId);
     MMSTimer::GetInstance().DelayUnloadSA();
     return static_cast<int32_t>(MMSError::MANAGE_E_WAITING_AUTH);
@@ -321,7 +321,7 @@ bool ModelAuthManager::CreateAuthFileLocked(int32_t userId, const std::string &m
         return false;
     }
     if (!EnsureAuthDir(userId)) {
-        MMS_LOGW("Ensure auth dir failed, modelName=%{public}s, userId=%{public}d", modelName.c_str(), userId);
+        MMS_LOGW("Ensure auth dir failed, modelName=%{public}s, userId=%{private}d", modelName.c_str(), userId);
         return false;
     }
     std::string authFilePath = GetAuthFilePath(modelName, userId);
@@ -399,7 +399,7 @@ int32_t ModelAuthManager::RemoveAuthFile(const std::string &modelName, int32_t u
         return static_cast<int32_t>(MMSError::MANAGE_E_FILE_OPEN_FAILED);
     }
     ClearAuthCache(MakeAuthKey(modelName, userId));
-    MMS_LOGI("Auth file removed for %{public}s, userId=%{public}d", modelName.c_str(), userId);
+    MMS_LOGI("Auth file removed for %{public}s, userId=%{private}d", modelName.c_str(), userId);
     return static_cast<int32_t>(MMSError::E_OK);
 }
 
@@ -432,7 +432,7 @@ void ModelAuthManager::RemoveAllAuthFiles(const std::string &modelName)
 std::string ModelAuthManager::GetAuthFilePath(const std::string &modelName, int32_t userId)
 {
     if (userId < 0) {
-        MMS_LOGE("GetAuthFilePath: invalid userId=%{public}d", userId);
+        MMS_LOGE("GetAuthFilePath: invalid userId=%{private}d", userId);
         return "";
     }
     if (modelName.find('/') != std::string::npos || modelName.find('\0') != std::string::npos) {
@@ -445,7 +445,7 @@ std::string ModelAuthManager::GetAuthFilePath(const std::string &modelName, int3
 bool ModelAuthManager::EnsureAuthDir(int32_t userId)
 {
     if (userId < 0) {
-        MMS_LOGE("EnsureAuthDir: invalid userId=%{public}d", userId);
+        MMS_LOGE("EnsureAuthDir: invalid userId=%{private}d", userId);
         return false;
     }
     std::string dir = MMS_AUTH_PATH + std::to_string(userId) + "/";

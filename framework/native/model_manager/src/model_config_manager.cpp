@@ -17,10 +17,12 @@
 
 #include <algorithm>
 #include <cctype>
+#include <fcntl.h>
 #include <fstream>
 #include <optional>
 #include <sstream>
 #include <sys/stat.h>
+#include <unistd.h>
 
 #include "common.h"
 #include "mms_error_code.h"
@@ -693,6 +695,15 @@ int32_t ModelConfigManager::WriteJsonConfigFile(const cJSON *rootJson)
         MMS_LOGE("Failed to write config preference to modifying");
         return static_cast<int32_t>(MMSError::E_FAULT);
     }
+    // Create the file with restrictive 0700 permissions up front (instead of relying on the
+    // process umask and only chmod-ing after closing), so there is no world-readable window.
+    int configFd = open(targetPath.c_str(), O_CREAT | O_TRUNC | O_WRONLY | O_CLOEXEC, CONFIG_FILE_PERMISSION);
+    if (configFd < 0) {
+        MMS_LOGE("Failed to create config file for writing");
+        cJSON_free(jsonStr);
+        return static_cast<int32_t>(MMSError::MANAGE_E_FILE_OPEN_FAILED);
+    }
+    close(configFd);
     std::ofstream fileStream(targetPath, std::ios::out | std::ios::trunc);
     if (!fileStream.is_open()) {
         MMS_LOGE("Failed to open config file for writing");
@@ -708,7 +719,7 @@ int32_t ModelConfigManager::WriteJsonConfigFile(const cJSON *rootJson)
     fileStream.flush();
     fileStream.close();
     if (!FileUtils::ChmodFileOrDir(targetPath.c_str(), CONFIG_FILE_PERMISSION)) {
-        MMS_LOGE("Failed to set config file permission to 600");
+        MMS_LOGE("Failed to set config file permission to 700");
         return static_cast<int32_t>(MMSError::E_FAULT);
     }
     // Write config file success, flush preference to ready

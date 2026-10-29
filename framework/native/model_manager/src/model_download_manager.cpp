@@ -14,6 +14,7 @@
  */
 #include "model_download_manager.h"
 
+#include <algorithm>
 #include <cctype>
 #include <cinttypes>
 #include <charconv>
@@ -136,7 +137,10 @@ void ModelDownloadManager::ProcessWifiDisConnected()
 
     int32_t ret = Pause(downloadModelConfig_);
     if (ret != static_cast<int32_t>(MMSError::E_OK)) {
+        // Keep the active task in place if the pause did not take effect; moving it to the
+        // pending queue while isDownloading_ is still true would leave the task orphaned.
         MMS_LOGW("Wifi disconnect pause download model failed");
+        return;
     }
     pendingDownloadQueue_[downloadModelConfig_.modelName] = downloadModelConfig_;
     ExecuteNextDownload();
@@ -168,7 +172,10 @@ void ModelDownloadManager::PauseCellularDownloadIfUnauthorized(const ModelConfig
         std::lock_guard<std::recursive_mutex> lock(mapMutex_);
         int32_t pauseRet = Pause(config);
         if (pauseRet != static_cast<int32_t>(MMSError::E_OK)) {
+            // If the pause did not take effect, leave the active task running instead of
+            // moving it to the pending queue and releasing the active slot.
             MMS_LOGW("Pause cellular download on auth-check failed: %{public}d", pauseRet);
+            return;
         }
         pendingDownloadQueue_[config.modelName] = config;
     }
@@ -280,8 +287,9 @@ void ModelDownloadManager::ProcessDownloadCancel(const ModelDownloadInfo &modelI
     }
     ret = ModelStatusManager::GetInstance().SetModelStatus(modelInfo.GetName(), defaultStatus);
     if (ret != static_cast<int32_t>(MMSError::E_OK)) {
+        // Persisting the status failed, but the cancel itself succeeded: still release the
+        // active slot and schedule the next task so the download pipeline cannot stall.
         MMS_LOGW("Cancel success update model status failed");
-        return;
     }
     // Cancel no need callback
     isDownloading_.store(false);  // Download over
@@ -350,6 +358,20 @@ int32_t ModelDownloadManager::FindDownloadConfig(const std::string &modelName, M
     return static_cast<int32_t>(MMSError::E_TASK_NOT_FOUND);
 }
 
+void ModelDownloadManager::NotifyDownloadCallback(int32_t ret, ModelDownloadInfo &modelInfo)
+{
+    // Copy the callback under the lock and invoke it outside the lock, with a null check,
+    // so concurrent (re-)registration cannot race with or null-invoke std::function.
+    DownloadCallbackFunc callback;
+    {
+        std::lock_guard<std::mutex> lock(cbMutex_);
+        callback = downloadCallback_;
+    }
+    if (callback != nullptr) {
+        callback(ret, modelInfo);
+    }
+}
+
 void ModelDownloadManager::ProcessDownloadProgress(int32_t ret, ModelDownloadInfo &modelInfo)
 {
     isDownloading_.store(true);
@@ -364,19 +386,19 @@ void ModelDownloadManager::ProcessDownloadProgress(int32_t ret, ModelDownloadInf
         PauseCellularDownloadIfUnauthorized(downloadConfig, modelInfo.GetProgress());
         return;
     }
-    downloadCallback_(ret, modelInfo);
+    NotifyDownloadCallback(ret, modelInfo);
 }
 
 void ModelDownloadManager::ProcessPackageTransing(int32_t ret, ModelDownloadInfo &modelInfo)
 {
     modelInfo.SetStatus(ModelStatus::COPYING);
-    downloadCallback_(ret, modelInfo);
+    NotifyDownloadCallback(ret, modelInfo);
 }
 
 void ModelDownloadManager::ProcessInstalling(int32_t ret, ModelDownloadInfo &modelInfo)
 {
     modelInfo.SetStatus(ModelStatus::INSTALLING);
-    downloadCallback_(ret, modelInfo);
+    NotifyDownloadCallback(ret, modelInfo);
 }
 
 void ModelDownloadManager::ProcessInstallFailed(ModelDownloadInfo &modelInfo, int32_t &ret)
@@ -422,8 +444,13 @@ void ModelDownloadManager::DownloadCallback(const ModelUpdateCallbackInfo &info)
     MMS_CHECK_LOGE(ret == static_cast<int32_t>(MMSError::E_OK), "OTA downloading model not find in queue");
 
     auto modelStatus = ModelStatus::DOWNLOADING;
+    // Clamp the adapter-reported progress into [0, 100] before narrowing int32_t to uint8_t,
+    // otherwise a negative or >255 value wraps around (e.g. 300 -> 44).
+    constexpr int32_t MIN_PROGRESS = 0;
+    constexpr int32_t MAX_PROGRESS = 100;
+    int32_t safeProgress = std::clamp(info.progress, MIN_PROGRESS, MAX_PROGRESS);
     ModelDownloadInfo modelInfo(info.pluginName, downloadConfig.downloadPath, info.currentPluginVersion,
-                        modelStatus, downloadConfig.modelEnable, info.progress);
+                        modelStatus, downloadConfig.modelEnable, static_cast<uint8_t>(safeProgress));
     switch (info.status) {
         case ModelUpgradeStatus::DOWNLOADING:
             ProcessDownloadProgress(ret, modelInfo);
@@ -697,17 +724,32 @@ void ModelDownloadManager::RemovePendingDownload(const std::string &modelName)
 
 int32_t ModelDownloadManager::VerifyZipHash(const std::string &filePath, const std::string &expectedHash)
 {
+    if (expectedHash.empty()) {
+        // An empty expected hash must never match a real file; fail explicitly instead of
+        // doing a comparison that can only return false.
+        MMS_LOGE("Expected zip hash is empty");
+        return static_cast<int32_t>(MMSError::E_MODEL_VERIFY_FAILED);
+    }
     std::string actualHash;
     int32_t ret = MmsSha256FileHasher::Calculate(filePath, actualHash);
     if (ret != static_cast<int32_t>(MMSError::E_OK)) {
         MMS_LOGE("Failed to calculate SHA256 hash");
         return ret;
     }
-    std::string lowerActualHash = actualHash;
+    auto toLower = [](unsigned char c) { return static_cast<char>(std::tolower(c)); };
+    std::transform(actualHash.begin(), actualHash.end(), actualHash.begin(), toLower);
     std::string lowerExpectedHash = expectedHash;
-    std::transform(lowerActualHash.begin(), lowerActualHash.end(), lowerActualHash.begin(), ::tolower);
-    std::transform(lowerExpectedHash.begin(), lowerExpectedHash.end(), lowerExpectedHash.begin(), ::tolower);
-    if (lowerActualHash != lowerExpectedHash) {
+    std::transform(lowerExpectedHash.begin(), lowerExpectedHash.end(), lowerExpectedHash.begin(), toLower);
+    // Constant-time comparison of the two digests to avoid leaking prefix information.
+    if (actualHash.size() != lowerExpectedHash.size()) {
+        MMS_LOGE("ZIP hash length mismatch");
+        return static_cast<int32_t>(MMSError::E_MODEL_VERIFY_FAILED);
+    }
+    unsigned char diff = 0;
+    for (size_t i = 0; i < actualHash.size(); ++i) {
+        diff |= static_cast<unsigned char>(actualHash[i]) ^ static_cast<unsigned char>(lowerExpectedHash[i]);
+    }
+    if (diff != 0) {
         MMS_LOGE("ZIP hash mismatch");
         return static_cast<int32_t>(MMSError::E_MODEL_VERIFY_FAILED);
     }
@@ -719,12 +761,18 @@ std::string ModelDownloadManager::GetTargetZipHash(const ModelConfig &modelConfi
 {
     if (downloadAdapter_ == nullptr) {
         MMS_LOGE("downloadAdapter_ is null");
-        return "";
+        return modelConfig.hash;
     }
     ModelConfig queryConfig = modelConfig;
     std::vector<ModelVersionInfo> availableVersions;
     int32_t ret = downloadAdapter_->CheckModelInfo(queryConfig, availableVersions);
-    return (ret == static_cast<int32_t>(MMSError::E_OK)) ? queryConfig.hash : "";
+    if (ret == static_cast<int32_t>(MMSError::E_OK) && !queryConfig.hash.empty()) {
+        return queryConfig.hash;
+    }
+    // Online query failed or returned no hash: fall back to the hash stored with the model
+    // configuration so an already-downloaded, trusted package can still be installed offline.
+    MMS_LOGW("Get online zip hash failed, fallback to stored hash, ret=%{public}d", ret);
+    return modelConfig.hash;
 }
 
 void ModelDownloadManager::AddTaskToQueue(const ModelConfig &modelConfig)

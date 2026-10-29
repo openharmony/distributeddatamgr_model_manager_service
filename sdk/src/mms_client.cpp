@@ -36,6 +36,9 @@ MMSClient::MMSClient()
 
 MMSClient::~MMSClient()
 {
+    // Stop the recurring auto-check timer before releasing the callback object, so a timer
+    // callback cannot enter RunUpdateChecker during/after destruction and dereference null.
+    MmsScheduledTimer::GetInstance().CancelTimer(AUTO_CHECK_UPDATE);
     std::lock_guard<std::mutex> lock(mutex_);
     mmsModelCallback_ = nullptr;
     MMS_LOGI("MMSClient Destroy.");
@@ -50,8 +53,21 @@ MMSClient &MMSClient::GetInstance()
 void MMSClient::RunUpdateChecker()
 {
     MMS_LOGI("Start runUpdateChecker");
-    std::lock_guard<std::mutex> lock(mutex_);
-    for (const auto& modelName : registeredModels_) {
+    std::unordered_set<std::string> models;
+    sptr<MmsModelStatusCallback> statusCallback = nullptr;
+    {
+        // Only take a snapshot of the registered models and the callback object under the lock.
+        // The blocking per-model IPC and the (potentially re-entrant) business callback must run
+        // without holding mutex_, otherwise they could stall other SDK calls or self-deadlock.
+        std::lock_guard<std::mutex> lock(mutex_);
+        models = registeredModels_;
+        statusCallback = mmsModelCallback_;
+    }
+    if (statusCallback == nullptr) {
+        MMS_LOGE("RunUpdateChecker aborted: mmsModelCallback_ is null");
+        return;
+    }
+    for (const auto& modelName : models) {
         ModelDownloadInfo info(modelName);
         bool isUpdateAvailable = false;
         int32_t ret = CheckUpdate(info, isUpdateAvailable);
@@ -61,7 +77,7 @@ void MMSClient::RunUpdateChecker()
         }
         if (isUpdateAvailable) {
             MMS_LOGI("AutoCheckUpdate modelName: %{public}s need update", modelName.c_str());
-            mmsModelCallback_->OnModelStatusChanged(static_cast<int32_t>(MMSError::E_OK), info);
+            statusCallback->OnModelStatusChanged(static_cast<int32_t>(MMSError::E_OK), info);
         }
     }
     auto callback = []() {
@@ -79,12 +95,6 @@ void MMSClient::StartAutoCheckUpdate(const std::string &modelName)
     auto callback = []() {
         MMSClient::GetInstance().RunUpdateChecker();
     };
-    if (!registeredModels_.empty()) {
-        registeredModels_.insert(modelName);
-        return;
-    }
-
-    registeredModels_.insert(modelName);
     int32_t ret = MmsScheduledTimer::GetInstance().StartTimer(AUTO_CHECK_UPDATE, CHECK_UPDATE_INTERVAL, callback);
     if (ret != static_cast<int32_t>(MMSError::E_OK)) {
         MMS_LOGE("Start auto check task failed");
@@ -130,20 +140,35 @@ int32_t MMSClient::RegisterStatusCallback(const ModelDownloadInfo &info,
         return static_cast<int32_t>(MMSError::E_NULL_POINTER);
     }
 
-    std::lock_guard<std::mutex> lock(mutex_);
-    if (mmsModelCallback_ == nullptr) {
-        MMS_LOGE("RegisterStatusCallback failed: mmsModelCallback_ is null");
-        return static_cast<int32_t>(MMSError::E_NULL_POINTER);
-    }
-    mmsModelCallback_->RegisterCallback(info.GetName(), statusCallback);
-    StartAutoCheckUpdate(info.GetName());
-
+    // Acquire the proxy and complete the remote registration before touching local state, so a
+    // failed IPC does not leave a callback/timer on the client that the service knows nothing about.
     auto proxy = MMSManager::GetInstance().GetMMSProxy();
     MMS_CHECK_NULL_RETURN(proxy, static_cast<int32_t>(MMSError::E_NULL_POINTER));
 
-    int32_t ret = proxy->RegisterStatusCallback(info, mmsModelCallback_);
-    MMS_CHECK_RETURN_LOGE(ret == static_cast<int32_t>(MMSError::E_OK), ret,
-        "RegisterStatusCallback failed, ret=%{public}d", ret);
+    sptr<MmsModelStatusCallback> localCallback = nullptr;
+    {
+        std::lock_guard<std::mutex> lock(mutex_);
+        if (mmsModelCallback_ == nullptr) {
+            MMS_LOGE("RegisterStatusCallback failed: mmsModelCallback_ is null");
+            return static_cast<int32_t>(MMSError::E_NULL_POINTER);
+        }
+        localCallback = mmsModelCallback_;
+    }
+
+    int32_t ret = proxy->RegisterStatusCallback(info, localCallback);
+    if (ret != static_cast<int32_t>(MMSError::E_OK)) {
+        MMS_LOGE("RegisterStatusCallback failed, ret=%{public}d", ret);
+        return ret;
+    }
+
+    // Remote registration succeeded; now it is safe to persist local state.
+    std::lock_guard<std::mutex> lock(mutex_);
+    localCallback->RegisterCallback(info.GetName(), statusCallback);
+    bool needStartTimer = registeredModels_.empty();
+    registeredModels_.insert(info.GetName());
+    if (needStartTimer) {
+        StartAutoCheckUpdate(info.GetName());
+    }
     return static_cast<int32_t>(MMSError::E_OK);
 }
 

@@ -32,6 +32,8 @@ MmsScheduledTimer &MmsScheduledTimer::GetInstance()
 
 MmsScheduledTimer::~MmsScheduledTimer()
 {
+    // Destroy all system timers so a trigger cannot call back into an unloaded module.
+    CancelAllTimer();
 }
 
 uint64_t MmsScheduledTimer::GetCurrentTimeMs()

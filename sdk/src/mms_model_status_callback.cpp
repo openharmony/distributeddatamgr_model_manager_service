@@ -38,7 +38,7 @@ int32_t MmsModelStatusCallback::OnModelStatusChanged(int32_t error, const ModelD
     {
         std::lock_guard<std::mutex> lock(mutex_);
         status_[info.GetName()] = info.GetStatus();
-    
+
         if (callbacks_.empty()) {
             MMS_LOGE("Sdk no callback to notify");
             return static_cast<int32_t>(MMSError::E_NOT_REGISTER_CALLBACK);
@@ -48,9 +48,15 @@ int32_t MmsModelStatusCallback::OnModelStatusChanged(int32_t error, const ModelD
             MMS_LOGE("Not find model callback register");
             return static_cast<int32_t>(MMSError::E_NOT_REGISTER_CALLBACK);
         }
+        // Only take the callback reference under the lock; invoke it outside the lock so a
+        // re-entrant SDK call from the business callback cannot deadlock on mutex_.
         callback = it->second;
-        callback->OnModelStatusChanged(error, info);
     }
+    if (callback == nullptr) {
+        MMS_LOGE("Callback is null before notify");
+        return static_cast<int32_t>(MMSError::E_NULL_POINTER);
+    }
+    callback->OnModelStatusChanged(error, info);
     // Download failed or success, no need set recover flag
     // User-switch pause is transient; keep the recover flag so the SDK can resume later.
     if ((error != static_cast<int32_t>(MMSError::E_OK) &&
