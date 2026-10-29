@@ -33,8 +33,6 @@
 #include "model_auth_manager.h"
 
 #include <fcntl.h>
-#include <sstream>
-#include <sys/stat.h>
 #include <unistd.h>
 
 namespace OHOS {
@@ -191,8 +189,6 @@ int32_t ModelManagerService::DownloadByCaller(const ModelDownloadInfo &modelInfo
     MMS_CHECK_RETURN_LOGE(isInitialized_, static_cast<int32_t>(MMSError::E_NOT_INIT), "Mms Service not init");
     MMS_CHECK_RETURN_LOGE(VerifyAuthPermission(), static_cast<int32_t>(MMSError::E_NO_PERMISSION),
         "Check permission failed");
-    MMS_CHECK_RETURN_LOGE(VerifyCallerIdentity(callerPid, callerTokenId),
-        static_cast<int32_t>(MMSError::E_INVALID_PARAM), "Verify caller identity failed");
 
     MMS_LOGI("DownloadByCaller modelName=%{public}s, callerPid=%{public}d", modelInfo.GetName().c_str(), callerPid);
     return ModelFileManager::GetInstance().TriggerAuthDownload(modelInfo, callerPid, callerTokenId);
@@ -234,39 +230,6 @@ bool ModelManagerService::VerifyAuthPermission()
     int32_t ret = Security::AccessToken::AccessTokenKit::VerifyAccessToken(tokenId, PERMISSION_MMS_AUTH_MODEL);
     MMS_CHECK_RETURN_LOGE(ret == Security::AccessToken::PermissionState::PERMISSION_GRANTED, false,
         "permission denied, perm=%{public}s", PERMISSION_MMS_AUTH_MODEL.c_str());
-    return true;
-}
-
-bool ModelManagerService::VerifyCallerIdentity(int32_t callerPid, uint32_t callerTokenId)
-{
-    // The pid/token pair comes from a privileged caller. Make sure it identifies one real,
-    // alive HAP process so the caller cannot trigger an auth download as an arbitrary app.
-    if (callerPid <= 0) {
-        MMS_LOGE("Invalid callerPid: %{public}d", callerPid);
-        return false;
-    }
-    ATokenTypeEnum tokenType = AccessTokenKit::GetTokenTypeFlag(callerTokenId);
-    if (tokenType != ATokenTypeEnum::TOKEN_HAP) {
-        MMS_LOGE("Caller token is not a HAP token, tokenType=%{public}d", static_cast<int32_t>(tokenType));
-        return false;
-    }
-    HapTokenInfo hapInfo;
-    if (AccessTokenKit::GetHapTokenInfo(callerTokenId, hapInfo) != 0) {
-        MMS_LOGE("GetHapTokenInfo failed for token: %{public}u", callerTokenId);
-        return false;
-    }
-    // stat /proc/<pid>: a failed stat means the process is gone (or pid is invalid).
-    std::ostringstream procPath;
-    procPath << "/proc/" << callerPid;
-    struct stat procStat;
-    if (stat(procPath.str().c_str(), &procStat) != 0) {
-        MMS_LOGE("Caller process is not alive, pid=%{public}d", callerPid);
-        return false;
-    }
-    if (procStat.st_uid != static_cast<uid_t>(hapInfo.uid)) {
-        MMS_LOGE("Caller pid uid does not match token uid, pid=%{public}d", callerPid);
-        return false;
-    }
     return true;
 }
 

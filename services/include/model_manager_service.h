@@ -68,9 +68,6 @@ private:
     bool VerifyOtaPermission();
     bool VerifyRuntimePermission();
     bool VerifyAuthPermission();
-    // Verifies that the pid/token pair supplied to DownloadByCaller refers to one real,
-    // alive HAP process, so a privileged caller cannot impersonate an arbitrary target app.
-    bool VerifyCallerIdentity(int32_t callerPid, uint32_t callerTokenId);
 
     virtual int32_t CallbackEnter([[maybe_unused]] uint32_t code) override;
     virtual int32_t CallbackExit([[maybe_unused]] uint32_t code, [[maybe_unused]] int32_t result) override;
