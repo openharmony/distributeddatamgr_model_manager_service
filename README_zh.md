@@ -3,6 +3,7 @@
 ## 简介
 
 模型管理服务（MMS）是 OpenHarmony 的设备端 AI 模型管理服务。它提供了在设备上下载、安装、更新和管理 AI 模型的能力。
+![image.png](https://raw.gitcode.com/user-images/assets/11171055/882f1515-95d2-4de3-bb02-42a304fbf684/image.png 'image.png')
 
 ## 目录结构
 
