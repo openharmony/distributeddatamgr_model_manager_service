@@ -28,7 +28,7 @@ config("mms_common_config") {
     "${mms_interfaces_path}/innerkits",
     "${mms_interfaces_path}/adapter",
     "${mms_framework_path}/common/include",
-    "${mms_frameworks_deployment_path}/model_manager/include",
+    "${mms_frameworks_native_path}/model_manager/include",
   ]
 }
 
@@ -55,7 +55,7 @@ ohos_shared_library("mms_common") {
     "${mms_utils_path}/src/mms_ffrt.cpp",
     "${mms_utils_path}/src/file_utils.cpp",
     "${mms_utils_path}/src/samgr_utils.cpp",
-    "${mms_frameworks_deployment_path}/model_manager/src/preference_manager.cpp",
+    "${mms_frameworks_native_path}/model_manager/src/preference_manager.cpp",
   ]
 
   public_configs = [ ":mms_common_config" ]

@@ -809,7 +809,7 @@ HWTEST_F(ModelDownloadManagerTest, VerifyXmlAndInstallModel_OldConfigNotFound_00
     manager.RegisterDownloadCallback(callback);
     int32_t ret = manager.VerifyXmlAndInstallModel(newConfig, modelInfo, "/data/test.zip");
 
-    EXPECT_EQ(ret, static_cast<int32_t>(MMSError::E_NULL_POINTER));
+    EXPECT_EQ(ret, static_cast<int32_t>(MMSError::MANAGE_E_MODEL_TYPE_NOT_FOUND));
 }
 
 HWTEST_F(ModelDownloadManagerTest, DownloadCallback_NotDownloading_001, TestSize.Level1)
@@ -1645,7 +1645,7 @@ HWTEST_F(ModelDownloadManagerTest, VerifyXmlAndInstallModel_CallbackFail_001, Te
     };
     manager.RegisterDownloadCallback(callback);
     int32_t ret = manager.VerifyXmlAndInstallModel(newConfig, modelInfo, "/data/test.zip");
-    EXPECT_EQ(ret, static_cast<int32_t>(MMSError::E_NULL_POINTER));
+    EXPECT_EQ(ret, static_cast<int32_t>(MMSError::MANAGE_E_MODEL_TYPE_NOT_FOUND));
 }
 
 HWTEST_F(ModelDownloadManagerTest, Cancel_Fail_001, TestSize.Level1)

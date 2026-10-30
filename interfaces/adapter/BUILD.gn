@@ -22,7 +22,7 @@ config("mms_adapter_config") {
     "${mms_interfaces_path}/innerkits",
     "${mms_common_path}/include",
     "${mms_utils_path}/include",
-    "${mms_frameworks_deployment_path}/model_manager/include",
+    "${mms_frameworks_native_path}/model_manager/include",
   ]
 }
 
