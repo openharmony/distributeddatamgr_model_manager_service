@@ -143,12 +143,12 @@ ohos_unittest("PreferenceManagerTest") {
 
   sources = [
     "preference_manager_test.cpp",
-    "${mms_frameworks_deployment_path}/model_manager/src/preference_manager.cpp",
+    "${mms_frameworks_native_path}/model_manager/src/preference_manager.cpp",
     "${mms_utils_path}/src/file_utils.cpp",
   ]
   include_dirs = [
     "${mms_common_path}/include",
-    "${mms_frameworks_deployment_path}/model_manager/include",
+    "${mms_frameworks_native_path}/model_manager/include",
     "${mms_interfaces_path}/innerkits",
     "${mms_utils_path}/include",
   ]
@@ -179,13 +179,13 @@ ohos_unittest("MMSModelStatusManagerTest") {
 
   sources = [
     "model_status_manager_test.cpp",
-    "${mms_frameworks_deployment_path}/model_manager/src/model_status_manager.cpp",
-    "${mms_frameworks_deployment_path}/model_manager/src/preference_manager.cpp",
+    "${mms_frameworks_native_path}/model_manager/src/model_status_manager.cpp",
+    "${mms_frameworks_native_path}/model_manager/src/preference_manager.cpp",
     "${mms_utils_path}/src/file_utils.cpp",
   ]
   include_dirs = [
     "${mms_common_path}/include",
-    "${mms_frameworks_deployment_path}/model_manager/include",
+    "${mms_frameworks_native_path}/model_manager/include",
     "${mms_interfaces_path}/innerkits",
     "${mms_utils_path}/include",
   ]
@@ -217,13 +217,13 @@ ohos_unittest("MmsModelConfigManagerTest") {
 
   sources = [
     "mms_model_config_manager_test.cpp",
-    "${mms_frameworks_deployment_path}/model_manager/src/model_config_manager.cpp",
-    "${mms_frameworks_deployment_path}/model_manager/src/preference_manager.cpp",
+    "${mms_frameworks_native_path}/model_manager/src/model_config_manager.cpp",
+    "${mms_frameworks_native_path}/model_manager/src/preference_manager.cpp",
     "${mms_utils_path}/src/file_utils.cpp",
   ]
   include_dirs = [
     "${mms_common_path}/include",
-    "${mms_frameworks_deployment_path}/model_manager/include",
+    "${mms_frameworks_native_path}/model_manager/include",
     "${mms_interfaces_path}/innerkits",
     "${mms_utils_path}/include",
   ]
@@ -256,12 +256,12 @@ ohos_unittest("MMSModelXmlParserTest") {
 
   sources = [
     "model_xml_parser_test.cpp",
-    "${mms_frameworks_deployment_path}/model_manager/src/model_xml_parser.cpp",
+    "${mms_frameworks_native_path}/model_manager/src/model_xml_parser.cpp",
     "${mms_utils_path}/src/file_utils.cpp",
   ]
   include_dirs = [
     "${mms_common_path}/include",
-    "${mms_frameworks_deployment_path}/model_manager/include",
+    "${mms_frameworks_native_path}/model_manager/include",
     "${mms_utils_path}/include",
   ]
 
@@ -413,11 +413,11 @@ ohos_unittest("ModelDownloadManagerTest") {
 
   sources = [
     "model_download_manager_test.cpp",
-    "${mms_frameworks_deployment_path}/model_manager/src/model_download_manager.cpp",
-    "${mms_frameworks_deployment_path}/model_manager/src/model_status_manager.cpp",
-    "${mms_frameworks_deployment_path}/model_manager/src/model_config_manager.cpp",
-    "${mms_frameworks_deployment_path}/model_manager/src/model_xml_parser.cpp",
-    "${mms_frameworks_deployment_path}/model_manager/src/preference_manager.cpp",
+    "${mms_frameworks_native_path}/model_manager/src/model_download_manager.cpp",
+    "${mms_frameworks_native_path}/model_manager/src/model_status_manager.cpp",
+    "${mms_frameworks_native_path}/model_manager/src/model_config_manager.cpp",
+    "${mms_frameworks_native_path}/model_manager/src/model_xml_parser.cpp",
+    "${mms_frameworks_native_path}/model_manager/src/preference_manager.cpp",
     "${mms_utils_path}/src/file_utils.cpp",
     "${mms_utils_path}/src/mms_sha256_hasher.cpp",
     "${mms_utils_path}/src/mms_zip_extractor.cpp",
@@ -427,7 +427,7 @@ ohos_unittest("ModelDownloadManagerTest") {
     "${mms_interfaces_path}/innerkits",
     "${mms_interfaces_path}/adapter",
     "${mms_framework_path}/common/include",
-    "${mms_frameworks_deployment_path}/model_manager/include",
+    "${mms_frameworks_native_path}/model_manager/include",
     "${mms_utils_path}/include",
   ]
 
@@ -478,7 +478,7 @@ ohos_unittest("ModelDownloadManagerMockTest") {
   sources = [
     "model_download_manager_mock_test.cpp",
     "mock/model_download_manager_mock.cpp",
-    "${mms_frameworks_deployment_path}/model_manager/src/model_download_manager.cpp",
+    "${mms_frameworks_native_path}/model_manager/src/model_download_manager.cpp",
     "${mms_utils_path}/src/file_utils.cpp",
     "${mms_utils_path}/src/mms_sha256_hasher.cpp",
     "${mms_utils_path}/src/mms_zip_extractor.cpp",
@@ -489,7 +489,7 @@ ohos_unittest("ModelDownloadManagerMockTest") {
     "${mms_interfaces_path}/innerkits",
     "${mms_interfaces_path}/adapter",
     "${mms_framework_path}/common/include",
-    "${mms_frameworks_deployment_path}/model_manager/include",
+    "${mms_frameworks_native_path}/model_manager/include",
     "${mms_utils_path}/include",
     "${mms_service_path}/include",
     "${mms_sdk_path}/include",
@@ -547,7 +547,7 @@ ohos_unittest("ModelFileManagerTest") {
     "mock/model_download_manager_mock.cpp",
     "mock/model_download_manager_stub.cpp",
     "mock/model_auth_manager_stub.cpp",
-    "${mms_frameworks_deployment_path}/model_manager/src/model_file_manager.cpp",
+    "${mms_frameworks_native_path}/model_manager/src/model_file_manager.cpp",
     "${mms_utils_path}/src/file_utils.cpp",
   ]
 
@@ -556,8 +556,8 @@ ohos_unittest("ModelFileManagerTest") {
     "${mms_interfaces_path}/innerkits",
     "${mms_interfaces_path}/adapter",
     "${mms_framework_path}/common/include",
-    "${mms_frameworks_deployment_path}/model_manager/include",
-    "${mms_frameworks_deployment_path}/model_auth_manager/include",
+    "${mms_frameworks_native_path}/model_manager/include",
+    "${mms_frameworks_native_path}/model_auth_manager/include",
     "${mms_utils_path}/include",
     "${mms_service_path}/include",
     "${mms_sdk_path}/include",
@@ -615,7 +615,7 @@ ohos_unittest("ModelFileManagerMockTest") {
     "mock/model_download_manager_mock.cpp",
     "mock/model_download_manager_stub.cpp",
     "mock/model_auth_manager_stub.cpp",
-    "${mms_frameworks_deployment_path}/model_manager/src/model_file_manager.cpp",
+    "${mms_frameworks_native_path}/model_manager/src/model_file_manager.cpp",
     "${mms_utils_path}/src/file_utils.cpp",
   ]
 
@@ -624,8 +624,8 @@ ohos_unittest("ModelFileManagerMockTest") {
     "${mms_interfaces_path}/innerkits",
     "${mms_interfaces_path}/adapter",
     "${mms_framework_path}/common/include",
-    "${mms_frameworks_deployment_path}/model_manager/include",
-    "${mms_frameworks_deployment_path}/model_auth_manager/include",
+    "${mms_frameworks_native_path}/model_manager/include",
+    "${mms_frameworks_native_path}/model_auth_manager/include",
     "${mms_utils_path}/include",
     "${mms_service_path}/include",
     "${mms_sdk_path}/include",
@@ -728,7 +728,7 @@ ohos_unittest("ModelAuthManagerTest") {
     "${mms_common_path}/include",
     "${mms_interfaces_path}/innerkits",
     "${mms_framework_path}/common/include",
-    "${mms_frameworks_deployment_path}/model_auth_manager/include",
+    "${mms_frameworks_native_path}/model_auth_manager/include",
     "${mms_utils_path}/include",
     "${mms_service_path}/include",
     "mock",

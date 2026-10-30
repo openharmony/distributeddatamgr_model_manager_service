@@ -247,10 +247,17 @@ HWTEST_F(ModelConfigManagerTest, CreateOtaJsonConfig001, TestSize.Level1)
  */
 HWTEST_F(ModelConfigManagerTest, ParseModelListJsonFile001, TestSize.Level1)
 {
+    std::string testPath = std::string(MMS_SERVICE_BOX_PATH) + "test_parse_list.json";
+    std::string jsonContent = R"({"modellist":[{"modelName":"m1","modelVersionCode":"1110000001"}]})";
+    std::ofstream ofs(testPath);
+    ofs << jsonContent;
+    ofs.close();
+
     ModelConfigManager& manager = ModelConfigManager::GetInstance();
     std::map<std::string, ModelConfig> configs;
-    int32_t ret = manager.ParseModelListJsonFile(MMS_MODEL_LIST_PATH, configs);
+    int32_t ret = manager.ParseModelListJsonFile(testPath, configs);
     EXPECT_EQ(ret, static_cast<int32_t>(MMSError::E_OK));
+    FileUtils::DeleteFile(testPath);
 }
 
 /**
@@ -261,15 +268,22 @@ HWTEST_F(ModelConfigManagerTest, ParseModelListJsonFile001, TestSize.Level1)
  */
 HWTEST_F(ModelConfigManagerTest, ReadAndParseJsonFile001, TestSize.Level1)
 {
+    std::string testPath = std::string(MMS_SERVICE_BOX_PATH) + "test_read_parse.json";
+    std::string jsonContent = R"({"modellist":[]})";
+    std::ofstream ofs(testPath);
+    ofs << jsonContent;
+    ofs.close();
+
     ModelConfigManager& manager = ModelConfigManager::GetInstance();
     cJSON* rootJson = nullptr;
-    int32_t ret = manager.ReadAndParseJsonFile(MMS_MODEL_LIST_PATH, rootJson);
+    int32_t ret = manager.ReadAndParseJsonFile(testPath, rootJson);
     EXPECT_EQ(ret, static_cast<int32_t>(MMSError::E_OK));
     ASSERT_NE(rootJson, nullptr);
     cJSON* models = cJSON_GetObjectItemCaseSensitive(rootJson, "modellist");
     ASSERT_NE(models, nullptr);
     ASSERT_TRUE(cJSON_IsArray(models));
     cJSON_Delete(rootJson);
+    FileUtils::DeleteFile(testPath);
 }
 
 /**
@@ -282,14 +296,11 @@ HWTEST_F(ModelConfigManagerTest, ParseModelList001, TestSize.Level1)
 {
     ModelConfigManager& manager = ModelConfigManager::GetInstance();
     std::map<std::string, ModelConfig> configs;
-    cJSON* rootJson = nullptr;
-    int32_t ret = manager.ReadAndParseJsonFile(MMS_MODEL_LIST_PATH, rootJson);
+    cJSON* rootJson = cJSON_Parse(R"({"modellist":[{"modelName":"m1","modelVersionCode":"1110000001"}]})");
+    ASSERT_NE(rootJson, nullptr);
+    int32_t ret = manager.ParseModelList(rootJson, configs);
     EXPECT_EQ(ret, static_cast<int32_t>(MMSError::E_OK));
-    if (ret == static_cast<int32_t>(MMSError::E_OK)) {
-        ret = manager.ParseModelList(rootJson, configs);
-        EXPECT_EQ(ret, static_cast<int32_t>(MMSError::E_OK));
-        cJSON_Delete(rootJson);
-    }
+    cJSON_Delete(rootJson);
 }
 
 /**
@@ -301,16 +312,27 @@ HWTEST_F(ModelConfigManagerTest, ParseModelList001, TestSize.Level1)
 HWTEST_F(ModelConfigManagerTest, ParseSingleModel001, TestSize.Level1)
 {
     ModelConfigManager& manager = ModelConfigManager::GetInstance();
-    cJSON* rootJson = nullptr;
-    int32_t ret = manager.ReadAndParseJsonFile(MMS_MODEL_LIST_PATH, rootJson);
-    if (ret == static_cast<int32_t>(MMSError::E_OK)) {
-        const cJSON* models = cJSON_GetObjectItemCaseSensitive(rootJson, "models");
-        const cJSON* modelItem = cJSON_GetObjectItemCaseSensitive(models, "modelName");;
-        ModelConfig model;
-        ret = manager.ParseSingleModel(modelItem, model);
-        EXPECT_TRUE(ret != static_cast<int32_t>(MMSError::E_OK));
-        cJSON_Delete(rootJson);
-    }
+    const char* jsonStr = R"({
+        "modelName": "single_test_model",
+        "modelVersionCode": "1110000001",
+        "otaPath": "/data/ota",
+        "romPath": "/system/usr/dcas",
+        "modelFiles": ["file1.om"],
+        "modelEnable": true,
+        "serviceName": "mms_service",
+        "usingServices": ["svc1"],
+        "cloudVersion": "1.0",
+        "romInstall": false,
+        "modelType": "UNKNOWN"
+    })";
+    cJSON* modelItemJson = cJSON_Parse(jsonStr);
+    ASSERT_NE(modelItemJson, nullptr);
+
+    ModelConfig model;
+    int32_t ret = manager.ParseSingleModel(modelItemJson, model);
+    EXPECT_EQ(ret, static_cast<int32_t>(MMSError::E_OK));
+    EXPECT_EQ(model.modelName, "single_test_model");
+    cJSON_Delete(modelItemJson);
 }
 
 /**

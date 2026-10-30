@@ -99,13 +99,13 @@ ohos_shared_library("mms_service") {
     "${mms_service_path}/src/model_manager_service.cpp",
     "${mms_service_path}/src/service_callback_manager.cpp",
     "${mms_service_path}/src/auth_result_callback.cpp",
-    "${mms_frameworks_deployment_path}/model_manager/src/model_config_manager.cpp",
-    "${mms_frameworks_deployment_path}/model_manager/src/model_xml_parser.cpp",
-    "${mms_frameworks_deployment_path}/model_manager/src/model_file_manager.cpp",
-    "${mms_frameworks_deployment_path}/model_manager/src/model_status_manager.cpp",
-    "${mms_frameworks_deployment_path}/model_manager/src/model_download_manager.cpp",
-    "${mms_frameworks_deployment_path}/model_auth_manager/src/model_auth_manager.cpp",
-    "${mms_frameworks_deployment_path}/model_auth_manager/src/dialog_connection.cpp",
+    "${mms_frameworks_native_path}/model_manager/src/model_config_manager.cpp",
+    "${mms_frameworks_native_path}/model_manager/src/model_xml_parser.cpp",
+    "${mms_frameworks_native_path}/model_manager/src/model_file_manager.cpp",
+    "${mms_frameworks_native_path}/model_manager/src/model_status_manager.cpp",
+    "${mms_frameworks_native_path}/model_manager/src/model_download_manager.cpp",
+    "${mms_frameworks_native_path}/model_auth_manager/src/model_auth_manager.cpp",
+    "${mms_frameworks_native_path}/model_auth_manager/src/dialog_connection.cpp",
   ]
 
   include_dirs = [
@@ -114,8 +114,8 @@ ohos_shared_library("mms_service") {
     "${mms_utils_path}/include",
     "${mms_interfaces_path}/innerkits",
     "${mms_interfaces_path}/adapter",
-    "${mms_frameworks_deployment_path}/model_manager/include",
-    "${mms_frameworks_deployment_path}/model_auth_manager/include",
+    "${mms_frameworks_native_path}/model_manager/include",
+    "${mms_frameworks_native_path}/model_auth_manager/include",
     "${mms_framework_path}/common/include",
     "${target_gen_dir}",
   ]
