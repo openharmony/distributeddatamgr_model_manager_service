@@ -2,7 +2,7 @@
 
 ## Introduction
 
-Model Manager Service (MMS) is a functional component of the OpenHarmony distributed data management subsystem. It runs as a System Ability and provides full life-cycle management of on-device AI models, including download, installation, update and pause/resume.
+Model Manager Service (MMS) is a functional component of the OpenHarmony distributed data management subsystem. It runs as a System Ability (SA ID: 66524) and provides full life-cycle management of on-device AI models, including download, installation, update and pause/resume.
 
 **Figure 1** Model Manager Service architecture
 
@@ -80,6 +80,8 @@ Model download interfaces are protected by system permissions. Each interface ve
 | `ohos.permission.DCAS_OTA_PERMISSION` | `Download`, `CheckUpdate`, `Pause`, `Resume`, `Cancel`, `GetInstallInfo`, `RegisterStatusCallback` |
 | `ohos.permission.AUTH_MODEL_DOWNLOAD` | `DownloadByCaller`, `DownloadByAuth` |
 
+> Note: `UnregisterStatusCallback` is a local client-side cleanup method. It does not go through IPC or call the service, so it does not require a permission.
+
 ### Usage
 
 MMS is a C++ innerkit. System services can call it through the `MMSClient` singleton, for example:
@@ -131,6 +133,10 @@ public:
 
 sptr<IModelStatusCallback> callback = sptr<ModelStatusCallbackImpl>::MakeSptr();
 client.RegisterStatusCallback(info, callback);
+
+// Unregister the callback when it is no longer needed. This is a local
+// client-side operation; it does not go through IPC and needs no permission.
+client.UnregisterStatusCallback(info);
 ```
 
 ## Related Repositories

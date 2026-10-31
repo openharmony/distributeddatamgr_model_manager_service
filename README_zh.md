@@ -2,7 +2,7 @@
 
 ## 简介
 
-模型管理服务（Model Manager Service，MMS）是 OpenHarmony 分布式数据管理子系统的功能组件，以系统能力（System Ability）形式运行，为设备端 AI 业务提供模型的下载、安装、更新、暂停/恢复等全生命周期管理能力。
+模型管理服务（Model Manager Service，MMS）是 OpenHarmony 分布式数据管理子系统的功能组件，以系统能力（System Ability，SA ID：66524）形式运行，为设备端 AI 业务提供模型的下载、安装、更新、暂停/恢复等全生命周期管理能力。
 
 **图 1** 模型管理服务架构图
 
@@ -80,6 +80,8 @@
 | `ohos.permission.DCAS_OTA_PERMISSION` | `Download`、`CheckUpdate`、`Pause`、`Resume`、`Cancel`、`GetInstallInfo`、`RegisterStatusCallback` |
 | `ohos.permission.AUTH_MODEL_DOWNLOAD` | `DownloadByCaller`、`DownloadByAuth` |
 
+> 说明：`UnregisterStatusCallback` 为客户端本地清理方法，不走 IPC、不调用服务端，因此不需要权限。
+
 ### 使用说明
 
 模型管理为 C++ innerkit，系统服务可通过 `MMSClient` 单例调用。使用示例：
@@ -131,6 +133,9 @@ public:
 
 sptr<IModelStatusCallback> callback = sptr<ModelStatusCallbackImpl>::MakeSptr();
 client.RegisterStatusCallback(info, callback);
+
+// 不再需要时解注册回调。该接口为客户端本地操作，不走 IPC，也无需权限。
+client.UnregisterStatusCallback(info);
 ```
 
 ## 相关仓
