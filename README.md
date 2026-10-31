@@ -10,7 +10,7 @@ Model Manager Service (MMS) is a functional component of the OpenHarmony distrib
 
 MMS consists of two main parts:
 
-- **Model Manager Client**: a C++ innerkit that exposes northbound interfaces to system services and system applications. It communicates with the MMS SA over IPC to initiate download, update and pause/resume requests.
+- **Model Manager Client**: a C++ innerkit that exposes northbound interfaces to system services. It communicates with the MMS SA over IPC to initiate download, update and pause/resume requests.
 - **Model Manager Server (SA)**: an independent system service responsible for SA life-cycle management, common-event subscription and permission verification. It performs the actual work through the framework-layer download, file, config and authorization managers, and integrates with differentiated download and runtime implementations through standardized adapter interfaces.
 
 ## Directory Structure
