@@ -4,11 +4,9 @@
 
 模型管理服务（Model Manager Service，MMS）是 OpenHarmony 分布式数据管理子系统的功能组件，以系统能力（System Ability）形式运行，为设备端 AI 业务提供模型的下载、安装、更新、暂停/恢复等全生命周期管理能力。
 
-
 **图 1** 模型管理服务架构图
 
 ![模型管理服务架构图](figures/model_manager_service_architecture.png)
-
 
 模型管理服务主要由模型管理客户端与模型管理服务端两部分组成：
 
@@ -73,7 +71,14 @@
 | `DownloadByCaller(const ModelDownloadInfo &info, int32_t callerPid, uint32_t callerTokenId)` | 由鉴权弹窗代表调用方发起鉴权下载 |
 | `DownloadByAuth(const ModelDownloadInfo &info, DownloadAuthResult authResult)` | 根据鉴权结果触发下载 |
 
-相关接口受系统权限保护，主要权限包括：`ohos.permission.DCAS_OTA_PERMISSION`（下载/更新等 OTA 能力）、`ohos.permission.AUTH_MODEL_DOWNLOAD`（鉴权下载）。
+### 权限与接口关联
+
+模型下载相关接口受系统权限保护，服务端在执行前会校验调用方 token 是否持有对应权限：
+
+| 权限 | 关联接口 |
+|---|---|
+| `ohos.permission.DCAS_OTA_PERMISSION` | `Download`、`CheckUpdate`、`Pause`、`Resume`、`Cancel`、`GetInstallInfo`、`RegisterStatusCallback` |
+| `ohos.permission.AUTH_MODEL_DOWNLOAD` | `DownloadByCaller`、`DownloadByAuth` |
 
 ### 使用说明
 

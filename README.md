@@ -71,7 +71,14 @@ MMS exposes its capabilities to system services through the `MMSClient` singleto
 | `DownloadByCaller(const ModelDownloadInfo &info, int32_t callerPid, uint32_t callerTokenId)` | Starts an authorized download on behalf of the caller from the auth dialog |
 | `DownloadByAuth(const ModelDownloadInfo &info, DownloadAuthResult authResult)` | Triggers the download based on the auth result |
 
-The interfaces are protected by system permissions, mainly `ohos.permission.DCAS_OTA_PERMISSION` (OTA capabilities such as download/update) and `ohos.permission.AUTH_MODEL_DOWNLOAD` (authorized download).
+### Permission and Interface Mapping
+
+Model download interfaces are protected by system permissions. Each interface verifies the calling token's permission before executing:
+
+| Permission | Associated interfaces |
+|---|---|
+| `ohos.permission.DCAS_OTA_PERMISSION` | `Download`, `CheckUpdate`, `Pause`, `Resume`, `Cancel`, `GetInstallInfo`, `RegisterStatusCallback` |
+| `ohos.permission.AUTH_MODEL_DOWNLOAD` | `DownloadByCaller`, `DownloadByAuth` |
 
 ### Usage
 
