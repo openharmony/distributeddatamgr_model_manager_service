@@ -69,7 +69,7 @@
 | `RegisterStatusCallback(const ModelDownloadInfo &info, const sptr<IModelStatusCallback> &statusCallback)` | 注册模型状态回调，接收下载/安装状态变更 |
 | `UnregisterStatusCallback(const ModelDownloadInfo &info)` | 反注册模型状态回调 |
 | `DownloadByCaller(const ModelDownloadInfo &info, int32_t callerPid, uint32_t callerTokenId)` | 由鉴权弹窗代表调用方发起鉴权下载 |
-| `DownloadByAuth(const ModelDownloadInfo &info, DownloadAuthResult authResult)` | 根据鉴权结果触发下载 |
+| `DownloadByAuth(const ModelDownloadInfo &info, DownloadAuthResult authResult)` | 根据授权结果触发或取消下载 |
 
 ### 权限与接口关联
 

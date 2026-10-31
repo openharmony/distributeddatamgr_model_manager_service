@@ -69,7 +69,7 @@ MMS exposes its capabilities to system services through the `MMSClient` singleto
 | `RegisterStatusCallback(const ModelDownloadInfo &info, const sptr<IModelStatusCallback> &statusCallback)` | Registers a status callback for download/install state changes |
 | `UnregisterStatusCallback(const ModelDownloadInfo &info)` | Unregisters the model status callback |
 | `DownloadByCaller(const ModelDownloadInfo &info, int32_t callerPid, uint32_t callerTokenId)` | Starts an authorized download on behalf of the caller from the auth dialog |
-| `DownloadByAuth(const ModelDownloadInfo &info, DownloadAuthResult authResult)` | Triggers the download based on the auth result |
+| `DownloadByAuth(const ModelDownloadInfo &info, DownloadAuthResult authResult)` | Triggers or cancels the download based on the auth result |
 
 ### Permission and Interface Mapping
 
