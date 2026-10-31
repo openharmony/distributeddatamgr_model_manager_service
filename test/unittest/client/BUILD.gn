@@ -35,9 +35,9 @@ ohos_unittest("MmsSdkMockTest") {
     "mock/mms/model_manager_service_proxy.cpp",
     "mock/samgr/iservice_registry.cpp",
     "mock/samgr/system_ability_manager_mock.cpp",
-    "${mms_sdk_path}/src/mms_load_callback.cpp",
-    "${mms_sdk_path}/src/mms_manager.cpp",
-    "${mms_sdk_path}/src/mms_client.cpp",
+    "${mms_client_path}/src/mms_load_callback.cpp",
+    "${mms_client_path}/src/mms_manager.cpp",
+    "${mms_client_path}/src/mms_client.cpp",
     "${mms_utils_path}/src/samgr_utils.cpp",
     "${mms_utils_path}/src/mms_ffrt.cpp",
     "${mms_utils_path}/src/mms_scheduled_timer.cpp",
@@ -50,7 +50,7 @@ ohos_unittest("MmsSdkMockTest") {
   include_dirs = [
     "${mms_common_path}/include",
     "${mms_interfaces_path}/innerkits",
-    "${mms_sdk_path}/include",
+    "${mms_client_path}/include",
     "${mms_framework_path}/common/include",
     "${mms_utils_path}/include",
     "mock/samgr",
@@ -59,7 +59,7 @@ ohos_unittest("MmsSdkMockTest") {
 
   deps = [
     "${mms_service_path}:mms_service_idl",
-    "${mms_sdk_path}:mms_client",
+    "${mms_client_path}:mms_client",
   ]
 
   external_deps = [
@@ -88,9 +88,9 @@ ohos_unittest("MMSManagerTest") {
 
   sources = [
     "mms_manager_test.cpp",
-    "${mms_sdk_path}/src/mms_manager.cpp",
-    "${mms_sdk_path}/src/mms_load_callback.cpp",
-    "${mms_sdk_path}/src/mms_client.cpp",
+    "${mms_client_path}/src/mms_manager.cpp",
+    "${mms_client_path}/src/mms_load_callback.cpp",
+    "${mms_client_path}/src/mms_client.cpp",
     "${mms_utils_path}/src/samgr_utils.cpp",
     "${mms_utils_path}/src/mms_ffrt.cpp",
     "${mms_utils_path}/src/mms_scheduled_timer.cpp",
@@ -106,7 +106,7 @@ ohos_unittest("MMSManagerTest") {
     "${mms_common_path}/include",
     "${mms_utils_path}/include",
     "${mms_interfaces_path}/innerkits",
-    "${mms_sdk_path}/include",
+    "${mms_client_path}/include",
     "${mms_framework_path}/common/include",
     "mock/samgr",
     "mock/mms",
@@ -114,7 +114,7 @@ ohos_unittest("MMSManagerTest") {
 
   deps = [
     "${mms_service_path}:mms_service_idl",
-    "${mms_sdk_path}:mms_client",
+    "${mms_client_path}:mms_client",
   ]
   external_deps = [
     "ability_runtime:dataobs_manager",
@@ -142,9 +142,9 @@ ohos_unittest("MmsModelStatusCallbackTest") {
 
   sources = [
     "mms_model_status_callback_test.cpp",
-    "${mms_sdk_path}/src/mms_model_status_callback.cpp",
-    "${mms_sdk_path}/src/mms_manager.cpp",
-    "${mms_sdk_path}/src/mms_load_callback.cpp",
+    "${mms_client_path}/src/mms_model_status_callback.cpp",
+    "${mms_client_path}/src/mms_manager.cpp",
+    "${mms_client_path}/src/mms_load_callback.cpp",
     "${mms_utils_path}/src/samgr_utils.cpp",
     "${mms_utils_path}/src/mms_ffrt.cpp",
     "${mms_framework_path}/common/src/mms_event_subscriber.cpp",
@@ -158,7 +158,7 @@ ohos_unittest("MmsModelStatusCallbackTest") {
     "${mms_common_path}/include",
     "${mms_utils_path}/include",
     "${mms_interfaces_path}/innerkits",
-    "${mms_sdk_path}/include",
+    "${mms_client_path}/include",
     "${mms_framework_path}/common/include",
     "mock/samgr",
     "mock/mms",
@@ -166,7 +166,7 @@ ohos_unittest("MmsModelStatusCallbackTest") {
 
   deps = [
     "${mms_service_path}:mms_service_idl",
-    "${mms_sdk_path}:mms_client",
+    "${mms_client_path}:mms_client",
   ]
 
   external_deps = [
@@ -187,7 +187,7 @@ ohos_unittest("MmsModelStatusCallbackTest") {
 }
 
 ohos_unittest("MmsSdkTest") {
-  module_out_path = "model_manager_service/sdk"
+  module_out_path = "model_manager_service/client"
   cflags_cc = ["-Wno-unused-variable", "-Dprivate=public"]
   sanitize = {
     ubsan = true
@@ -203,13 +203,13 @@ ohos_unittest("MmsSdkTest") {
   ]
   include_dirs = [
     "${mms_common_path}/include",
-    "${mms_sdk_path}/include",
+    "${mms_client_path}/include",
     "${mms_utils_path}/include",
     "${mms_interfaces_path}/innerkits",
   ]
 
   deps = [
-    "${mms_sdk_path}:mms_client",
+    "${mms_client_path}:mms_client",
   ]
   external_deps = [
     "c_utils:utils",

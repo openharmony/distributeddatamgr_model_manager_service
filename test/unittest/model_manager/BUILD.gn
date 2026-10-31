@@ -492,7 +492,7 @@ ohos_unittest("ModelDownloadManagerMockTest") {
     "${mms_frameworks_native_path}/model_manager/include",
     "${mms_utils_path}/include",
     "${mms_service_path}/include",
-    "${mms_sdk_path}/include",
+    "${mms_client_path}/include",
     "mock",
   ]
 
@@ -560,7 +560,7 @@ ohos_unittest("ModelFileManagerTest") {
     "${mms_frameworks_native_path}/model_auth_manager/include",
     "${mms_utils_path}/include",
     "${mms_service_path}/include",
-    "${mms_sdk_path}/include",
+    "${mms_client_path}/include",
     "mock",
   ]
 
@@ -628,7 +628,7 @@ ohos_unittest("ModelFileManagerMockTest") {
     "${mms_frameworks_native_path}/model_auth_manager/include",
     "${mms_utils_path}/include",
     "${mms_service_path}/include",
-    "${mms_sdk_path}/include",
+    "${mms_client_path}/include",
     "mock",
   ]
 

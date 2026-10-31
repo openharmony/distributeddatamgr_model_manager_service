@@ -23,7 +23,7 @@ ohos_fuzztest("MmsClientGetInstallModelInfoFuzzTest") {
   include_dirs = [
     "../common",
     "${mms_interfaces_path}/innerkits",
-    "${mms_sdk_path}/include",
+    "${mms_client_path}/include",
     "${mms_utils_path}/include",
     "${mms_service_path}",
   ]
@@ -43,7 +43,7 @@ ohos_fuzztest("MmsClientGetInstallModelInfoFuzzTest") {
   ]
 
   deps = [
-    "${mms_sdk_path}:mms_client",
+    "${mms_client_path}:mms_client",
   ]
 
   external_deps = [

@@ -14,13 +14,13 @@
 import("//build/ohos.gni")
 import("../model_manager_service.gni")
 
-config("mms_sdk_config") {
+config("mms_client_config") {
   visibility = [ ":*" ]
   include_dirs = [
     "${mms_common_path}/include",
     "${mms_interfaces_path}/innerkits",
     "${mms_utils_path}/include",
-    "${mms_sdk_path}/include",
+    "${mms_client_path}/include",
     "${mms_framework_path}/common/include",
   ]
 }
@@ -44,14 +44,14 @@ ohos_shared_library("mms_client") {
   ]
 
   sources = [
-    "${mms_sdk_path}/src/mms_manager.cpp",
-    "${mms_sdk_path}/src/mms_client.cpp",
-    "${mms_sdk_path}/src/mms_model_status_callback.cpp",
-    "${mms_sdk_path}/src/mms_load_callback.cpp",
+    "${mms_client_path}/src/mms_manager.cpp",
+    "${mms_client_path}/src/mms_client.cpp",
+    "${mms_client_path}/src/mms_model_status_callback.cpp",
+    "${mms_client_path}/src/mms_load_callback.cpp",
   ]
 
   include_dirs = [
-    "${mms_sdk_path}/include",
+    "${mms_client_path}/include",
     "${mms_common_path}/include",
     "${mms_interfaces_path}/innerkits",
     "${mms_utils_path}/include",
@@ -60,7 +60,7 @@ ohos_shared_library("mms_client") {
 
   public_configs = [
     "${mms_service_path}:mms_idl_config",
-    ":mms_sdk_config",
+    ":mms_client_config",
   ]
 
   deps = [
