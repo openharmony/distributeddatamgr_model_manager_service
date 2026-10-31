@@ -6,7 +6,7 @@ Model Manager Service (MMS) is a functional component of the OpenHarmony distrib
 
 **Figure 1** Model Manager Service architecture
 
-![Model Manager Service architecture](https://raw.gitcode.com/user-images/assets/11171055/6b282b56-624a-48c8-9f45-b2e6a4bc72e1/image.png 'Model Manager Service architecture')
+![Model Manager Service architecture](figures/model_manager_service_architecture.png)
 
 MMS consists of two main parts:
 
@@ -19,6 +19,7 @@ MMS consists of two main parts:
 /foundation/distributeddatamgr/model_manager_service
 ├── common                     # Common headers, constants and error codes
 ├── etc                        # System Ability (SA) profile and init configs
+├── figures                    # Architecture diagrams
 ├── framework                  # Framework: download, file, config and auth managers
 │   ├── common                 # Common event subscription
 │   └── native                 # Model manager and auth manager
@@ -69,8 +70,6 @@ MMS exposes its capabilities to system services through the `MMSClient` singleto
 | `UnregisterStatusCallback(const ModelDownloadInfo &info)` | Unregisters the model status callback |
 | `DownloadByCaller(const ModelDownloadInfo &info, int32_t callerPid, uint32_t callerTokenId)` | Starts an authorized download on behalf of the caller from the auth dialog |
 | `DownloadByAuth(const ModelDownloadInfo &info, DownloadAuthResult authResult)` | Triggers the download based on the auth result |
-
-The main model states (`ModelStatus`) over the life cycle are: `UNDOWNLOADED`, `DOWNLOADING`, `DOWNLOAD_PAUSED`, `DOWNLOAD_FAILED`, `COPYING`, `INSTALLING`, `WAITING_AUTH`, `NEED_UPDATE`, `READY`, and the runtime states `UNLOADED`/`LOADING`/`LOADED`/`RUNNING`/`UNLOADING`.
 
 The interfaces are protected by system permissions, mainly `ohos.permission.DCAS_OTA_PERMISSION` (OTA capabilities such as download/update) and `ohos.permission.AUTH_MODEL_DOWNLOAD` (authorized download).
 

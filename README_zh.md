@@ -7,7 +7,7 @@
 
 **图 1** 模型管理服务架构图
 
-![模型管理服务架构图](https://raw.gitcode.com/user-images/assets/11171055/882f1515-95d2-4de3-bb02-42a304fbf684/image.png '模型管理服务架构图')
+![模型管理服务架构图](figures/model_manager_service_architecture.png)
 
 
 模型管理服务主要由模型管理客户端与模型管理服务端两部分组成：
@@ -21,6 +21,7 @@
 /foundation/distributeddatamgr/model_manager_service
 ├── common                     # 公共头文件、常量与错误码
 ├── etc                        # 系统能力（SA）配置与 init 启动配置
+├── figures                    # 架构图
 ├── framework                  # 框架层：下载、文件、配置、鉴权等管理模块
 │   ├── common                 # 公共事件订阅
 │   └── native                 # 模型管理与鉴权管理
@@ -71,8 +72,6 @@
 | `UnregisterStatusCallback(const ModelDownloadInfo &info)` | 反注册模型状态回调 |
 | `DownloadByCaller(const ModelDownloadInfo &info, int32_t callerPid, uint32_t callerTokenId)` | 由鉴权弹窗代表调用方发起鉴权下载 |
 | `DownloadByAuth(const ModelDownloadInfo &info, DownloadAuthResult authResult)` | 根据鉴权结果触发下载 |
-
-模型在其生命周期中的主要状态（`ModelStatus`）包括：`UNDOWNLOADED`（未下载）、`DOWNLOADING`（下载中）、`DOWNLOAD_PAUSED`（已暂停）、`DOWNLOAD_FAILED`（下载失败）、`COPYING`（拷贝中）、`INSTALLING`（安装中）、`WAITING_AUTH`（等待鉴权）、`NEED_UPDATE`（待更新）、`READY`（就绪），以及运行态 `UNLOADED`/`LOADING`/`LOADED`/`RUNNING`/`UNLOADING`。
 
 相关接口受系统权限保护，主要权限包括：`ohos.permission.DCAS_OTA_PERMISSION`（下载/更新等 OTA 能力）、`ohos.permission.AUTH_MODEL_DOWNLOAD`（鉴权下载）。
 
