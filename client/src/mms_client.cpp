@@ -197,7 +197,7 @@ int32_t MMSClient::Download(const ModelDownloadInfo &info)
     MMS_CHECK_NULL_RETURN(proxy, static_cast<int32_t>(MMSError::E_NULL_POINTER));
 
     int32_t ret = RegisterSdkCallback(info, proxy);
-    MMS_CHECK_RETURN_LOGE(ret == static_cast<int32_t>(MMSError::E_OK), ret, "Register sdk callback failed");
+    MMS_CHECK_RETURN_LOGE(ret == static_cast<int32_t>(MMSError::E_OK), ret, "Register client callback failed");
 
     ret = proxy->Download(info);
     MMS_CHECK_RETURN_LOGE(ret == static_cast<int32_t>(MMSError::E_OK), ret,
@@ -217,7 +217,7 @@ int32_t MMSClient::DownloadByCaller(const ModelDownloadInfo &info, int32_t calle
     MMS_CHECK_NULL_RETURN(proxy, static_cast<int32_t>(MMSError::E_NULL_POINTER));
 
     int32_t ret = RegisterSdkCallback(info, proxy);
-    MMS_CHECK_RETURN_LOGE(ret == static_cast<int32_t>(MMSError::E_OK), ret, "Register sdk callback failed");
+    MMS_CHECK_RETURN_LOGE(ret == static_cast<int32_t>(MMSError::E_OK), ret, "Register client callback failed");
 
     ret = proxy->DownloadByCaller(info, callerPid, callerTokenId);
     MMS_CHECK_RETURN_LOGE(ret == static_cast<int32_t>(MMSError::E_OK), ret,
@@ -235,7 +235,7 @@ int32_t MMSClient::Cancel(const ModelDownloadInfo &info)
     auto proxy = MMSManager::GetInstance().GetMMSProxy();
     MMS_CHECK_NULL_RETURN(proxy, static_cast<int32_t>(MMSError::E_NULL_POINTER));
     int32_t ret = RegisterSdkCallback(info, proxy);
-    MMS_CHECK_RETURN_LOGE(ret == static_cast<int32_t>(MMSError::E_OK), ret, "Register sdk callback failed");
+    MMS_CHECK_RETURN_LOGE(ret == static_cast<int32_t>(MMSError::E_OK), ret, "Register client callback failed");
 
     ret = proxy->Cancel(info);
     MMS_CHECK_RETURN_LOGE(ret == static_cast<int32_t>(MMSError::E_OK), ret,
@@ -253,7 +253,7 @@ int32_t MMSClient::Pause(const ModelDownloadInfo &info)
     auto proxy = MMSManager::GetInstance().GetMMSProxy();
     MMS_CHECK_NULL_RETURN(proxy, static_cast<int32_t>(MMSError::E_NULL_POINTER));
     int32_t ret = RegisterSdkCallback(info, proxy);
-    MMS_CHECK_RETURN_LOGE(ret == static_cast<int32_t>(MMSError::E_OK), ret, "Register sdk callback failed");
+    MMS_CHECK_RETURN_LOGE(ret == static_cast<int32_t>(MMSError::E_OK), ret, "Register client callback failed");
 
     ret = proxy->Pause(info);
     MMS_CHECK_RETURN_LOGE(ret == static_cast<int32_t>(MMSError::E_OK), ret,
@@ -288,7 +288,7 @@ int32_t MMSClient::Resume(const ModelDownloadInfo &info)
     auto proxy = MMSManager::GetInstance().GetMMSProxy();
     MMS_CHECK_NULL_RETURN(proxy, static_cast<int32_t>(MMSError::E_NULL_POINTER));
     ret = RegisterSdkCallback(info, proxy);
-    MMS_CHECK_RETURN_LOGE(ret == static_cast<int32_t>(MMSError::E_OK), ret, "Register sdk callback failed");
+    MMS_CHECK_RETURN_LOGE(ret == static_cast<int32_t>(MMSError::E_OK), ret, "Register client callback failed");
 
     ret = proxy->Resume(info);
     MMS_CHECK_RETURN_LOGE(ret == static_cast<int32_t>(MMSError::E_OK), ret,

@@ -28,7 +28,7 @@ namespace ModelManagerService {
 static constexpr uint32_t MMS_SA_ID = 66524;
 static constexpr uint32_t LOADSA_TIMEOUT = 3;
 static constexpr uint32_t MAX_RESUME_COUNT = 3;
-static const std::string MMS_SDK_RESUME_TASK = "mms_sdk_resume";
+static const std::string MMS_CLIENT_RESUME_TASK = "mms_client_resume";
 static constexpr uint32_t RESUME_TIME = 10 * 1000;  // 10s
 static constexpr uint32_t SHORT_TIME = 1;  // 1ms
 
@@ -96,7 +96,7 @@ void MMSManager::ProcessSwitched()
     std::lock_guard<std::mutex> lock(proxyMutex_);
     int32_t activeUserId = MmsCommonEventManager::GetInstance().GetActiveUserId();
     for (auto &pair : downloadInfo_) {
-        SdkModelInfo &info = pair.second;
+        ClientModelInfo &info = pair.second;
         if (!info.isTriggerDownload) {
             continue;
         }
@@ -115,7 +115,7 @@ void MMSManager::ProcessSwitched()
             }
             MMS_LOGI("SDK resume after switch success");
         };
-        std::string taskName = MMS_SDK_RESUME_TASK + ":switch:" + info.modelInfo.GetName();
+        std::string taskName = MMS_CLIENT_RESUME_TASK + ":switch:" + info.modelInfo.GetName();
         MMSTimer::GetInstance().StartTimer(taskName, SHORT_TIME, task);
     }
 }
@@ -131,7 +131,7 @@ void MMSManager::ProcessDownLoadWithScreen(bool isScreenOn)
 
     int32_t activeUserId = MmsCommonEventManager::GetInstance().GetActiveUserId();
     for (const auto& pair : downloadInfo_) {
-        SdkModelInfo info = pair.second;
+        ClientModelInfo info = pair.second;
         if (!info.isTriggerDownload) {
             MMS_LOGI("SDK no need process download");
             continue;
@@ -150,7 +150,7 @@ void MMSManager::ProcessDownLoadWithScreen(bool isScreenOn)
             }
             MMS_LOGI("SDK resume success");
         };
-        std::string taskName = MMS_SDK_RESUME_TASK + ":screen:" + info.modelInfo.GetName();
+        std::string taskName = MMS_CLIENT_RESUME_TASK + ":screen:" + info.modelInfo.GetName();
         MMSTimer::GetInstance().StartTimer(taskName, SHORT_TIME, task);
     }
 }
@@ -185,13 +185,13 @@ void MMSManager::SetModelIsTriggerDownload(const ModelDownloadInfo &info, bool t
         return;
     }
     int32_t userId = MmsCommonEventManager::GetInstance().GetActiveUserId();
-    SdkModelInfo sdkInfo = {
+    ClientModelInfo clientInfo = {
         .isTriggerDownload = triggerDownload,
         .userId = userId,
         .resumeCount = 0,
         .modelInfo = info
     };
-    downloadInfo_[info.GetName()] = sdkInfo;
+    downloadInfo_[info.GetName()] = clientInfo;
 }
 
 void MMSManager::SubscribeMmsStatusEvent()
@@ -281,7 +281,7 @@ void MMSManager::ResumeDownloadingTask()
     std::lock_guard<std::mutex> lock(proxyMutex_);
     int32_t activeUserId = MmsCommonEventManager::GetInstance().GetActiveUserId();
     for (auto& pair : downloadInfo_) {
-        SdkModelInfo &info = pair.second;
+        ClientModelInfo &info = pair.second;
         if (!info.isTriggerDownload) {
             MMS_LOGI("no need resume");
             continue;
@@ -306,7 +306,7 @@ void MMSManager::ResumeDownloadingTask()
             }
             MMS_LOGI("SDK resume success");
         };
-        std::string taskName = MMS_SDK_RESUME_TASK + ":die:" + modelInfo.GetName();
+        std::string taskName = MMS_CLIENT_RESUME_TASK + ":die:" + modelInfo.GetName();
         MMSTimer::GetInstance().StartTimer(taskName, SHORT_TIME, task);
     }
 }
@@ -338,8 +338,8 @@ void MMSManager::ResetMmsProxy(const sptr<IRemoteObject> &remoteObject)
         MMS_LOGI("Resume download task");
         MMSManager::GetInstance().ResumeDownloadingTask();
     };
-    MMSTimer::GetInstance().CancelTimer(std::string(MMS_SDK_RESUME_TASK));
-    MMSTimer::GetInstance().StartTimer(std::string(MMS_SDK_RESUME_TASK), RESUME_TIME, task);
+    MMSTimer::GetInstance().CancelTimer(std::string(MMS_CLIENT_RESUME_TASK));
+    MMSTimer::GetInstance().StartTimer(std::string(MMS_CLIENT_RESUME_TASK), RESUME_TIME, task);
 }
 
 void MMSManager::OnRemoteSvrDied(const wptr<IRemoteObject> &remote)

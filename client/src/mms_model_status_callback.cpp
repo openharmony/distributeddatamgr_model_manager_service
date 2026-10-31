@@ -76,7 +76,7 @@ void MmsModelStatusCallback::RegisterCallback(const std::string &modelName, cons
     }
     std::lock_guard<std::mutex> lock(mutex_);
     callbacks_[modelName] = callback;
-    MMS_LOGI("Mms sdk register callback success");
+    MMS_LOGI("Mms client register callback success");
 }
 
 void MmsModelStatusCallback::UnregisterCallback(const std::string &modelName)
@@ -88,7 +88,7 @@ void MmsModelStatusCallback::UnregisterCallback(const std::string &modelName)
     std::lock_guard<std::mutex> lock(mutex_);
     callbacks_.erase(modelName);
     status_.erase(modelName);
-    MMS_LOGI("Mms sdk unregister callback success, model=%{public}s", modelName.c_str());
+    MMS_LOGI("Mms client unregister callback success, model=%{public}s", modelName.c_str());
 }
 
 }  // namespace ModelManagerService

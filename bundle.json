@@ -53,7 +53,7 @@
         "fwk_group": [
           "//foundation/distributeddatamgr/model_manager_service/utils:mms_common",
           "//foundation/distributeddatamgr/model_manager_service/utils:mms_utils",
-          "//foundation/distributeddatamgr/model_manager_service/sdk:mms_client"
+          "//foundation/distributeddatamgr/model_manager_service/client:mms_client"
         ],
         "service_group": [
           "//foundation/distributeddatamgr/model_manager_service/etc/init:mms_service.cfg",
@@ -66,7 +66,7 @@
         "//foundation/distributeddatamgr/model_manager_service/utils:mms_common",
         "//foundation/distributeddatamgr/model_manager_service/utils:mms_utils",
         "//foundation/distributeddatamgr/model_manager_service/services:mms_service",
-        "//foundation/distributeddatamgr/model_manager_service/sdk:mms_client",
+        "//foundation/distributeddatamgr/model_manager_service/client:mms_client",
         "//foundation/distributeddatamgr/model_manager_service/etc/init:mms_service.cfg",
         "//foundation/distributeddatamgr/model_manager_service/etc/sa_profile:mms_service_sa_profile"
       ],
@@ -124,7 +124,7 @@
           }
         },
         {
-          "name": "//foundation/distributeddatamgr/model_manager_service/sdk:mms_client",
+          "name": "//foundation/distributeddatamgr/model_manager_service/client:mms_client",
           "header": {
             "header_files": [
               "mms_client.h",
@@ -144,7 +144,7 @@
       ],
       "test": [
         "//foundation/distributeddatamgr/model_manager_service/test/unittest/model_manager:unittest",
-        "//foundation/distributeddatamgr/model_manager_service/test/unittest/sdk:unittest",
+        "//foundation/distributeddatamgr/model_manager_service/test/unittest/client:unittest",
         "//foundation/distributeddatamgr/model_manager_service/test/fuzztest:fuzztest"
       ]
     }

@@ -30,7 +30,7 @@ namespace OHOS {
 namespace ModelManagerService {
 
 using OnServerDeathCallback = std::function<void()>;
-struct SdkModelInfo {
+struct ClientModelInfo {
     bool isTriggerDownload;
     int32_t userId = ERROR_USERID;
     uint8_t resumeCount;
@@ -84,7 +84,7 @@ private:
     sptr<MMSRecipient> mmsRecipient_ = nullptr;
     sptr<MMSSystemAbilityStatusChangeListener> mmsSaCallback_ = nullptr;
     OnServerDeathCallback callback_ = nullptr;
-    std::map<std::string, SdkModelInfo> downloadInfo_;
+    std::map<std::string, ClientModelInfo> downloadInfo_;
     std::atomic<bool> isSubscribeSa_ = false;
     std::atomic<bool> isScreenOn_ = false;
     std::atomic<bool> isDestroying_ = false;

@@ -16,7 +16,7 @@ group("model_manager_service") {
     "utils:mms_common",
     "utils:mms_utils",
     "services:mms_service",
-    "sdk:mms_client",
+    "client:mms_client",
     "etc/init:mms_service.cfg",
     "etc/sa_profile:mms_service_sa_profile",
   ]
