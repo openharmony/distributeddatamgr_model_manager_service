@@ -2,7 +2,7 @@
 
 ## Introduction
 
-Model Manager Service (MMS) is a functional component of the OpenHarmony distributed data management subsystem. It runs as a System Ability (SA ID: 66524) and provides full life-cycle management of on-device AI models, including download, installation, update, pause/resume, authorization and execution. It supports multiple network policies such as Wi-Fi-only and Wi-Fi + cellular, and works in multi-user and user-switch scenarios.
+Model Manager Service (MMS) is a functional component of the OpenHarmony distributed data management subsystem. It runs as a System Ability and provides full life-cycle management of on-device AI models, including download, installation, update and pause/resume.
 
 **Figure 1** Model Manager Service architecture
 
@@ -10,8 +10,8 @@ Model Manager Service (MMS) is a functional component of the OpenHarmony distrib
 
 MMS consists of two main parts:
 
-- **Model Manager Client**: a C++ innerkit that exposes northbound interfaces to system services and applications. It manages proxies, encapsulates the interfaces and dispatches status callbacks. It communicates with the MMS SA over IPC to initiate download, update, pause/resume and authorization requests, and periodically checks for model updates through scheduled tasks.
-- **Model Manager Server (SA)**: an independent system service responsible for SA life-cycle management, common-event subscription (screen on/off, network state, user switch) and permission verification. It performs the actual work through the framework-layer download, file, config and authorization managers, and integrates with differentiated download and runtime implementations through standardized adapter interfaces.
+- **Model Manager Client**: a C++ innerkit that exposes northbound interfaces to system services and system applications. It communicates with the MMS SA over IPC to initiate download, update and pause/resume requests.
+- **Model Manager Server (SA)**: an independent system service responsible for SA life-cycle management, common-event subscription and permission verification. It performs the actual work through the framework-layer download, file, config and authorization managers, and integrates with differentiated download and runtime implementations through standardized adapter interfaces.
 
 ## Directory Structure
 
@@ -25,10 +25,10 @@ MMS consists of two main parts:
 ├── interfaces                 # Public interfaces
 │   ├── adapter                # Download/runtime adapter interfaces
 │   └── innerkits              # C++ interfaces for system services
-├── client                     # Model manager client implementation (libmms_client.z.so)
+├── client                     # Model manager client implementation
 ├── services                   # MMS SA implementation and IPC interfaces
 ├── test                       # Unit tests and fuzz tests
-│   ├── unittest               # Unit tests (client / model_manager)
+│   ├── unittest               # Unit tests
 │   │   ├── client
 │   │   └── model_manager
 │   └── fuzztest               # Fuzz tests
@@ -51,10 +51,6 @@ Build the test cases (unit tests + fuzz tests):
 ./build.sh --product-name wukong100 -ccache --build-target model_manager_service_test
 ```
 
-> Note: `model_manager_service` / `model_manager_service_test` are not literal GN targets. `hb` resolves them from `bundle.json` — the component target aggregates `component.build.sub_component`, and the test target aggregates `component.build.test` (the `unittest` and `fuzztest` groups).
-
-The produced client library is `libmms_client.z.so`; the unit-test binaries are output under `tests/unittest/model_manager_service/client/` and `tests/unittest/model_manager_service/deployment/`.
-
 ## Description
 
 ### Available Interfaces
@@ -72,11 +68,11 @@ MMS exposes its capabilities to system services through the `MMSClient` singleto
 | `RegisterStatusCallback(const ModelDownloadInfo &info, const sptr<IModelStatusCallback> &statusCallback)` | Registers a status callback for download/install state changes |
 | `UnregisterStatusCallback(const ModelDownloadInfo &info)` | Unregisters the model status callback |
 | `DownloadByCaller(const ModelDownloadInfo &info, int32_t callerPid, uint32_t callerTokenId)` | Starts an authorized download on behalf of the caller from the auth dialog |
-| `DownloadByAuth(const ModelDownloadInfo &info, DownloadAuthResult authResult)` | Continues or aborts the download based on the auth result |
+| `DownloadByAuth(const ModelDownloadInfo &info, DownloadAuthResult authResult)` | Triggers the download based on the auth result |
 
 The main model states (`ModelStatus`) over the life cycle are: `UNDOWNLOADED`, `DOWNLOADING`, `DOWNLOAD_PAUSED`, `DOWNLOAD_FAILED`, `COPYING`, `INSTALLING`, `WAITING_AUTH`, `NEED_UPDATE`, `READY`, and the runtime states `UNLOADED`/`LOADING`/`LOADED`/`RUNNING`/`UNLOADING`.
 
-The interfaces are protected by system permissions, mainly `ohos.permission.DCAS_OTA_PERMISSION` (OTA capabilities such as download/update), `ohos.permission.AUTH_MODEL_DOWNLOAD` (authorized download) and `ohos.permission.DCAS_RUN_MODEL` (running a model).
+The interfaces are protected by system permissions, mainly `ohos.permission.DCAS_OTA_PERMISSION` (OTA capabilities such as download/update) and `ohos.permission.AUTH_MODEL_DOWNLOAD` (authorized download).
 
 ### Usage
 

@@ -2,16 +2,18 @@
 
 ## 简介
 
-模型管理服务（Model Manager Service，MMS）是 OpenHarmony 分布式数据管理子系统的功能组件，以系统能力（System Ability，SA ID：66524）形式运行，为设备端 AI 业务提供模型的下载、安装、更新、暂停/恢复、鉴权及运行等全生命周期管理能力，支持仅 Wi-Fi、Wi-Fi 与蜂窝网络等多种网络策略，并支持多用户与用户切换场景。
+模型管理服务（Model Manager Service，MMS）是 OpenHarmony 分布式数据管理子系统的功能组件，以系统能力（System Ability）形式运行，为设备端 AI 业务提供模型的下载、安装、更新、暂停/恢复等全生命周期管理能力。
+
 
 **图 1** 模型管理服务架构图
 
 ![模型管理服务架构图](https://raw.gitcode.com/user-images/assets/11171055/882f1515-95d2-4de3-bb02-42a304fbf684/image.png '模型管理服务架构图')
 
+
 模型管理服务主要由模型管理客户端与模型管理服务端两部分组成：
 
-- **模型管理客户端**：以 innerkit（C++）形式对系统服务和应用提供北向接口，负责代理管理、接口封装与状态回调分发；通过 IPC 与模型管理 SA 通信，发起模型的下载、更新、暂停/恢复、鉴权等请求，并通过定时任务周期性检查模型更新。
-- **模型管理服务端（SA）**：作为独立系统服务运行，负责 SA 生命周期管理、公共事件（亮灭屏、网络状态、用户切换）订阅与权限校验；通过框架层的下载管理、文件管理、配置管理与鉴权管理等模块完成具体业务，并经标准化适配器接口对接差异化的下载与运行时实现。
+- **模型管理客户端**：以 innerkit（C++）形式对系统服务和系统应用提供北向接口；通过 IPC 与模型管理 SA 通信，发起模型的下载、更新、暂停/恢复等请求。
+- **模型管理服务端（SA）**：作为独立系统服务运行，负责 SA 生命周期管理、公共事件订阅与权限校验；通过框架层的下载管理、文件管理、配置管理与鉴权管理等模块完成具体业务，并经标准化适配器接口对接差异化的下载与运行时实现。
 
 ## 目录
 
@@ -25,10 +27,10 @@
 ├── interfaces                 # 对外接口
 │   ├── adapter                # 下载/运行时适配器接口
 │   └── innerkits              # 对系统服务提供的 C++ 接口
-├── client                     # 模型管理客户端实现（libmms_client.z.so）
+├── client                     # 模型管理客户端实现
 ├── services                   # 模型管理 SA 服务实现与 IPC 接口
 ├── test                       # 单元测试与模糊测试
-│   ├── unittest               # 单元测试（client / model_manager）
+│   ├── unittest               # 单元测试
 │   │   ├── client
 │   │   └── model_manager
 │   └── fuzztest               # 模糊测试
@@ -51,10 +53,6 @@
 ./build.sh --product-name wukong100 -ccache --build-target model_manager_service_test
 ```
 
-> 说明：`model_manager_service` / `model_manager_service_test` 并不是字面意义上的 GN target，`hb` 会根据 `bundle.json` 解析——部件目标聚合 `component.build.sub_component`，测试目标聚合 `component.build.test`（即 `unittest` 与 `fuzztest` 分组）。
-
-编译产物中客户端库为 `libmms_client.z.so`；单元测试二进制输出到 `tests/unittest/model_manager_service/client/` 与 `tests/unittest/model_manager_service/deployment/` 目录下。
-
 ## 说明
 
 ### 接口说明
@@ -72,11 +70,11 @@
 | `RegisterStatusCallback(const ModelDownloadInfo &info, const sptr<IModelStatusCallback> &statusCallback)` | 注册模型状态回调，接收下载/安装状态变更 |
 | `UnregisterStatusCallback(const ModelDownloadInfo &info)` | 反注册模型状态回调 |
 | `DownloadByCaller(const ModelDownloadInfo &info, int32_t callerPid, uint32_t callerTokenId)` | 由鉴权弹窗代表调用方发起鉴权下载 |
-| `DownloadByAuth(const ModelDownloadInfo &info, DownloadAuthResult authResult)` | 根据鉴权结果继续或终止下载 |
+| `DownloadByAuth(const ModelDownloadInfo &info, DownloadAuthResult authResult)` | 根据鉴权结果触发下载 |
 
 模型在其生命周期中的主要状态（`ModelStatus`）包括：`UNDOWNLOADED`（未下载）、`DOWNLOADING`（下载中）、`DOWNLOAD_PAUSED`（已暂停）、`DOWNLOAD_FAILED`（下载失败）、`COPYING`（拷贝中）、`INSTALLING`（安装中）、`WAITING_AUTH`（等待鉴权）、`NEED_UPDATE`（待更新）、`READY`（就绪），以及运行态 `UNLOADED`/`LOADING`/`LOADED`/`RUNNING`/`UNLOADING`。
 
-相关接口受系统权限保护，主要权限包括：`ohos.permission.DCAS_OTA_PERMISSION`（下载/更新等 OTA 能力）、`ohos.permission.AUTH_MODEL_DOWNLOAD`（鉴权下载）与 `ohos.permission.DCAS_RUN_MODEL`（运行模型）。
+相关接口受系统权限保护，主要权限包括：`ohos.permission.DCAS_OTA_PERMISSION`（下载/更新等 OTA 能力）、`ohos.permission.AUTH_MODEL_DOWNLOAD`（鉴权下载）。
 
 ### 使用说明
 
