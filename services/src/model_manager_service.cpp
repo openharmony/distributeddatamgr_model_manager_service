@@ -143,6 +143,19 @@ int32_t ModelManagerService::RegisterStatusCallback(const ModelDownloadInfo &inf
     return static_cast<int32_t>(MMSError::E_OK);
 }
 
+int32_t ModelManagerService::UnregisterStatusCallback(const ModelDownloadInfo &info)
+{
+    MMS_CHECK_RETURN_LOGE(isInitialized_, static_cast<int32_t>(MMSError::E_NOT_INIT), "Mms Service not init");
+    MMS_CHECK_RETURN_LOGE(VerifyOtaPermission(), static_cast<int32_t>(MMSError::E_NO_PERMISSION),
+        "Check permission failed");
+
+    MMS_LOGI("Unregister modelName=%{public}s", info.GetName().c_str());
+
+    pid_t pid = IPCSkeleton::GetCallingPid();
+    (void)ServiceCallbackManager::GetInstance()->UnregisterCallback(pid, info.GetName());
+    return ModelFileManager::GetInstance().UnregisterStatusCallback(info);
+}
+
 int32_t ModelManagerService::CheckUpdate(ModelDownloadInfo &modelInfo, bool &isUpdateAvailable)
 {
     MMS_CHECK_RETURN_LOGE(isInitialized_, static_cast<int32_t>(MMSError::E_NOT_INIT), "Mms Service not init");

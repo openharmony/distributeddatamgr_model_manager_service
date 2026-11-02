@@ -27,6 +27,11 @@ ErrCode ModelManagerServiceProxy::RegisterStatusCallback(const ModelDownloadInfo
     return ERR_OK;
 }
 
+ErrCode ModelManagerServiceProxy::UnregisterStatusCallback(const ModelDownloadInfo &info)
+{
+    return ERR_OK;
+}
+
 ErrCode ModelManagerServiceProxy::GetInstallInfo(const std::string &modelName, ModelDownloadInfo &modelInfo)
 {
     return ERR_OK;

@@ -1,0 +1,20 @@
+{
+  "patchs" : [
+    {
+      "project": "productdefine_common", "path":"productdefine/common",
+      "pr_url" : "https://gitcode.com/openharmony/productdefine_common/pull/1150"
+    },
+    {
+      "project": "security_selinux_adapter", "path":"base/security/selinux_adapter",
+      "pr_url" : "https://gitcode.com/openharmony/security_selinux_adapter/merge_requests/8390"
+    },
+    {
+      "project": "startup_init", "path":"base/startup/init",
+      "pr_url" : "https://gitcode.com/openharmony/startup_init/merge_requests/5124"
+    },
+    {
+      "project": "vendor_revoview", "path":"vendor/revoview",
+      "pr_url" : "https://gitcode.com/openharmony/vendor_revoview/merge_requests/285"
+    }
+  ]
+}

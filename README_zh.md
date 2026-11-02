@@ -77,10 +77,8 @@
 
 | 权限 | 关联接口 |
 |---|---|
-| `ohos.permission.DCAS_OTA_PERMISSION` | `Download`、`CheckUpdate`、`Pause`、`Resume`、`Cancel`、`GetInstallInfo`、`RegisterStatusCallback` |
+| `ohos.permission.DCAS_OTA_PERMISSION` | `Download`、`CheckUpdate`、`Pause`、`Resume`、`Cancel`、`GetInstallInfo`、`RegisterStatusCallback`、`UnregisterStatusCallback` |
 | `ohos.permission.AUTH_MODEL_DOWNLOAD` | `DownloadByCaller`、`DownloadByAuth` |
-
-> 说明：`UnregisterStatusCallback` 为客户端本地清理方法，不走 IPC、不调用服务端，因此不需要权限。
 
 ### 使用说明
 
@@ -134,7 +132,7 @@ public:
 sptr<IModelStatusCallback> callback = sptr<ModelStatusCallbackImpl>::MakeSptr();
 client.RegisterStatusCallback(info, callback);
 
-// 不再需要时解注册回调。该接口为客户端本地操作，不走 IPC，也无需权限。
+// 不再需要时解注册回调，同时会通过 IPC 通知服务端移除其持有的回调。
 client.UnregisterStatusCallback(info);
 ```
 

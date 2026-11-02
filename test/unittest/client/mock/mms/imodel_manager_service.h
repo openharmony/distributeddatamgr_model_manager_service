@@ -43,6 +43,7 @@ public:
 
     virtual ErrCode RegisterStatusCallback(const ModelDownloadInfo &info,
                                                 const sptr<IModelStatusCallback> &statusCallback) = 0;
+    virtual ErrCode UnregisterStatusCallback(const ModelDownloadInfo &info) = 0;
     virtual ErrCode GetInstallInfo(const std::string &modelName, ModelDownloadInfo &modelInfo) = 0;
     virtual ErrCode Download(const ModelDownloadInfo &modelInfo) = 0;
     virtual ErrCode DownloadByCaller(const ModelDownloadInfo &modelInfo, int32_t callerPid,

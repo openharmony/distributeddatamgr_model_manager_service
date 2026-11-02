@@ -546,5 +546,17 @@ int32_t ModelFileManager::RegisterStatusCallback(const ModelDownloadInfo &info,
     return static_cast<int32_t>(MMSError::E_OK);
 }
 
+int32_t ModelFileManager::UnregisterStatusCallback(const ModelDownloadInfo &info)
+{
+    if (info.GetName().empty()) {
+        MMS_LOGE("Invalid param");
+        return static_cast<int32_t>(MMSError::E_INVALID_PARAM);
+    }
+    std::lock_guard<std::recursive_mutex> lock(mutex_);
+    callbacks_.erase(info.GetName());
+    MMS_LOGI("UnregisterStatusCallback success, model=%{public}s", info.GetName().c_str());
+    return static_cast<int32_t>(MMSError::E_OK);
+}
+
 }  // namespace ModelManagerService
 }  // namespace OHOS
