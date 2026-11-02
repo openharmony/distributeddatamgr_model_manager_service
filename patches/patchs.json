@@ -11,6 +11,10 @@
     {
       "project": "startup_init", "path":"base/startup/init",
       "pr_url" : "https://gitcode.com/openharmony/startup_init/merge_requests/5124"
+    },
+    {
+      "project": "vendor_revoview", "path":"vendor/revoview",
+      "pr_url" : "https://gitcode.com/openharmony/vendor_revoview/merge_requests/285"
     }
   ]
 }
