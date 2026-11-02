@@ -166,6 +166,19 @@ int32_t MMSClient::UnregisterStatusCallback(const ModelDownloadInfo &info)
         MmsScheduledTimer::GetInstance().CancelTimer(AUTO_CHECK_UPDATE);
         MMS_LOGI("No registered models, auto-check timer stopped");
     }
+
+    // Notify the server to remove the callback it still holds so it stops pushing
+    // status. A null proxy means the SA is unreachable; local cleanup has already
+    // been done, so treat this as success to keep unregister idempotent.
+    auto proxy = MMSManager::GetInstance().GetMMSProxy();
+    if (proxy == nullptr) {
+        MMS_LOGW("UnregisterStatusCallback: proxy is null, skip IPC");
+        MMS_LOGI("UnregisterStatusCallback success, model=%{public}s", info.GetName().c_str());
+        return static_cast<int32_t>(MMSError::E_OK);
+    }
+    int32_t ret = proxy->UnregisterStatusCallback(info);
+    MMS_CHECK_RETURN_LOGE(ret == static_cast<int32_t>(MMSError::E_OK), ret,
+        "UnregisterStatusCallback failed, ret=%{public}d", ret);
     MMS_LOGI("UnregisterStatusCallback success, model=%{public}s", info.GetName().c_str());
     return static_cast<int32_t>(MMSError::E_OK);
 }

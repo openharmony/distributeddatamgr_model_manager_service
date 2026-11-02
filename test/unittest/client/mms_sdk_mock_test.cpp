@@ -64,6 +64,11 @@ public:
         return static_cast<int32_t>(MMSError::E_OK);
     }
 
+    int32_t UnregisterStatusCallback(const ModelDownloadInfo &info) override
+    {
+        return static_cast<int32_t>(MMSError::E_OK);
+    }
+
     int32_t GetInstallInfo(const std::string &modelName, ModelDownloadInfo &modelInfo) override
     {
         return static_cast<int32_t>(MMSError::E_OK);

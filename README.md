@@ -77,10 +77,8 @@ Model download interfaces are protected by system permissions. Each interface ve
 
 | Permission | Associated interfaces |
 |---|---|
-| `ohos.permission.DCAS_OTA_PERMISSION` | `Download`, `CheckUpdate`, `Pause`, `Resume`, `Cancel`, `GetInstallInfo`, `RegisterStatusCallback` |
+| `ohos.permission.DCAS_OTA_PERMISSION` | `Download`, `CheckUpdate`, `Pause`, `Resume`, `Cancel`, `GetInstallInfo`, `RegisterStatusCallback`, `UnregisterStatusCallback` |
 | `ohos.permission.AUTH_MODEL_DOWNLOAD` | `DownloadByCaller`, `DownloadByAuth` |
-
-> Note: `UnregisterStatusCallback` is a local client-side cleanup method. It does not go through IPC or call the service, so it does not require a permission.
 
 ### Usage
 
@@ -134,8 +132,8 @@ public:
 sptr<IModelStatusCallback> callback = sptr<ModelStatusCallbackImpl>::MakeSptr();
 client.RegisterStatusCallback(info, callback);
 
-// Unregister the callback when it is no longer needed. This is a local
-// client-side operation; it does not go through IPC and needs no permission.
+// Unregister the callback when it is no longer needed. This also notifies the
+// service over IPC to remove the callback it holds.
 client.UnregisterStatusCallback(info);
 ```
 

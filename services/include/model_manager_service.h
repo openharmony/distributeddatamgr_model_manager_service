@@ -44,6 +44,7 @@ public:
     virtual int32_t CheckUpdate(ModelDownloadInfo &modelInfo, bool &isUpdateAvailable) override;
     virtual int32_t RegisterStatusCallback(const ModelDownloadInfo &info,
                                                 const sptr<IModelStatusCallback> &statusCallback) override;
+    virtual int32_t UnregisterStatusCallback(const ModelDownloadInfo &info) override;
     virtual int32_t GetInstallInfo(const std::string &modelName, ModelDownloadInfo &modelInfo) override;
     virtual int32_t Download(const ModelDownloadInfo &info) override;
     virtual int32_t DownloadByCaller(const ModelDownloadInfo &info, int32_t callerPid,

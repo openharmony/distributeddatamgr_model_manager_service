@@ -24,6 +24,7 @@ option_stub_hooks on;
 interface OHOS.ModelManagerService.IModelManagerService {
     boolean CheckUpdate([inout] ModelDownloadInfo modelInfo);
     void RegisterStatusCallback([in] ModelDownloadInfo modelInfo, [in] IModelStatusCallback statusCallback);
+    void UnregisterStatusCallback([in] ModelDownloadInfo modelInfo);
     void GetInstallInfo([in] String modelName, [out] ModelDownloadInfo modelInfo);
     void Download([in] ModelDownloadInfo modelInfo);
     void DownloadByCaller([in] ModelDownloadInfo info, [in] int pid, [in] unsigned int tokenId);
