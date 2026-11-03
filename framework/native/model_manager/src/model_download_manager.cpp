@@ -357,6 +357,24 @@ int32_t ModelDownloadManager::FindDownloadConfig(const std::string &modelName, M
     return static_cast<int32_t>(MMSError::E_TASK_NOT_FOUND);
 }
 
+void ModelDownloadManager::UpdateDownloadConfig(const ModelConfig &config)
+{
+    std::lock_guard<std::recursive_mutex> lock(mapMutex_);
+    if (downloadModelConfig_.modelName == config.modelName) {
+        downloadModelConfig_ = config;
+        return;
+    }
+    auto it = downloadQueue_.find(config.modelName);
+    if (it != downloadQueue_.end()) {
+        it->second = config;
+        return;
+    }
+    auto pendingIt = pendingDownloadQueue_.find(config.modelName);
+    if (pendingIt != pendingDownloadQueue_.end()) {
+        pendingIt->second = config;
+    }
+}
+
 void ModelDownloadManager::ProcessDownloadProgress(int32_t ret, ModelDownloadInfo &modelInfo)
 {
     isDownloading_.store(true);
@@ -463,6 +481,17 @@ void ModelDownloadManager::DownloadCallback(const ModelUpdateCallbackInfo &info)
         case ModelUpgradeStatus::DOWNLOAD_CANCEL:
             ProcessDownloadCancel(modelInfo);
             return;
+        case ModelUpgradeStatus::NO_UPDATE: {
+            // Cloud descriptor reported no newer version; nothing was
+            // transferred. Release the download slot without failing.
+            MMS_LOGI("Model %{public}s already up to date", info.pluginName.c_str());
+            isDownloading_.store(false);
+            auto noUpdateTask = [](const std::string &) {
+                ModelDownloadManager::GetInstance().ExecuteNextDownload();
+            };
+            MMSTimer::GetInstance().StartTimer(EXECUTE_NEXT_DOWNLOAD, SHORT_TIME, noUpdateTask);
+            return;
+        }
         case ModelUpgradeStatus::PACKAGE_TRANS_FAIL:
             ProcessPackageTransFail(modelInfo, ret);
             break;
@@ -475,6 +504,44 @@ void ModelDownloadManager::DownloadCallback(const ModelUpdateCallbackInfo &info)
 
 int32_t ModelDownloadManager::GetModelUpdateInfo(const ModelConfig &modelConfig, ModelDownloadInfo &info)
 {
+    info.SetName(modelConfig.modelName)
+        .SetVersion(modelConfig.modelVersionCode)
+        .SetIsEnabled(modelConfig.modelEnable);
+
+    // Built-in HTTP version check: query the cloud descriptor at versionUrl.
+    if (IsHttpDownload(modelConfig)) {
+        if (modelConfig.versionUrl.empty()) {
+            MMS_LOGI("No versionUrl configured, treat as up to date");
+            return static_cast<int32_t>(MMSError::E_OK);
+        }
+        ModelVersionInfo latest;
+        int32_t httpRet = HttpDownloader::GetInstance().QueryVersion(modelConfig, latest);
+        if (httpRet != static_cast<int32_t>(MMSError::E_OK)) {
+            // A failed check must not block a download triggered by address.
+            return static_cast<int32_t>(MMSError::E_OK);
+        }
+        // Compare against the version actually installed, not the ROM baseline.
+        ModelConfig installedConfig;
+        std::string baseline = modelConfig.modelVersionCode;
+        if (ModelConfigManager::GetInstance().GetInstallModelConfig(modelConfig.modelName, installedConfig) ==
+                static_cast<int32_t>(MMSError::E_OK) &&
+            !installedConfig.modelVersionCode.empty()) {
+            baseline = installedConfig.modelVersionCode;
+        }
+        if (!latest.pluginVersionCode.empty() &&
+            IsCloudVersionNewer(baseline, latest.pluginVersionCode)) {
+            info.SetVersion(latest.pluginVersionCode);
+            info.SetPath(FileUtils::NormalizePath(modelConfig.otaPath + "/" + latest.pluginVersionCode));
+            info.SetStatus(ModelStatus::NEED_UPDATE);
+            auto packageSizeMb = latest.pluginPackageSize / MB_SIZE;
+            if (packageSizeMb > UINT32_MAX) {
+                packageSizeMb = UINT32_MAX;
+            }
+            info.SetModelSize(static_cast<uint32_t>(packageSizeMb));
+        }
+        return static_cast<int32_t>(MMSError::E_OK);
+    }
+
     if (downloadAdapter_ == nullptr) {
         MMS_LOGE("downloadAdapter_ is null");
         return static_cast<int32_t>(MMSError::E_NULL_POINTER);
@@ -486,10 +553,6 @@ int32_t ModelDownloadManager::GetModelUpdateInfo(const ModelConfig &modelConfig,
         MMS_LOGE("CheckModelInfo failed");
         return ret;
     }
-    info.SetName(modelConfig.modelName)
-        // Install model path
-        .SetVersion(modelConfig.modelVersionCode)
-        .SetIsEnabled(modelConfig.modelEnable);
     if (!availableVersions.empty()) {
         info.SetVersion(availableVersions[0].pluginVersionCode);
         info.SetPath(FileUtils::NormalizePath(modelConfig.otaPath + "/" + availableVersions[0].pluginVersionCode));
@@ -737,10 +800,11 @@ int32_t ModelDownloadManager::VerifyZipHash(const std::string &filePath, const s
 
 std::string ModelDownloadManager::GetTargetZipHash(const ModelConfig &modelConfig)
 {
-    // Built-in HTTP downloads do not query the closed-source adapter; no
-    // expected checksum is available in this phase.
+    // Built-in HTTP downloads get the expected checksum from the cloud version
+    // descriptor (applied to config.hash/downloadChecksum). It stays empty when
+    // no descriptor/checksum is available, in which case verification is skipped.
     if (IsHttpDownload(modelConfig)) {
-        return "";
+        return !modelConfig.downloadChecksum.empty() ? modelConfig.downloadChecksum : modelConfig.hash;
     }
     if (downloadAdapter_ == nullptr) {
         MMS_LOGE("downloadAdapter_ is null");
@@ -793,20 +857,21 @@ int32_t ModelDownloadManager::ExecuteDownloadModel(const ModelConfig &config)
         return MMSTimer::GetInstance().StartTimer(config.modelName, SHORT_TIME, task);
     }
 
+    // Network gating shared by both download paths: PLUGIN always requires
+    // Wi-Fi; CLOUD_ROM only requires it when restricted to Wi-Fi. The
+    // built-in HTTP downloader must honor the same policy as the adapter.
+    if (config.updateType == UpdateType::PLUGIN || config.network == NetworkType::NETWORK_ONLY_WIFI) {
+        int32_t networkRet = CommonUtils::CheckWlanState();
+        if (networkRet != static_cast<int32_t>(MMSError::E_OK)) {
+            MMS_LOGE("Network not available for model: %{public}s", config.modelName.c_str());
+            return networkRet;
+        }
+    }
+
     // Built-in open-source HTTP download takes precedence when a real cloud
     // address is configured; otherwise fall back to the closed-source adapter.
     if (IsHttpDownload(config)) {
         return ExecuteHttpDownload(config);
-    }
-
-    // Unified download entry: network check + adapter.Download
-    // PLUGIN always checks wifi; CLOUD_ROM only checks when NETWORK_ONLY_WIFI
-    if (config.updateType == UpdateType::PLUGIN || config.network == NetworkType::NETWORK_ONLY_WIFI) {
-        int32_t ret = CommonUtils::CheckWlanState();
-        if (ret != static_cast<int32_t>(MMSError::E_OK)) {
-            MMS_LOGE("Network not available for model: %{public}s", config.modelName.c_str());
-            return ret;
-        }
     }
 
     auto callback = [](const ModelUpdateCallbackInfo &info) {
@@ -829,7 +894,65 @@ int32_t ModelDownloadManager::ExecuteHttpDownload(const ModelConfig &config)
     auto callback = [](const ModelUpdateCallbackInfo &info) {
         ModelDownloadManager::GetInstance().DownloadCallback(info);
     };
-    return HttpDownloader::GetInstance().Start(config, callback);
+    auto prepare = [](ModelConfig &resolved, const ModelVersionInfo &latest) {
+        return ModelDownloadManager::GetInstance().ApplyCloudVersion(resolved, latest);
+    };
+    return HttpDownloader::GetInstance().Start(config, callback, prepare);
+}
+
+bool ModelDownloadManager::ApplyCloudVersion(ModelConfig &config, const ModelVersionInfo &latest)
+{
+    // No descriptor resolved (no versionUrl, or the check failed): download by
+    // the address/version already configured.
+    if (latest.pluginVersionCode.empty()) {
+        return true;
+    }
+    // An update counts only when the 3-digit major version equals the installed
+    // baseline and the 7-digit minor version is strictly greater.
+    if (!IsCloudVersionNewer(config.installedVersion, latest.pluginVersionCode)) {
+        MMS_LOGI("Cloud version %{public}s is not newer than installed %{public}s, skip",
+            latest.pluginVersionCode.c_str(), config.installedVersion.c_str());
+        return false;
+    }
+
+    config.modelVersionCode = latest.pluginVersionCode;
+    if (!latest.pluginPackageUrl.empty()) {
+        config.downloadUrl = latest.pluginPackageUrl;
+    }
+    config.downloadChecksum = latest.pluginChecksum;
+    config.hash = latest.pluginChecksum;
+    // Recompute the install directory for the new version.
+    if (config.updateType == UpdateType::PLUGIN) {
+        config.downloadPath = FileUtils::NormalizePath(
+            config.otaPath + "/" + config.modelVersionCode + "/");
+    }
+    // Keep the manager's bookkeeping consistent so install uses the new config.
+    UpdateDownloadConfig(config);
+    return true;
+}
+
+bool ModelDownloadManager::IsCloudVersionNewer(const std::string &installed, const std::string &cloud)
+{
+    if (installed.length() != VERSION_LEN || cloud.length() != VERSION_LEN) {
+        MMS_LOGE("Version length check failed, expected length=%{public}d", VERSION_LEN);
+        return false;
+    }
+    auto isAllDigits = [](const std::string &str) {
+        return std::all_of(str.begin(), str.end(), ::isdigit);
+    };
+    if (!isAllDigits(installed) || !isAllDigits(cloud)) {
+        return false;
+    }
+    // The 3-digit major version must be identical.
+    if (cloud.substr(0, MAJOR_VERSION) != installed.substr(0, MAJOR_VERSION)) {
+        return false;
+    }
+    auto installedMinOpt = TryParseInt(installed.substr(MAJOR_VERSION, MINOR_VERSION));
+    auto cloudMinOpt = TryParseInt(cloud.substr(MAJOR_VERSION, MINOR_VERSION));
+    if (!installedMinOpt || !cloudMinOpt) {
+        return false;
+    }
+    return *cloudMinOpt > *installedMinOpt;
 }
 
 int32_t ModelDownloadManager::ExecuteNextDownload()
@@ -887,8 +1010,10 @@ int32_t ModelDownloadManager::ExecuteNextDownload()
 std::string ModelDownloadManager::GetZipFile(const ModelConfig &modelConfig)
 {
     std::string modelName = modelConfig.modelName;
-    std::string modelVersion = modelConfig.modelVersionCode;
-    return FileUtils::NormalizePath(modelConfig.downloadPath + "/" + modelName + ".zip");
+    // HTTP downloads stage the ZIP in the unified package directory; the
+    // adapter path keeps the ZIP next to the install directory.
+    const std::string &dir = modelConfig.packagePath.empty() ? modelConfig.downloadPath : modelConfig.packagePath;
+    return FileUtils::NormalizePath(dir + "/" + modelName + ".zip");
 }
 
 std::string ModelDownloadManager::GetXmlPath(const ModelConfig &modelConfig)

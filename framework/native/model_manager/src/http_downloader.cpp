@@ -22,6 +22,7 @@
 #include <sys/stat.h>
 
 #include <curl/curl.h>
+#include <cJSON.h>
 #include "ffrt.h"
 
 #include "common.h"
@@ -118,6 +119,20 @@ void EmitStatus(TransferContext &ctx, ModelUpgradeStatus status, int progress)
     info.progress = progress;
     ctx.callback(info);
 }
+
+// Keys of the cloud version descriptor returned by versionUrl.
+constexpr const char *VK_VERSION_CODE = "versionCode";
+constexpr const char *VK_PACKAGE_URL = "packageUrl";
+constexpr const char *VK_CHECKSUM = "checksum";
+constexpr const char *VK_PACKAGE_SIZE = "packageSize";
+
+size_t BodyWriteCallback(char *data, size_t size, size_t nmemb, void *userData)
+{
+    auto *body = static_cast<std::string *>(userData);
+    size_t length = size * nmemb;
+    body->append(data, length);
+    return length;
+}
 }  // namespace
 
 HttpDownloader &HttpDownloader::GetInstance()
@@ -126,9 +141,72 @@ HttpDownloader &HttpDownloader::GetInstance()
     return instance;
 }
 
+int32_t HttpDownloader::QueryVersion(const ModelConfig &config, ModelVersionInfo &latest)
+{
+    latest = ModelVersionInfo{};
+    if (config.versionUrl.empty()) {
+        return static_cast<int32_t>(MMSError::E_INVALID_PARAM);
+    }
+
+    CURL *handle = curl_easy_init();
+    if (handle == nullptr) {
+        MMS_LOGE("curl_easy_init failed for version query");
+        return static_cast<int32_t>(MMSError::MANAGE_E_CLOUD_ROM_CHECK_VERSION_FAILED);
+    }
+
+    std::string body;
+    long responseCode = 0;
+    curl_easy_setopt(handle, CURLOPT_URL, config.versionUrl.c_str());
+    curl_easy_setopt(handle, CURLOPT_WRITEFUNCTION, BodyWriteCallback);
+    curl_easy_setopt(handle, CURLOPT_WRITEDATA, &body);
+    curl_easy_setopt(handle, CURLOPT_FOLLOWLOCATION, 1L);
+    curl_easy_setopt(handle, CURLOPT_MAXREDIRS, 5L);
+    curl_easy_setopt(handle, CURLOPT_CONNECTTIMEOUT, static_cast<long>(CONNECT_TIMEOUT_SECONDS));
+    curl_easy_setopt(handle, CURLOPT_FAILONERROR, 1L);
+
+    CURLcode code = curl_easy_perform(handle);
+    curl_easy_getinfo(handle, CURLINFO_RESPONSE_CODE, &responseCode);
+    curl_easy_cleanup(handle);
+    if (code != CURLE_OK || responseCode != HTTP_OK || body.empty()) {
+        MMS_LOGE("Query version failed, code: %{public}d, http: %{public}ld",
+            static_cast<int>(code), responseCode);
+        return static_cast<int32_t>(MMSError::MANAGE_E_CLOUD_ROM_CHECK_VERSION_FAILED);
+    }
+
+    cJSON *root = cJSON_Parse(body.c_str());
+    if (root == nullptr) {
+        MMS_LOGE("Parse version descriptor failed");
+        return static_cast<int32_t>(MMSError::MANAGE_E_JSON_PARSE_ERROR);
+    }
+
+    int32_t ret = static_cast<int32_t>(MMSError::E_OK);
+    const cJSON *version = cJSON_GetObjectItemCaseSensitive(root, VK_VERSION_CODE);
+    const cJSON *packageUrl = cJSON_GetObjectItemCaseSensitive(root, VK_PACKAGE_URL);
+    const cJSON *checksum = cJSON_GetObjectItemCaseSensitive(root, VK_CHECKSUM);
+    const cJSON *packageSize = cJSON_GetObjectItemCaseSensitive(root, VK_PACKAGE_SIZE);
+    if (!cJSON_IsString(version) || !cJSON_IsString(packageUrl)) {
+        MMS_LOGE("Version descriptor missing required fields");
+        ret = static_cast<int32_t>(MMSError::MANAGE_E_MISSING_REQUIRED_FIELD);
+    } else {
+        latest.pluginName = config.modelName;
+        latest.pluginVersionCode = version->valuestring;
+        latest.pluginVersionId = version->valuestring;
+        latest.pluginPackageUrl = packageUrl->valuestring;
+        if (cJSON_IsString(checksum)) {
+            latest.pluginChecksum = checksum->valuestring;
+        }
+        if (cJSON_IsNumber(packageSize) && packageSize->valuedouble >= 0) {
+            latest.pluginPackageSize = static_cast<uint64_t>(packageSize->valuedouble);
+        }
+    }
+    cJSON_Delete(root);
+    return ret;
+}
+
 std::string HttpDownloader::GetZipPath(const ModelConfig &config) const
 {
-    return FileUtils::NormalizePath(config.downloadPath + "/" + config.modelName + ".zip");
+    const std::string &dir = config.packagePath.empty() ? config.downloadPath : config.packagePath;
+    return FileUtils::NormalizePath(dir + "/" + config.modelName + ".zip");
 }
 
 std::string HttpDownloader::GetPartPath(const ModelConfig &config) const
@@ -136,10 +214,11 @@ std::string HttpDownloader::GetPartPath(const ModelConfig &config) const
     return GetZipPath(config) + PART_SUFFIX;
 }
 
-int32_t HttpDownloader::Start(const ModelConfig &config, const ModelDownloadCallback &callback)
+int32_t HttpDownloader::Start(const ModelConfig &config, const ModelDownloadCallback &callback,
+                              const HttpPrepareCallback &prepare)
 {
-    if (config.downloadUrl.empty() || config.downloadPath.empty()) {
-        MMS_LOGE("Missing downloadUrl or downloadPath for model");
+    if (config.downloadUrl.empty() || config.downloadPath.empty() || config.packagePath.empty()) {
+        MMS_LOGE("Missing downloadUrl, downloadPath or packagePath for model");
         return static_cast<int32_t>(MMSError::E_INVALID_PARAM);
     }
     {
@@ -160,8 +239,49 @@ int32_t HttpDownloader::Start(const ModelConfig &config, const ModelDownloadCall
         return static_cast<int32_t>(MMSError::MANAGE_E_MODEL_DOWNLOAD_FAILED);
     }
     static ffrt::queue queue(MMS_HTTP_QUEUE);
-    queue.submit([this, config, callback]() { this->RunDownload(config, callback); });
+    // The whole resolve-then-download chain runs on the dedicated queue, so
+    // the IPC caller returns immediately and never blocks on network I/O.
+    queue.submit([this, config, callback, prepare]() {
+        this->RunResolveAndDownload(config, callback, prepare);
+    });
     return static_cast<int32_t>(MMSError::E_OK);
+}
+
+void HttpDownloader::RunResolveAndDownload(ModelConfig config, ModelDownloadCallback callback,
+                                           HttpPrepareCallback prepare)
+{
+    TransferContext notify;
+    notify.config = &config;
+    notify.callback = callback;
+
+    ModelVersionInfo latest;
+    bool hasDescriptor = false;
+    if (!config.versionUrl.empty()) {
+        if (QueryVersion(config, latest) == static_cast<int32_t>(MMSError::E_OK)) {
+            hasDescriptor = true;
+        } else {
+            // A failed check must not block a download triggered by address.
+            MMS_LOGW("Version query failed, fall back to configured address");
+        }
+    }
+
+    // Let the manager apply the resolved descriptor and decide whether the
+    // cloud version is a real update. When there is no prepare hook (e.g. an
+    // internal direct call), proceed as before.
+    bool shouldDownload = true;
+    if (prepare != nullptr) {
+        shouldDownload = prepare(config, hasDescriptor ? latest : ModelVersionInfo{});
+    }
+    if (!shouldDownload) {
+        std::lock_guard<std::mutex> lock(mutex_);
+        if (activeModel_ == config.modelName) {
+            activeModel_.clear();
+        }
+        EmitStatus(notify, ModelUpgradeStatus::NO_UPDATE, 0);
+        return;
+    }
+
+    RunDownload(config, callback);
 }
 
 int32_t HttpDownloader::Pause(const ModelConfig &config)
@@ -232,8 +352,8 @@ void HttpDownloader::RunDownload(ModelConfig config, ModelDownloadCallback callb
 
 int32_t HttpDownloader::PerformTransfer(const ModelConfig &config, const ModelDownloadCallback &callback)
 {
-    if (!FileUtils::CreateDirectory(config.downloadPath, MODEL_FILE_DIR_PERMISSION)) {
-        MMS_LOGE("Create download directory failed");
+    if (!FileUtils::CreateDirectory(config.packagePath, MODEL_FILE_DIR_PERMISSION)) {
+        MMS_LOGE("Create package staging directory failed");
         return static_cast<int32_t>(MMSError::E_DIRECTORY_CREATE_FAILED);
     }
 

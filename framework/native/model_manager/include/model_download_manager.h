@@ -102,6 +102,11 @@ private:
     int32_t ExecuteDownloadModel(const ModelConfig &config);
     bool IsHttpDownload(const ModelConfig &config) const;
     int32_t ExecuteHttpDownload(const ModelConfig &config);
+    // Applies the cloud descriptor to the resolved config (version/url/checksum)
+    // and decides whether the cloud version is a real update.
+    bool ApplyCloudVersion(ModelConfig &config, const ModelVersionInfo &latest);
+    bool IsCloudVersionNewer(const std::string &installed, const std::string &cloud);
+    void UpdateDownloadConfig(const ModelConfig &config);
     int32_t FindDownloadConfig(const std::string &modelName, ModelConfig &config);
     void ProcessWifiConnected();
     void ProcessWifiDisConnected();

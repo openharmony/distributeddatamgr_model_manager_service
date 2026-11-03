@@ -406,11 +406,26 @@ int32_t ModelFileManager::DownloadModelInner(const ModelDownloadInfo &info, bool
 
     ModelDownloadInfo modelInfo(info.GetName());
 
-    // Models with a configured downloadUrl are downloaded directly by address
-    // and do not need a cloud version query; the configured modelVersionCode
-    // is the target version.
+    // HTTP models resolve the target version asynchronously on the downloader
+    // worker (via versionUrl). Here we only record the installed baseline used
+    // for the "is the cloud version newer" comparison; the actual version
+    // query never blocks this IPC call.
     bool isHttpDownload = !romConfig.downloadUrl.empty();
     if (isHttpDownload) {
+        ModelConfig installedConfig;
+        int32_t installedRet =
+            ModelConfigManager::GetInstance().GetInstallModelConfig(info.GetName(), installedConfig);
+        // E_OK = OTA/preinstalled model found; NOT_PRE_INSTALL = supported ROM
+        // model not yet downloaded. Both populate installedConfig.
+        if (installedRet == static_cast<int32_t>(MMSError::E_OK) ||
+            installedRet == static_cast<int32_t>(MMSError::MANAGE_E_MODEL_NOT_PRE_INSTALL)) {
+            romConfig.installedVersion = installedConfig.modelVersionCode;
+        }
+        if (romConfig.installedVersion.empty()) {
+            romConfig.installedVersion = romConfig.modelVersionCode;
+        }
+        // The running target starts at the configured version; the cloud
+        // descriptor may overwrite it inside the async prepare step.
         modelNewVersions_[info.GetName()] = romConfig.modelVersionCode;
     } else if (modelNewVersions_[info.GetName()].empty() && !CheckModelNeedUpdate(modelInfo)) {
         MMS_LOGE("No new version model to download");
@@ -437,6 +452,11 @@ int32_t ModelFileManager::DownloadModelInner(const ModelDownloadInfo &info, bool
             int32_t ret = GetCloudRomDownloadPath(romConfig.modelName, romConfig.downloadPath);
             MMS_CHECK_RETURN_LOGE(ret == static_cast<int32_t>(MMSError::E_OK), ret, "Product version is empty");
         }
+    if (isHttpDownload) {
+        // ZIP is staged in the unified models directory, then extracted into
+        // the model-specific downloadPath above.
+        romConfig.packagePath = FileUtils::NormalizePath(MMS_MODEL_PACKAGE_PATH);
+    }
     MMS_LOGI("[DownloadModel] currentStatus = %{public}d, skipAuth = %{public}d", currentStatus, skipAuth);
     if (currentStatus == ModelStatus::UNDOWNLOADED || currentStatus == ModelStatus::READY ||
         currentStatus == ModelStatus::NEED_UPDATE) {
@@ -524,6 +544,21 @@ int32_t ModelFileManager::Resume(const ModelDownloadInfo &info)
     } else {
         int32_t ret = GetCloudRomDownloadPath(romConfig.modelName, romConfig.downloadPath);
         MMS_CHECK_RETURN_LOGE(ret == static_cast<int32_t>(MMSError::E_OK), ret, "Product version is empty");
+    }
+    if (!romConfig.downloadUrl.empty()) {
+        // Keep the ZIP staging directory consistent with DownloadModelInner.
+        romConfig.packagePath = FileUtils::NormalizePath(MMS_MODEL_PACKAGE_PATH);
+        // Provide the installed baseline for the async update comparison.
+        ModelConfig installedConfig;
+        int32_t installedRet =
+            ModelConfigManager::GetInstance().GetInstallModelConfig(info.GetName(), installedConfig);
+        if (installedRet == static_cast<int32_t>(MMSError::E_OK) ||
+            installedRet == static_cast<int32_t>(MMSError::MANAGE_E_MODEL_NOT_PRE_INSTALL)) {
+            romConfig.installedVersion = installedConfig.modelVersionCode;
+        }
+        if (romConfig.installedVersion.empty()) {
+            romConfig.installedVersion = romConfig.modelVersionCode;
+        }
     }
     ret = ModelDownloadManager::GetInstance().Resume(romConfig);
     MMS_CHECK_RETURN_LOGE(ret == static_cast<int32_t>(MMSError::E_OK), ret, "Resume model failed");

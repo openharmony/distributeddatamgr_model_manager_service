@@ -24,6 +24,9 @@ namespace OHOS {
 namespace ModelManagerService {
 
 const std::string MMS_SERVICE_BOX_PATH = "/data/service/el1/public/dcas_service/";
+// Unified staging directory for downloaded model ZIP packages. The package is
+// downloaded here first and then extracted into the model-specific directory.
+const std::string MMS_MODEL_PACKAGE_PATH = MMS_SERVICE_BOX_PATH + "models/";
 const std::string PERMISSION_MMS_OTA = "ohos.permission.DCAS_OTA_PERMISSION";
 const std::string PERMISSION_MMS_RUNTIME = "ohos.permission.DCAS_RUN_MODEL";
 const std::string PERMISSION_MMS_AUTH_MODEL = "ohos.permission.AUTH_MODEL_DOWNLOAD";

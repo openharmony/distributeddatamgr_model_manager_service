@@ -57,6 +57,16 @@ struct ModelConfig {
     // for future version/checksum queries.
     std::string downloadUrl = "";
     std::string versionUrl = "";
+    // Runtime-only staging path of the downloaded ZIP package (unified under
+    // MMS_MODEL_PACKAGE_PATH). Not serialized into the config files; the ZIP
+    // is downloaded here then extracted into downloadPath.
+    std::string packagePath = "";
+    // Runtime-only version baseline currently installed on the device, used to
+    // decide whether the cloud descriptor is a real update. Not serialized.
+    std::string installedVersion = "";
+    // Runtime-only expected SHA256 of the whole ZIP, returned by the cloud
+    // version descriptor and used for package verification. Not serialized.
+    std::string downloadChecksum = "";
     std::vector<std::string> modelFiles;
     std::vector<std::string> usingServices;
     bool modelEnable = false;
