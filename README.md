@@ -13,7 +13,7 @@ MMS consists of two main layers:
 - **Framework layer**: a C++ innerkit that exposes interfaces to system services. It communicates with the MMS SA over IPC to initiate download, update and pause/resume requests.
 - **System service layer**: an independent system service responsible for SA life-cycle management, common-event subscription and permission verification. It performs the actual work through the framework-layer download, file, config and authorization managers, and integrates with differentiated download and runtime implementations through standardized adapter interfaces.
 
-The SA runs in an independent process named `dcas_service`: it starts at boot, exits 60 seconds after the last service delivery, and is automatically brought up on demand.
+The SA runs in an independent process named `dcas_service`. It starts with the system, exits automatically after being idle for 60 seconds, and is started again on demand when a new request arrives.
 
 ## Directory Structure
 
