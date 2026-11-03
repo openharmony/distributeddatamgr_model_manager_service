@@ -48,6 +48,8 @@ constexpr const char* KEY_ROM_INSTALL = "romInstall";
 constexpr const char* KEY_MODEL_TYPE = "modelType";
 constexpr const char* KEY_UPDATE_TYPE = "updateType";
 constexpr const char* KEY_IDLE_DOWNLOAD = "idleDownload";
+constexpr const char* KEY_DOWNLOAD_URL = "downloadUrl";
+constexpr const char* KEY_VERSION_URL = "versionUrl";
 
 constexpr const char* MMS_MODEL_LIST_PATH = "/system/etc/dcas/dcas_model_list.json";
 constexpr const char* OTA_MODEL_LIST = "model_ota_config.json";
@@ -434,6 +436,16 @@ int32_t ModelConfigManager::ParseSingleModel(const cJSON *modelItemJson, ModelCo
     AssignModelFields(modelName, otaPath, romPath, modelVersionCode, modelEnable, serviceName,
         cloudVersion, romInstall, modelType, updateType, idleDownload, modelConfig);
 
+    // Optional cloud endpoints; absence is allowed (falls back to download adapter).
+    const cJSON *downloadUrl = cJSON_GetObjectItemCaseSensitive(modelItemJson, KEY_DOWNLOAD_URL);
+    if (IsValidString(downloadUrl)) {
+        modelConfig.downloadUrl = downloadUrl->valuestring;
+    }
+    const cJSON *versionUrl = cJSON_GetObjectItemCaseSensitive(modelItemJson, KEY_VERSION_URL);
+    if (IsValidString(versionUrl)) {
+        modelConfig.versionUrl = versionUrl->valuestring;
+    }
+
     ParseStringArray(modelFiles, modelConfig.modelFiles);
     ParseStringArray(usingServices, modelConfig.usingServices);
     if (modelConfig.modelName.empty() || modelConfig.otaPath.empty() || modelConfig.modelFiles.empty()) {
@@ -805,6 +817,15 @@ int32_t ModelConfigManager::AddModelFieldsToJson(cJSON *modelJson, const ModelCo
     if (!addStr(KEY_UPDATE_TYPE,
                 modelConfig.updateType == UpdateType::CLOUD_ROM ? UPDATE_TYPE_CLOUD_ROM : UPDATE_TYPE_PLUGIN)) {
         MMS_LOGE("Add updateType to json object failed.");
+        goto EXIT_ERR;
+    }
+
+    if (!modelConfig.downloadUrl.empty() && !addStr(KEY_DOWNLOAD_URL, modelConfig.downloadUrl)) {
+        MMS_LOGE("Add downloadUrl to json object failed.");
+        goto EXIT_ERR;
+    }
+    if (!modelConfig.versionUrl.empty() && !addStr(KEY_VERSION_URL, modelConfig.versionUrl)) {
+        MMS_LOGE("Add versionUrl to json object failed.");
         goto EXIT_ERR;
     }
 

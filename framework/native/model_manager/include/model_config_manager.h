@@ -51,6 +51,12 @@ struct ModelConfig {
     std::string serviceName;
     std::string cloudVersion;
     std::string downloadPath = "";
+    // Optional cloud endpoints. When downloadUrl is set, the service downloads
+    // the model package directly over HTTP(S) via the built-in downloader
+    // instead of the closed-source download adapter. versionUrl is reserved
+    // for future version/checksum queries.
+    std::string downloadUrl = "";
+    std::string versionUrl = "";
     std::vector<std::string> modelFiles;
     std::vector<std::string> usingServices;
     bool modelEnable = false;

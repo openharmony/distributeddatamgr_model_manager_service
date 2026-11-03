@@ -104,6 +104,7 @@ ohos_shared_library("mms_service") {
     "${mms_frameworks_native_path}/model_manager/src/model_file_manager.cpp",
     "${mms_frameworks_native_path}/model_manager/src/model_status_manager.cpp",
     "${mms_frameworks_native_path}/model_manager/src/model_download_manager.cpp",
+    "${mms_frameworks_native_path}/model_manager/src/http_downloader.cpp",
     "${mms_frameworks_native_path}/model_auth_manager/src/model_auth_manager.cpp",
     "${mms_frameworks_native_path}/model_auth_manager/src/dialog_connection.cpp",
   ]
@@ -145,6 +146,7 @@ ohos_shared_library("mms_service") {
     "preferences:native_preferences",
     "cJSON:cjson",
     "libxml2:libxml2",
+    "curl:curl_shared",
   ]
 
   configs = [

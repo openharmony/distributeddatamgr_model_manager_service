@@ -414,6 +414,7 @@ ohos_unittest("ModelDownloadManagerTest") {
   sources = [
     "model_download_manager_test.cpp",
     "${mms_frameworks_native_path}/model_manager/src/model_download_manager.cpp",
+    "${mms_frameworks_native_path}/model_manager/src/http_downloader.cpp",
     "${mms_frameworks_native_path}/model_manager/src/model_status_manager.cpp",
     "${mms_frameworks_native_path}/model_manager/src/model_config_manager.cpp",
     "${mms_frameworks_native_path}/model_manager/src/model_xml_parser.cpp",
@@ -457,6 +458,7 @@ ohos_unittest("ModelDownloadManagerTest") {
     "zlib:shared_libz",
     "libxml2:libxml2",
     "openssl:libcrypto_shared",
+    "curl:curl_shared",
   ]
 }
 
@@ -479,6 +481,7 @@ ohos_unittest("ModelDownloadManagerMockTest") {
     "model_download_manager_mock_test.cpp",
     "mock/model_download_manager_mock.cpp",
     "${mms_frameworks_native_path}/model_manager/src/model_download_manager.cpp",
+    "${mms_frameworks_native_path}/model_manager/src/http_downloader.cpp",
     "${mms_utils_path}/src/file_utils.cpp",
     "${mms_utils_path}/src/mms_sha256_hasher.cpp",
     "${mms_utils_path}/src/mms_zip_extractor.cpp",
@@ -525,6 +528,7 @@ ohos_unittest("ModelDownloadManagerMockTest") {
     "ability_runtime:wantagent_innerkits",
     "time_service:time_client",
     "power_manager:powermgr_client",
+    "curl:curl_shared",
   ]
 }
 

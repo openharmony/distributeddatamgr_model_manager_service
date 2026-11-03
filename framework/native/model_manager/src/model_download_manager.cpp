@@ -305,8 +305,15 @@ void ModelDownloadManager::ProcessDownloadSuccess(ModelDownloadInfo &modelInfo, 
         }
     }
 
-    if (downloadConfig.updateType == UpdateType::PLUGIN) {
+    if (downloadConfig.updateType == UpdateType::PLUGIN || IsHttpDownload(downloadConfig)) {
         auto task = [this, downloadConfig](const std::string &name) {
+            // Built-in HTTP download already produced the zip at the final
+            // path: go straight to verification/extraction instead of the
+            // adapter's copy step.
+            if (IsHttpDownload(downloadConfig)) {
+                this->InstallModel(downloadConfig);
+                return;
+            }
             this->CopyModel(downloadConfig);
         };
         MMSTimer::GetInstance().StartTimer(EXECUTE_NEXT_DOWNLOAD, SHORT_TIME, task);
@@ -554,13 +561,20 @@ int32_t ModelDownloadManager::VerifyAndExtractModel(const ModelConfig &modelConf
         MMS_LOGE("Create directory failed.");
         return static_cast<int32_t>(MMSError::E_DIRECTORY_CREATE_FAILED);
     }
-    // 3. check hash
+    // 3. check hash. When no expected checksum is available (e.g. a built-in
+    //    HTTP download without a version query), skip verification rather than
+    //    comparing against an empty string.
     std::string zipHash = GetTargetZipHash(modelConfig);
-    int32_t ret = VerifyZipHash(zipFile, zipHash);
-    if (ret != static_cast<int32_t>(MMSError::E_OK)) {
-        MMS_LOGE("ZIP hash verification failed for model: %{public}s", modelConfig.modelName.c_str());
-        return ret;
+    if (!zipHash.empty()) {
+        int32_t hashRet = VerifyZipHash(zipFile, zipHash);
+        if (hashRet != static_cast<int32_t>(MMSError::E_OK)) {
+            MMS_LOGE("ZIP hash verification failed for model: %{public}s", modelConfig.modelName.c_str());
+            return hashRet;
+        }
+    } else {
+        MMS_LOGI("No expected hash provided, skip ZIP verification");
     }
+    int32_t ret = static_cast<int32_t>(MMSError::E_OK);
     // 4. ExtractZip
     ret = zipExtractor_.ExtractZip(zipFile, modelConfig.downloadPath, MAX_EXTRACT_SIZE);
     if (ret != static_cast<int32_t>(MMSError::E_OK)) {
@@ -623,6 +637,9 @@ int32_t ModelDownloadManager::VerifyXmlAndInstallModel(const ModelConfig &newCon
 int32_t ModelDownloadManager::Cancel(const ModelConfig &modelConfig)
 {
     RemovePendingDownload(modelConfig.modelName);
+    if (IsHttpDownload(modelConfig)) {
+        return HttpDownloader::GetInstance().Cancel(modelConfig);
+    }
     if (downloadAdapter_ == nullptr) {
         MMS_LOGE("downloadAdapter_ is null");
         return static_cast<int32_t>(MMSError::E_NULL_POINTER);
@@ -645,6 +662,9 @@ int32_t ModelDownloadManager::Pause(const ModelConfig &modelConfig)
 {
     MMS_LOGI("Pause modelName:%{public}s", modelConfig.modelName.c_str());
     RemovePendingDownload(modelConfig.modelName);
+    if (IsHttpDownload(modelConfig)) {
+        return HttpDownloader::GetInstance().Pause(modelConfig);
+    }
     if (downloadAdapter_ == nullptr) {
         MMS_LOGE("downloadAdapter_ is null");
         return static_cast<int32_t>(MMSError::E_NULL_POINTER);
@@ -717,6 +737,11 @@ int32_t ModelDownloadManager::VerifyZipHash(const std::string &filePath, const s
 
 std::string ModelDownloadManager::GetTargetZipHash(const ModelConfig &modelConfig)
 {
+    // Built-in HTTP downloads do not query the closed-source adapter; no
+    // expected checksum is available in this phase.
+    if (IsHttpDownload(modelConfig)) {
+        return "";
+    }
     if (downloadAdapter_ == nullptr) {
         MMS_LOGE("downloadAdapter_ is null");
         return "";
@@ -768,6 +793,12 @@ int32_t ModelDownloadManager::ExecuteDownloadModel(const ModelConfig &config)
         return MMSTimer::GetInstance().StartTimer(config.modelName, SHORT_TIME, task);
     }
 
+    // Built-in open-source HTTP download takes precedence when a real cloud
+    // address is configured; otherwise fall back to the closed-source adapter.
+    if (IsHttpDownload(config)) {
+        return ExecuteHttpDownload(config);
+    }
+
     // Unified download entry: network check + adapter.Download
     // PLUGIN always checks wifi; CLOUD_ROM only checks when NETWORK_ONLY_WIFI
     if (config.updateType == UpdateType::PLUGIN || config.network == NetworkType::NETWORK_ONLY_WIFI) {
@@ -786,6 +817,19 @@ int32_t ModelDownloadManager::ExecuteDownloadModel(const ModelConfig &config)
         return static_cast<int32_t>(MMSError::E_NULL_POINTER);
     }
     return downloadAdapter_->Download(config, callback);
+}
+
+bool ModelDownloadManager::IsHttpDownload(const ModelConfig &config) const
+{
+    return !config.downloadUrl.empty();
+}
+
+int32_t ModelDownloadManager::ExecuteHttpDownload(const ModelConfig &config)
+{
+    auto callback = [](const ModelUpdateCallbackInfo &info) {
+        ModelDownloadManager::GetInstance().DownloadCallback(info);
+    };
+    return HttpDownloader::GetInstance().Start(config, callback);
 }
 
 int32_t ModelDownloadManager::ExecuteNextDownload()

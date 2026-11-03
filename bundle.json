@@ -28,6 +28,7 @@
         "common_event_service",
         "cJSON",
         "c_utils",
+        "curl",
         "data_share",
         "ffrt",
         "hilog",

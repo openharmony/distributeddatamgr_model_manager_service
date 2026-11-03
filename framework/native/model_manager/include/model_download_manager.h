@@ -22,6 +22,7 @@
 #include "mms_event_subscriber.h"
 #include "mms_ffrt.h"
 #include "mms_zip_extractor.h"
+#include "http_downloader.h"
 #include "i_model_download_adapter.h"
 #include "model_config_manager.h"
 #include "model_xml_parser.h"
@@ -99,6 +100,8 @@ private:
     void ProcessPackageTransFail(ModelDownloadInfo &modelInfo, int32_t &ret);
     void ProcessUnknownStatus(int32_t infoStatus, int32_t &ret);
     int32_t ExecuteDownloadModel(const ModelConfig &config);
+    bool IsHttpDownload(const ModelConfig &config) const;
+    int32_t ExecuteHttpDownload(const ModelConfig &config);
     int32_t FindDownloadConfig(const std::string &modelName, ModelConfig &config);
     void ProcessWifiConnected();
     void ProcessWifiDisConnected();

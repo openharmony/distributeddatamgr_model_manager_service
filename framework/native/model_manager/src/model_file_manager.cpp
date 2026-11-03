@@ -406,7 +406,13 @@ int32_t ModelFileManager::DownloadModelInner(const ModelDownloadInfo &info, bool
 
     ModelDownloadInfo modelInfo(info.GetName());
 
-    if (modelNewVersions_[info.GetName()].empty() && !CheckModelNeedUpdate(modelInfo)) {
+    // Models with a configured downloadUrl are downloaded directly by address
+    // and do not need a cloud version query; the configured modelVersionCode
+    // is the target version.
+    bool isHttpDownload = !romConfig.downloadUrl.empty();
+    if (isHttpDownload) {
+        modelNewVersions_[info.GetName()] = romConfig.modelVersionCode;
+    } else if (modelNewVersions_[info.GetName()].empty() && !CheckModelNeedUpdate(modelInfo)) {
         MMS_LOGE("No new version model to download");
         return static_cast<int32_t>(MMSError::MANAGE_E_MODEL_NO_NEW_VERSION);
     }
