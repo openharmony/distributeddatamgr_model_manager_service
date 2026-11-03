@@ -8,10 +8,12 @@
 
 ![模型管理服务架构图](figures/model_manager_service_architecture.png)
 
-模型管理服务主要由模型管理客户端与模型管理服务端两部分组成：
+模型管理服务主要由框架层与系统服务层两部分组成：
 
-- **模型管理客户端**：以 innerkit（C++）形式对系统服务提供接口；通过 IPC 与模型管理 SA 通信，发起模型的下载、更新、暂停/恢复等请求。
-- **模型管理服务端（SA）**：作为独立系统服务运行，负责 SA 生命周期管理、公共事件订阅与权限校验；通过框架层的下载管理、文件管理、配置管理与鉴权管理等模块完成具体业务，并经标准化适配器接口对接差异化的下载与运行时实现。
+- **框架层**：以 innerkit（C++）形式对系统服务提供接口；通过 IPC 与模型管理 SA 通信，发起模型的下载、更新、暂停/恢复等请求。
+- **系统服务层**：作为独立系统服务运行，负责 SA 生命周期管理、公共事件订阅与权限校验；通过框架层的下载管理、文件管理、配置管理与鉴权管理等模块完成具体业务，并经标准化适配器接口对接差异化的下载与运行时实现。
+
+该 SA 运行在名为 `dcas_service` 的独立进程中：随系统开机启动，若连续 60s 无业务交互则自动退出，待有请求时再按需拉起。
 
 ## 目录
 
@@ -86,6 +88,7 @@
 
 ```c++
 #include "mms_client.h"
+#include "mms_error_code.h"
 #include "model_download_info.h"
 
 using namespace OHOS::ModelManagerService;
@@ -118,6 +121,7 @@ client.GetInstallInfo("demo_model", installInfo);
 注册状态回调以监听下载进度与安装结果：
 
 ```c++
+#include "mms_error_code.h"
 #include "mms_model_status_callback.h"
 
 class ModelStatusCallbackImpl : public IModelStatusCallback {

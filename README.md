@@ -8,10 +8,12 @@ Model Manager Service (MMS) is a functional component of the OpenHarmony distrib
 
 ![Model Manager Service architecture](figures/model_manager_service_architecture.png)
 
-MMS consists of two main parts:
+MMS consists of two main layers:
 
-- **Model Manager Client**: a C++ innerkit that exposes interfaces to system services. It communicates with the MMS SA over IPC to initiate download, update and pause/resume requests.
-- **Model Manager Server (SA)**: an independent system service responsible for SA life-cycle management, common-event subscription and permission verification. It performs the actual work through the framework-layer download, file, config and authorization managers, and integrates with differentiated download and runtime implementations through standardized adapter interfaces.
+- **Framework layer**: a C++ innerkit that exposes interfaces to system services. It communicates with the MMS SA over IPC to initiate download, update and pause/resume requests.
+- **System service layer**: an independent system service responsible for SA life-cycle management, common-event subscription and permission verification. It performs the actual work through the framework-layer download, file, config and authorization managers, and integrates with differentiated download and runtime implementations through standardized adapter interfaces.
+
+The SA runs in an independent process named `dcas_service`. It starts with the system, exits automatically after being idle for 60 seconds, and is started again on demand when a new request arrives.
 
 ## Directory Structure
 
@@ -86,6 +88,7 @@ MMS is a C++ innerkit. System services can call it through the `MMSClient` singl
 
 ```c++
 #include "mms_client.h"
+#include "mms_error_code.h"
 #include "model_download_info.h"
 
 using namespace OHOS::ModelManagerService;
@@ -118,6 +121,7 @@ client.GetInstallInfo("demo_model", installInfo);
 Register a status callback to observe download progress and install results:
 
 ```c++
+#include "mms_error_code.h"
 #include "mms_model_status_callback.h"
 
 class ModelStatusCallbackImpl : public IModelStatusCallback {
