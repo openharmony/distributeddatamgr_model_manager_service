@@ -86,6 +86,7 @@
 
 ```c++
 #include "mms_client.h"
+#include "mms_error_code.h"
 #include "model_download_info.h"
 
 using namespace OHOS::ModelManagerService;
@@ -118,6 +119,7 @@ client.GetInstallInfo("demo_model", installInfo);
 注册状态回调以监听下载进度与安装结果：
 
 ```c++
+#include "mms_error_code.h"
 #include "mms_model_status_callback.h"
 
 class ModelStatusCallbackImpl : public IModelStatusCallback {

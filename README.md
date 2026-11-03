@@ -86,6 +86,7 @@ MMS is a C++ innerkit. System services can call it through the `MMSClient` singl
 
 ```c++
 #include "mms_client.h"
+#include "mms_error_code.h"
 #include "model_download_info.h"
 
 using namespace OHOS::ModelManagerService;
@@ -118,6 +119,7 @@ client.GetInstallInfo("demo_model", installInfo);
 Register a status callback to observe download progress and install results:
 
 ```c++
+#include "mms_error_code.h"
 #include "mms_model_status_callback.h"
 
 class ModelStatusCallbackImpl : public IModelStatusCallback {
