@@ -14,7 +14,7 @@
 on post-fs-data
     start dcas_service
 
-service dcas_service /system/bin/sa_main /system/profile/dcas_service.json
+service dcas_service /system/bin/sa_main /system/profile/mms_service.json
     class z_core
     user system
     group system shell
