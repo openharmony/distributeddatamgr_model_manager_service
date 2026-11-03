@@ -13,6 +13,8 @@ MMS consists of two main layers:
 - **Framework layer**: a C++ innerkit that exposes interfaces to system services. It communicates with the MMS SA over IPC to initiate download, update and pause/resume requests.
 - **System service layer**: an independent system service responsible for SA life-cycle management, common-event subscription and permission verification. It performs the actual work through the framework-layer download, file, config and authorization managers, and integrates with differentiated download and runtime implementations through standardized adapter interfaces.
 
+The SA runs in an independent process named `dcas_service` and is started on demand: `run-on-create` is `false`, so the process is not created at boot. It is started when a client first accesses SA 66524, or when the `usual.event.BOOT_COMPLETED` common event is received (see `etc/sa_profile/mms_service.json`; on-demand startup is enabled with `ondemand=true` in `etc/init/mms_service.cfg`). When it becomes idle with no active deployment, pending authentication or queued task, the SA is automatically unloaded and re-created on the next request.
+
 ## Directory Structure
 
 ```
