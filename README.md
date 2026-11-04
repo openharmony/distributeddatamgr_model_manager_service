@@ -88,8 +88,14 @@ Model download interfaces are protected by a system permission. Each interface v
 
 The service obtains all model metadata and packages from an HTTPS model server:
 
-- **Server descriptor** (shipped in the image, read-only):
-  `/system/etc/cloud_config/mms_cloud_server.json`, containing `serverBaseUrl`.
+- **Server descriptor**: the source file
+  `code/foundation/distributeddatamgr/model_manager_service/etc/cloud_config/mms_cloud_server.json`
+  is built into the image and installed read-only on the device at
+  `/system/etc/cloud_config/mms_cloud_server.json`. It is the only place that
+  tells the service where the model server is: it contains a single
+  `serverBaseUrl` field, and every other address (support list, version
+  descriptors and packages) is derived by joining onto it. Edit this file to
+  switch the device to a different model server.
 - **Support list**: `<serverBaseUrl>support_models.json`. Each entry carries
   `modelName`, `enable`, `supportVersions` and `updateType` (`"HTTPS"`).
 - **Version descriptor**: `models/<modelName>/v<major>/version.json`, with
