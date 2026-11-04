@@ -462,12 +462,21 @@ HWTEST_F(FileUtilTest, IsValidFileName001, TestSize.Level1)
 HWTEST_F(FileUtilTest, GetFileSize001, TestSize.Level1)
 {
     MMS_LOGI("GetFileSize001 begin");
-    uint64_t size = FileUtils::GetFileSize(MMS_SERVICE_BOX_PATH + "model_ota_config.json");
+    // Use a self-owned fixture under the test sandbox instead of relying on a
+    // runtime-generated file, so the case stays independent of device state.
+    const std::string testFile = TEST_ROOT + "get_file_size.json";
+    FileUtils::CreateDirectory(TEST_ROOT, 0750);
+    CreateTestFile(testFile, "get file size fixture");
+
+    uint64_t size = FileUtils::GetFileSize(testFile);
     EXPECT_GT(size, 0u);
     size = FileUtils::GetFileSize("");
     EXPECT_EQ(size, 0u);
     size = FileUtils::GetFileSize("/data/unknown/test.txt");
     EXPECT_EQ(size, 0u);
+
+    FileUtils::DeleteFile(testFile);
+    FileUtils::DeleteDir(TEST_ROOT);
     MMS_LOGI("GetFileSize001 end");
 }
 
@@ -494,12 +503,21 @@ HWTEST_F(FileUtilTest, CheckAvailDiskSpace001, TestSize.Level1)
 HWTEST_F(FileUtilTest, CheckModelDownloadFile001, TestSize.Level1)
 {
     MMS_LOGI("CheckModelDownloadFile001 begin");
+    // Prepare a self-owned fixture under the test sandbox instead of depending
+    // on the runtime-generated model_ota_config.json.
+    const std::string testFile = TEST_ROOT + "check_download_file.zip";
+    FileUtils::CreateDirectory(TEST_ROOT, 0750);
+    CreateTestFile(testFile, "check model download file fixture");
+
     uint64_t size = 0;
-    int32_t result = FileUtils::CheckModelDownloadFile(MMS_SERVICE_BOX_PATH + "model_ota_config.json", size);
+    int32_t result = FileUtils::CheckModelDownloadFile(testFile, size);
     EXPECT_EQ(result, static_cast<int32_t>(MMSError::E_OK));
     EXPECT_GT(size, 0u);
     result = FileUtils::CheckModelDownloadFile("/data/unknown/test.zip", size);
     EXPECT_EQ(result, static_cast<int32_t>(MMSError::E_MODEL_NOT_FOUND));
+
+    FileUtils::DeleteFile(testFile);
+    FileUtils::DeleteDir(TEST_ROOT);
     MMS_LOGI("CheckModelDownloadFile001 end");
 }
 
