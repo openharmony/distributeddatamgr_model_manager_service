@@ -88,7 +88,7 @@
 
 服务从 HTTPS 模型服务器获取全部模型元数据与模型包：
 
-- **服务器描述文件**：源文件为 `code/foundation/distributeddatamgr/model_manager_service/etc/cloud_config/mms_cloud_server.json`，随镜像编译并只读安装到设备的 `/system/etc/cloud_config/mms_cloud_server.json`。它是服务获知模型服务器地址的唯一来源：只包含一个 `serverBaseUrl` 字段，其它所有地址（支持清单、版本描述文件与模型包）都基于它拼接。修改该文件即可让设备切换到其它模型服务器。
+- **服务器描述文件**：源文件为 `etc/cloud_config/mms_cloud_server.json`，随镜像编译并只读安装到设备的 `/system/etc/cloud_config/mms_cloud_server.json`。它是服务获知模型服务器地址的唯一来源：只包含一个 `serverBaseUrl` 字段，其它所有地址（支持清单、版本描述文件与模型包）都基于它拼接。修改该文件即可让设备切换到其它模型服务器。
 - **支持清单**：`<serverBaseUrl>support_models.json`，每个条目包含 `modelName`、`enable`、`supportVersions`、`updateType`（`"HTTPS"`）。
 - **版本描述文件**：`models/<modelName>/v<major>/version.json`，包含 `versionCode`、`checksum`、`packageSize` 以及可选的 `packageUrl`（缺省时由 `serverBaseUrl` 拼出）。
 - **本地权威清单**：`/data/service/el1/public/dcas_service/install_models.json`，依据云端清单生成并刷新；已安装版本与刷新时间保存在 Preference 中，刷新时予以保留。
