@@ -106,6 +106,11 @@ private:
     // and decides whether the cloud version is a real update.
     bool ApplyCloudVersion(ModelConfig &config, const ModelVersionInfo &latest);
     bool IsCloudVersionNewer(const std::string &installed, const std::string &cloud);
+    // HTTPS helpers.
+    int32_t GetHttpsUpdateInfo(const ModelConfig &modelConfig, ModelDownloadInfo &info);
+    bool ApplyHttpsVersion(ModelConfig &config, const ModelVersionInfo &latest);
+    int32_t FinalizeHttpsInstall(const ModelConfig &modelConfig, ModelDownloadInfo &modelInfo,
+                                 const std::string &zipPath);
     void UpdateDownloadConfig(const ModelConfig &config);
     int32_t FindDownloadConfig(const std::string &modelName, ModelConfig &config);
     void ProcessWifiConnected();

@@ -184,14 +184,18 @@ int32_t HttpDownloader::QueryVersion(const ModelConfig &config, ModelVersionInfo
     const cJSON *packageUrl = cJSON_GetObjectItemCaseSensitive(root, VK_PACKAGE_URL);
     const cJSON *checksum = cJSON_GetObjectItemCaseSensitive(root, VK_CHECKSUM);
     const cJSON *packageSize = cJSON_GetObjectItemCaseSensitive(root, VK_PACKAGE_SIZE);
-    if (!cJSON_IsString(version) || !cJSON_IsString(packageUrl)) {
+    if (!cJSON_IsString(version)) {
         MMS_LOGE("Version descriptor missing required fields");
         ret = static_cast<int32_t>(MMSError::MANAGE_E_MISSING_REQUIRED_FIELD);
     } else {
         latest.pluginName = config.modelName;
         latest.pluginVersionCode = version->valuestring;
         latest.pluginVersionId = version->valuestring;
-        latest.pluginPackageUrl = packageUrl->valuestring;
+        // packageUrl is optional; when absent the caller keeps the download URL
+        // already derived from the configured server base URL.
+        if (cJSON_IsString(packageUrl)) {
+            latest.pluginPackageUrl = packageUrl->valuestring;
+        }
         if (cJSON_IsString(checksum)) {
             latest.pluginChecksum = checksum->valuestring;
         }

@@ -39,6 +39,8 @@ enum class NetworkType {
 enum class UpdateType {
     PLUGIN = 0,
     CLOUD_ROM = 1,
+    // Models downloaded directly over HTTPS through the built-in downloader.
+    HTTPS = 2,
 };
 
 using ModelParamMap = std::map<std::string, std::string>;
@@ -51,32 +53,36 @@ struct ModelConfig {
     std::string serviceName;
     std::string cloudVersion;
     std::string downloadPath = "";
-    // Optional cloud endpoints. When downloadUrl is set, the service downloads
-    // the model package directly over HTTP(S) via the built-in downloader
-    // instead of the closed-source download adapter. versionUrl is reserved
-    // for future version/checksum queries.
+    // When downloadUrl is set, the model package is fetched directly over
+    // HTTP(S) by the built-in downloader instead of the download adapter.
     std::string downloadUrl = "";
     std::string versionUrl = "";
-    // Runtime-only staging path of the downloaded ZIP package (unified under
-    // MMS_MODEL_PACKAGE_PATH). Not serialized into the config files; the ZIP
-    // is downloaded here then extracted into downloadPath.
+    // Runtime-only staging path of the downloaded ZIP package. Not
+    // serialized; the ZIP is downloaded here then extracted into downloadPath.
     std::string packagePath = "";
-    // Runtime-only version baseline currently installed on the device, used to
-    // decide whether the cloud descriptor is a real update. Not serialized.
+    // Runtime-only installed version baseline used for update comparison.
+    // Not serialized.
     std::string installedVersion = "";
-    // Runtime-only expected SHA256 of the whole ZIP, returned by the cloud
-    // version descriptor and used for package verification. Not serialized.
+    // Runtime-only expected whole-ZIP SHA256 from the version descriptor.
+    // Not serialized.
     std::string downloadChecksum = "";
     std::vector<std::string> modelFiles;
     std::vector<std::string> usingServices;
+    // HTTPS models only: every published "v<major>_<minor>" (one latest minor
+    // per major). Empty for PLUGIN/CLOUD_ROM models.
+    std::vector<std::string> supportVersions;
     bool modelEnable = false;
     bool romInstall = false;
     NetworkType network = NetworkType::NETWORK_ONLY_WIFI;
     AdapterFrameworkType modelType = AdapterFrameworkType::FRAMEWORK_UNKNOWN;
     UpdateType updateType = UpdateType::PLUGIN;
-    std::string hash;  // runtime value from CheckModelInfo, used for ZIP verification
+    std::string hash;  // runtime checksum used for ZIP verification
 };
 
+// Shared configuration-manager interface. Exactly one implementation is
+// compiled: local_config_manager.cpp (ROM/OTA preinstalled list) or
+// cloud_config_manager.cpp (HTTPS support/install list), selected by the
+// MMS_USE_CLOUD_CONFIG build flag. Callers always use this interface.
 class ModelConfigManager {
 public:
     static ModelConfigManager &GetInstance();
@@ -97,6 +103,24 @@ private:
     ModelConfigManager(ModelConfigManager &&) = delete;
     ModelConfigManager &operator=(ModelConfigManager &&) = delete;
 
+    friend class CloudConfigManager;
+
+#ifdef MMS_USE_CLOUD_CONFIG
+    // ---- HTTPS configuration implementation ----
+    std::map<std::string, ModelConfig> installModelConfigs_;
+    std::string serverBaseUrl_;
+    std::mutex mutex_;
+
+    int32_t LoadInstallModelsFile();
+    int32_t WriteInstallModelsFile();
+    int32_t ReplaceInstallModels(const std::vector<ModelConfig> &models);
+    int32_t ReadServerBaseUrl();
+    void FillRuntimeModelConfig(ModelConfig &config) const;
+    std::string GetInstallVersionPrefKey(const std::string &modelName) const;
+    std::string ReadInstallVersion(const std::string &modelName) const;
+    int32_t WriteInstallVersion(const std::string &modelName, const std::string &version);
+#else
+    // ---- ROM/OTA preinstalled configuration implementation ----
     int32_t ParseModelListJsonFile(const std::string &path, std::map<std::string, ModelConfig> &configs);
     int32_t HandleOtaConfigFile();
     int32_t ReadAndParseJsonFile(const std::string &filePath, cJSON *&rootJson);
@@ -134,6 +158,7 @@ private:
     std::map<std::string, ModelConfig> romModelConfigs_;
     std::mutex mutex_;
     std::string cloudRomRootPath_;
+#endif
 };
 
 }  // namespace ModelManagerService

@@ -64,6 +64,7 @@ private:
     int32_t CheckDownloadParam(const ModelDownloadInfo &info);
     int32_t GetCloudRomDownloadPath(const std::string &modelName, std::string &downloadPath);
     bool CheckPluginUpdateNeeded(const ModelConfig &modelConfig, ModelDownloadInfo &info);
+    bool CheckHttpsUpdateNeeded(const ModelConfig &modelConfig, ModelDownloadInfo &info);
     bool CheckCloudRomUpdateNeeded(const ModelConfig &modelConfig, ModelDownloadInfo &info);
 
     std::map<std::string, sptr<IModelStatusCallback>> callbacks_;

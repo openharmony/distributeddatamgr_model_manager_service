@@ -13,6 +13,13 @@
 
 import("//build/ohos.gni")
 
+# When true the service uses the HTTPS cloud configuration manager
+# (install_models.json + support_models.json). Closed-source products set this
+# to false to build the ROM/OTA configuration manager instead.
+declare_args() {
+  use_cloud_config = true
+}
+
 mms_root_path = "//foundation/distributeddatamgr/model_manager_service"
 mms_common_path = "${mms_root_path}/common"
 mms_interfaces_path = "${mms_root_path}/interfaces"

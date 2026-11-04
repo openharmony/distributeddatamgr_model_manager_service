@@ -99,15 +99,22 @@ ohos_shared_library("mms_service") {
     "${mms_service_path}/src/model_manager_service.cpp",
     "${mms_service_path}/src/service_callback_manager.cpp",
     "${mms_service_path}/src/auth_result_callback.cpp",
-    "${mms_frameworks_native_path}/model_manager/src/model_config_manager.cpp",
     "${mms_frameworks_native_path}/model_manager/src/model_xml_parser.cpp",
     "${mms_frameworks_native_path}/model_manager/src/model_file_manager.cpp",
     "${mms_frameworks_native_path}/model_manager/src/model_status_manager.cpp",
     "${mms_frameworks_native_path}/model_manager/src/model_download_manager.cpp",
     "${mms_frameworks_native_path}/model_manager/src/http_downloader.cpp",
+    "${mms_frameworks_native_path}/model_manager/src/model_version_utils.cpp",
     "${mms_frameworks_native_path}/model_auth_manager/src/model_auth_manager.cpp",
     "${mms_frameworks_native_path}/model_auth_manager/src/dialog_connection.cpp",
   ]
+
+  if (use_cloud_config) {
+    sources += [ "${mms_frameworks_native_path}/model_manager/src/cloud_config_manager.cpp" ]
+    defines = [ "MMS_USE_CLOUD_CONFIG" ]
+  } else {
+    sources += [ "${mms_frameworks_native_path}/model_manager/src/local_config_manager.cpp" ]
+  }
 
   include_dirs = [
     "${mms_common_path}/include",
@@ -147,6 +154,8 @@ ohos_shared_library("mms_service") {
     "cJSON:cjson",
     "libxml2:libxml2",
     "curl:curl_shared",
+    "time_service:time_client",
+    "wifi:wifi_sdk",
   ]
 
   configs = [

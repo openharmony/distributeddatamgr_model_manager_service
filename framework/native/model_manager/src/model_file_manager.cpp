@@ -26,6 +26,7 @@
 #include "mms_logger.h"
 #include "file_utils.h"
 #include "model_download_manager.h"
+#include "cloud_config_manager.h"
 #include "model_status_manager.h"
 #include "preference_manager.h"
 #include "parameters.h"
@@ -156,6 +157,12 @@ void ModelFileManager::DeleteUnusedModel()
         return;
     }
     for (const auto &entry : dirIter) {
+        // The HTTPS download path stages "<modelName>.zip" files directly
+        // under models/. They are temporary packages, never model directories,
+        // so skip both regular files and anything ending with .zip.
+        if (!entry.is_directory() || entry.path().extension() == ".zip") {
+            continue;
+        }
         std::string modelName = entry.path().filename().string();
         ModelConfig romConfig;
         if (ModelConfigManager::GetInstance().IsModelSupported(modelName, romConfig)) {
@@ -168,7 +175,8 @@ void ModelFileManager::DeleteUnusedModel()
         } else {
             MMS_LOGW("Failed to delete unused model: %{public}s", modelName.c_str());
         }
-        (void)PreferenceManager::GetInstance().RemovePreference(modelName);  // TOCHECK: migration
+        (void)PreferenceManager::GetInstance().RemovePreference(
+            PREF_KEY_INSTALL_VERSION_PREFIX + modelName);  // TOCHECK: migration
         unusedModels.push_back(romConfig);
     }
 
@@ -273,7 +281,7 @@ int32_t ModelFileManager::GetInstallModelInfo(const std::string &modelName, Mode
     if (modelConfig.romInstall) {
         path = modelConfig.romPath;
     } else {
-        if (modelConfig.updateType == UpdateType::PLUGIN) {
+        if (modelConfig.updateType == UpdateType::PLUGIN || modelConfig.updateType == UpdateType::HTTPS) {
             path = FileUtils::NormalizePath(modelConfig.otaPath + "/" + modelConfig.modelVersionCode + "/");
         } else {
             int32_t ret = GetCloudRomDownloadPath(modelConfig.modelName, path);
@@ -300,7 +308,8 @@ bool ModelFileManager::CheckModelNeedUpdate(ModelDownloadInfo &info)
     MMS_CHECK_RETURN_LOGE(ret != static_cast<int32_t>(MMSError::MANAGE_E_MODEL_TYPE_NOT_FOUND), false,
         "Model not support");
 
-    if (romConfig.network == NetworkType::NETWORK_ONLY_WIFI &&
+    if (modelConfig.updateType != UpdateType::HTTPS &&
+        romConfig.network == NetworkType::NETWORK_ONLY_WIFI &&
         CommonUtils::CheckWlanState() != static_cast<int32_t>(MMSError::E_OK)) {
         MMS_LOGE("WLAN not available for model: %{public}s", modelName.c_str());
         return false;
@@ -309,12 +318,30 @@ bool ModelFileManager::CheckModelNeedUpdate(ModelDownloadInfo &info)
     bool needUpdate = false;
     if (modelConfig.updateType == UpdateType::PLUGIN) {
         needUpdate = CheckPluginUpdateNeeded(modelConfig, info);
+    } else if (modelConfig.updateType == UpdateType::HTTPS) {
+        needUpdate = CheckHttpsUpdateNeeded(modelConfig, info);
     } else {
         needUpdate = CheckCloudRomUpdateNeeded(modelConfig, info);
     }
 
     modelSizes_[modelName] = info.GetModelSize();
     return needUpdate;
+}
+
+bool ModelFileManager::CheckHttpsUpdateNeeded(const ModelConfig &modelConfig, ModelDownloadInfo &info)
+{
+    modelNewVersions_[info.GetName()] = "";
+    int32_t ret = ModelDownloadManager::GetInstance().GetModelUpdateInfo(modelConfig, info);
+    if (ret != static_cast<int32_t>(MMSError::E_OK)) {
+        MMS_LOGE("Check HTTPS model need update failed");
+        return false;
+    }
+    if (info.GetStatus() == ModelStatus::NEED_UPDATE) {
+        MMS_LOGI("HTTPS model need update, target: %{public}s", info.GetVersion().c_str());
+        modelNewVersions_[info.GetName()] = info.GetVersion();
+        return true;
+    }
+    return false;
 }
 
 bool ModelFileManager::CheckPluginUpdateNeeded(const ModelConfig &modelConfig, ModelDownloadInfo &info)
@@ -406,6 +433,15 @@ int32_t ModelFileManager::DownloadModelInner(const ModelDownloadInfo &info, bool
 
     ModelDownloadInfo modelInfo(info.GetName());
 
+    bool isHttps = (romConfig.updateType == UpdateType::HTTPS);
+    // For HTTPS models, enable=false only blocks NEW downloads of a model that
+    // is not installed yet. An already installed model stays usable and may
+    // still receive updates in the same major.
+    if (isHttps && !romConfig.modelEnable &&
+        ParseModelVersion(romConfig.modelVersionCode).major == 0) {
+        MMS_LOGE("New download forbidden, model disabled: %{public}s", info.GetName().c_str());
+        return static_cast<int32_t>(MMSError::E_MODEL_NOT_SUPPORT);
+    }
     // HTTP models resolve the target version asynchronously on the downloader
     // worker (via versionUrl). Here we only record the installed baseline used
     // for the "is the cloud version newer" comparison; the actual version
@@ -424,9 +460,28 @@ int32_t ModelFileManager::DownloadModelInner(const ModelDownloadInfo &info, bool
         if (romConfig.installedVersion.empty()) {
             romConfig.installedVersion = romConfig.modelVersionCode;
         }
-        // The running target starts at the configured version; the cloud
-        // descriptor may overwrite it inside the async prepare step.
-        modelNewVersions_[info.GetName()] = romConfig.modelVersionCode;
+        if (isHttps) {
+            // Decide the target version from the local support list.
+            ModelVersion installedVer = ParseModelVersion(romConfig.installedVersion);
+            ModelVersion target;
+            if (installedVer.valid && installedVer.major > 0) {
+                target = GetLatestVersionForMajor(romConfig.supportVersions, installedVer.major);
+            }
+            if (!target.valid) {
+                target = GetLatestVersion(romConfig.supportVersions);
+            }
+            if (!target.valid) {
+                MMS_LOGE("No downloadable version for model: %{public}s", info.GetName().c_str());
+                return static_cast<int32_t>(MMSError::MANAGE_E_MODEL_NO_NEW_VERSION);
+            }
+            std::string targetVersion = FormatModelVersion(target.major, target.minor);
+            romConfig.modelVersionCode = targetVersion;
+            modelNewVersions_[info.GetName()] = targetVersion;
+        } else {
+            // The running target starts at the configured version; the cloud
+            // descriptor may overwrite it inside the async prepare step.
+            modelNewVersions_[info.GetName()] = romConfig.modelVersionCode;
+        }
     } else if (modelNewVersions_[info.GetName()].empty() && !CheckModelNeedUpdate(modelInfo)) {
         MMS_LOGE("No new version model to download");
         return static_cast<int32_t>(MMSError::MANAGE_E_MODEL_NO_NEW_VERSION);
@@ -445,7 +500,7 @@ int32_t ModelFileManager::DownloadModelInner(const ModelDownloadInfo &info, bool
     }
 
     romConfig.modelVersionCode = modelNewVersions_[info.GetName()];
-    if (romConfig.updateType == UpdateType::PLUGIN) {
+    if (romConfig.updateType == UpdateType::PLUGIN || romConfig.updateType == UpdateType::HTTPS) {
             romConfig.downloadPath =
                 FileUtils::NormalizePath(romConfig.otaPath + "/" + romConfig.modelVersionCode + "/");
         } else {
@@ -539,11 +594,29 @@ int32_t ModelFileManager::Resume(const ModelDownloadInfo &info)
     }
     romConfig.modelVersionCode = modelNewVersions_[info.GetName()];
 
-    if (romConfig.updateType == UpdateType::PLUGIN) {
+    if (romConfig.updateType == UpdateType::PLUGIN || romConfig.updateType == UpdateType::HTTPS) {
         romConfig.downloadPath = FileUtils::NormalizePath(romConfig.otaPath + "/" + romConfig.modelVersionCode + "/");
     } else {
         int32_t ret = GetCloudRomDownloadPath(romConfig.modelName, romConfig.downloadPath);
         MMS_CHECK_RETURN_LOGE(ret == static_cast<int32_t>(MMSError::E_OK), ret, "Product version is empty");
+    }
+    if (romConfig.updateType == UpdateType::HTTPS) {
+        // Resolve the target version from the local support list on resume.
+        ModelVersion installedVer = ParseModelVersion(romConfig.installedVersion.empty()
+                                                          ? romConfig.modelVersionCode
+                                                          : romConfig.installedVersion);
+        ModelVersion target;
+        if (installedVer.valid && installedVer.major > 0) {
+            target = GetLatestVersionForMajor(romConfig.supportVersions, installedVer.major);
+        }
+        if (!target.valid) {
+            target = GetLatestVersion(romConfig.supportVersions);
+        }
+        if (target.valid) {
+            romConfig.modelVersionCode = FormatModelVersion(target.major, target.minor);
+            romConfig.downloadPath =
+                FileUtils::NormalizePath(romConfig.otaPath + "/" + romConfig.modelVersionCode + "/");
+        }
     }
     if (!romConfig.downloadUrl.empty()) {
         // Keep the ZIP staging directory consistent with DownloadModelInner.

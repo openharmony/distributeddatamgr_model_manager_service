@@ -32,6 +32,7 @@
 #include "mms_sha256_hasher.h"
 #include "file_utils.h"
 #include "model_download_info.h"
+#include "cloud_config_manager.h"
 #include "model_status_manager.h"
 #include "parameters.h"
 
@@ -508,6 +509,13 @@ int32_t ModelDownloadManager::GetModelUpdateInfo(const ModelConfig &modelConfig,
         .SetVersion(modelConfig.modelVersionCode)
         .SetIsEnabled(modelConfig.modelEnable);
 
+    // HTTPS models: update detection is purely local (the support
+    // list is refreshed daily). Compare the installed version against the
+    // latest minor published for its current major; never hit the network here.
+    if (modelConfig.updateType == UpdateType::HTTPS) {
+        return GetHttpsUpdateInfo(modelConfig, info);
+    }
+
     // Built-in HTTP version check: query the cloud descriptor at versionUrl.
     if (IsHttpDownload(modelConfig)) {
         if (modelConfig.versionUrl.empty()) {
@@ -643,6 +651,11 @@ int32_t ModelDownloadManager::VerifyAndExtractModel(const ModelConfig &modelConf
     if (ret != static_cast<int32_t>(MMSError::E_OK)) {
         MMS_LOGE("Extract failed for model: %{public}s", modelConfig.modelName.c_str());
         return ret;
+    }
+    // HTTPS packages do not carry a versionInfo.xml; finalize without
+    // any XML compatibility check.
+    if (modelConfig.updateType == UpdateType::HTTPS) {
+        return FinalizeHttpsInstall(modelConfig, modelInfo, zipFile);
     }
     return VerifyXmlAndInstallModel(modelConfig, modelInfo, zipFile);
 }
@@ -857,10 +870,10 @@ int32_t ModelDownloadManager::ExecuteDownloadModel(const ModelConfig &config)
         return MMSTimer::GetInstance().StartTimer(config.modelName, SHORT_TIME, task);
     }
 
-    // Network gating shared by both download paths: PLUGIN always requires
-    // Wi-Fi; CLOUD_ROM only requires it when restricted to Wi-Fi. The
-    // built-in HTTP downloader must honor the same policy as the adapter.
-    if (config.updateType == UpdateType::PLUGIN || config.network == NetworkType::NETWORK_ONLY_WIFI) {
+    // Network gating shared by both download paths: PLUGIN and HTTPS
+    // always require Wi-Fi; CLOUD_ROM only requires it when restricted to Wi-Fi.
+    if (config.updateType == UpdateType::PLUGIN || config.updateType == UpdateType::HTTPS ||
+        config.network == NetworkType::NETWORK_ONLY_WIFI) {
         int32_t networkRet = CommonUtils::CheckWlanState();
         if (networkRet != static_cast<int32_t>(MMSError::E_OK)) {
             MMS_LOGE("Network not available for model: %{public}s", config.modelName.c_str());
@@ -895,6 +908,9 @@ int32_t ModelDownloadManager::ExecuteHttpDownload(const ModelConfig &config)
         ModelDownloadManager::GetInstance().DownloadCallback(info);
     };
     auto prepare = [](ModelConfig &resolved, const ModelVersionInfo &latest) {
+        if (resolved.updateType == UpdateType::HTTPS) {
+            return ModelDownloadManager::GetInstance().ApplyHttpsVersion(resolved, latest);
+        }
         return ModelDownloadManager::GetInstance().ApplyCloudVersion(resolved, latest);
     };
     return HttpDownloader::GetInstance().Start(config, callback, prepare);
@@ -953,6 +969,114 @@ bool ModelDownloadManager::IsCloudVersionNewer(const std::string &installed, con
         return false;
     }
     return *cloudMinOpt > *installedMinOpt;
+}
+
+// ---- HTTPS update / install helpers ----
+int32_t ModelDownloadManager::GetHttpsUpdateInfo(const ModelConfig &modelConfig, ModelDownloadInfo &info)
+{
+    ModelVersion installed = ParseModelVersion(modelConfig.installedVersion.empty()
+                                                   ? modelConfig.modelVersionCode
+                                                   : modelConfig.installedVersion);
+    // Not installed yet: offer the latest published major/minor.
+    if (!installed.valid || installed.major == 0) {
+        ModelVersion latest = GetLatestVersion(modelConfig.supportVersions);
+        if (!latest.valid) {
+            MMS_LOGI("No publishable version for: %{public}s", modelConfig.modelName.c_str());
+            return static_cast<int32_t>(MMSError::E_OK);
+        }
+        std::string version = FormatModelVersion(latest.major, latest.minor);
+        info.SetVersion(version)
+            .SetPath(FileUtils::NormalizePath(modelConfig.otaPath + "/" + version))
+            .SetStatus(ModelStatus::NEED_UPDATE);
+        return static_cast<int32_t>(MMSError::E_OK);
+    }
+
+    // Installed: only a strictly newer minor in the SAME major counts.
+    ModelVersion latest = GetLatestVersionForMajor(modelConfig.supportVersions, installed.major);
+    if (latest.valid && latest.minor > installed.minor) {
+        std::string version = FormatModelVersion(latest.major, latest.minor);
+        info.SetVersion(version)
+            .SetPath(FileUtils::NormalizePath(modelConfig.otaPath + "/" + version))
+            .SetStatus(ModelStatus::NEED_UPDATE);
+    }
+    return static_cast<int32_t>(MMSError::E_OK);
+}
+
+bool ModelDownloadManager::ApplyHttpsVersion(ModelConfig &config, const ModelVersionInfo &latest)
+{
+    // No descriptor resolved (version.json fetch failed): keep the locally
+    // derived target (already a valid version + default URL) and proceed.
+    if (latest.pluginVersionCode.empty()) {
+        return true;
+    }
+    ModelVersion cloud = ParseModelVersion(latest.pluginVersionCode);
+    if (!cloud.valid) {
+        return true;
+    }
+    // The version descriptor for a major publishes that major's latest minor.
+    // Trust it and retarget to the exact version/checksum/url it provides.
+    config.modelVersionCode = latest.pluginVersionCode;
+    if (!latest.pluginPackageUrl.empty()) {
+        config.downloadUrl = latest.pluginPackageUrl;
+    }
+    config.downloadChecksum = latest.pluginChecksum;
+    config.hash = latest.pluginChecksum;
+    config.downloadPath = FileUtils::NormalizePath(config.otaPath + "/" + config.modelVersionCode + "/");
+    UpdateDownloadConfig(config);
+    return true;
+}
+
+int32_t ModelDownloadManager::FinalizeHttpsInstall(const ModelConfig &newConfig, ModelDownloadInfo &modelInfo,
+                                                    const std::string &zipPath)
+{
+    // No XML compatibility check. The install becomes READY immediately after
+    // extraction, the callback persists installVersion, and the staging zip is
+    // removed. Old minor directories of the SAME major are cleaned up.
+    ModelVersion installedVersion = ParseModelVersion(newConfig.modelVersionCode);
+    modelInfo.SetStatus(ModelStatus::READY);
+    int32_t ret = static_cast<int32_t>(MMSError::E_OK);
+    {
+        std::lock_guard<std::mutex> lock(cbMutex_);
+        if (downloadCallback_) {
+            ret = downloadCallback_(static_cast<int32_t>(MMSError::E_OK), modelInfo);
+            MMS_CHECK_RETURN_LOGE(ret == static_cast<int32_t>(MMSError::E_OK), ret,
+                "HTTPS ready status callback failed");
+        }
+    }
+    if (!FileUtils::DeleteFile(zipPath)) {
+        MMS_LOGW("Delete HTTPS staging zip failed");
+    }
+    if (installedVersion.valid) {
+        std::string modelDir = FileUtils::NormalizePath(newConfig.otaPath);
+        constexpr int32_t MAX_RETRY_COUNT = 3;
+        auto cleanupTask = [modelDir, installedVersion]() {
+            std::error_code ec;
+            auto dirIt = fs::directory_iterator(modelDir, ec);
+            if (ec) {
+                return;
+            }
+            for (const auto &entry : dirIt) {
+                if (!entry.is_directory()) {
+                    continue;
+                }
+                ModelVersion dirVersion = ParseModelVersion(entry.path().filename().string());
+                // Remove only older minors of the SAME major.
+                if (dirVersion.valid && dirVersion.major == installedVersion.major &&
+                    dirVersion.minor < installedVersion.minor) {
+                    for (int32_t retry = 0; retry < MAX_RETRY_COUNT; ++retry) {
+                        if (!fs::exists(entry.path()) || FileUtils::DeleteDir(entry.path())) {
+                            break;
+                        }
+                    }
+                }
+            }
+        };
+        MMSTimer::GetInstance().StartTimer(CLEANUP_OLD_FILES, CLEANUP_DELAY_TIME,
+            [cleanupTask](const std::string &) { cleanupTask(); });
+    }
+    MMS_LOGI("HTTPS model installed: %{public}s %{public}s",
+        newConfig.modelName.c_str(), newConfig.modelVersionCode.c_str());
+    return static_cast<int32_t>(MMSError::E_OK);
 }
 
 int32_t ModelDownloadManager::ExecuteNextDownload()
