@@ -3,7 +3,7 @@
     "systemability": [
         {
             "name": 66524,
-            "libpath": "libdcas_service.z.so",
+            "libpath": "libmms_service.z.so",
             "run-on-create": false,
             "start-on-demand":{
                 "commonevent":[

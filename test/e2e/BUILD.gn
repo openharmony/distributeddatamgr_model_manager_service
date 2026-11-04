@@ -1,0 +1,50 @@
+# Copyright (c) 2026 Huawei Device Co., Ltd.
+# Licensed under the Apache License, Version 2.0 (the "License");
+# you may not use this file except in compliance with the License.
+# You may obtain a copy of the License at
+#
+#     http://www.apache.org/licenses/LICENSE-2.0
+#
+# Unless required by applicable law or agreed to in writing, software
+# distributed under the License is distributed on an "AS IS" BASIS,
+# WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+# See the License for the specific language governing permissions and
+# limitations under the License.
+
+import("//build/ohos.gni")
+import("../../model_manager_service.gni")
+
+# SDK-side end-to-end tool. Links the real mms_client and exercises
+# CheckUpdate -> RegisterStatusCallback -> Download -> GetInstallInfo
+# against the running service on a device.
+ohos_executable("mms_sdk_e2e") {
+  install_enable = true
+  subsystem_name = "distributeddatamgr"
+  part_name = "model_manager_service"
+
+  sources = [ "mms_sdk_e2e.cpp" ]
+
+  include_dirs = [
+    "${mms_common_path}/include",
+    "${mms_interfaces_path}/innerkits",
+    "${mms_client_path}/include",
+    "${mms_utils_path}/include",
+  ]
+
+  public_configs = [ "${mms_service_path}:mms_idl_config" ]
+
+  deps = [
+    "${mms_client_path}:mms_client",
+  ]
+
+  external_deps = [
+    "hilog:libhilog",
+    "ipc:ipc_core",
+    "c_utils:utils",
+  ]
+}
+
+group("e2e") {
+  testonly = true
+  deps = [ ":mms_sdk_e2e" ]
+}
