@@ -59,7 +59,6 @@
         "service_group": [
           "//foundation/distributeddatamgr/model_manager_service/etc/init:mms_service.cfg",
           "//foundation/distributeddatamgr/model_manager_service/etc/sa_profile:mms_service_sa_profile",
-          "//foundation/distributeddatamgr/model_manager_service/etc/dcas:mms_cloud_server.json",
           "//foundation/distributeddatamgr/model_manager_service/services:mms_service"
         ]
       },
@@ -70,8 +69,7 @@
         "//foundation/distributeddatamgr/model_manager_service/services:mms_service",
         "//foundation/distributeddatamgr/model_manager_service/client:mms_client",
         "//foundation/distributeddatamgr/model_manager_service/etc/init:mms_service.cfg",
-        "//foundation/distributeddatamgr/model_manager_service/etc/sa_profile:mms_service_sa_profile",
-        "//foundation/distributeddatamgr/model_manager_service/etc/dcas:mms_cloud_server.json"
+        "//foundation/distributeddatamgr/model_manager_service/etc/sa_profile:mms_service_sa_profile"
       ],
       "inner_kits": [
         {

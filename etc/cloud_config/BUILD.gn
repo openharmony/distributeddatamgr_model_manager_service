@@ -15,7 +15,7 @@ import("//build/ohos.gni")
 
 ohos_prebuilt_etc("mms_cloud_server.json") {
   source = "mms_cloud_server.json"
-  relative_install_dir = "dcas"
+  relative_install_dir = "cloud_config"
   part_name = "model_manager_service"
   subsystem_name = "distributeddatamgr"
 }

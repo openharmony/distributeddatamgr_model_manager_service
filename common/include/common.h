@@ -41,7 +41,7 @@ const std::string UPDATE_TYPE_HTTPS = "HTTPS";
 
 // ---- HTTPS cloud configuration (use_cloud_config = true) ----
 // Read-only server descriptor shipped in the ROM.
-const std::string MMS_CLOUD_SERVER_CONFIG_PATH = "/system/etc/dcas/mms_cloud_server.json";
+const std::string MMS_CLOUD_SERVER_CONFIG_PATH = "/system/etc/cloud_config/mms_cloud_server.json";
 // Local authoritative model list generated from and refreshed against the
 // cloud support_models.json.
 const std::string MMS_INSTALL_MODEL_LIST = "install_models.json";
