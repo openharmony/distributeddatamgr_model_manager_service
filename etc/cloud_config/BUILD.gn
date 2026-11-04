@@ -1,4 +1,4 @@
-# Copyright (C) 2025 Huawei Device Co., Ltd.
+# Copyright (c) 2026 Huawei Device Co., Ltd.
 # Licensed under the Apache License, Version 2.0 (the "License");
 # you may not use this file except in compliance with the License.
 # You may obtain a copy of the License at
@@ -11,11 +11,11 @@
 # See the License for the specific language governing permissions and
 # limitations under the License.
 
-on post-fs-data
-    start dcas_service
+import("//build/ohos.gni")
 
-service dcas_service /system/bin/sa_main /system/profile/mms_service.json
-    class z_core
-    user system
-    group system shell
-    seclabel u:r:dcas_service:s0
+ohos_prebuilt_etc("mms_cloud_server.json") {
+  source = "mms_cloud_server.json"
+  relative_install_dir = "cloud_config"
+  part_name = "model_manager_service"
+  subsystem_name = "distributeddatamgr"
+}

@@ -18,6 +18,7 @@
 
 #include <string>
 #include <mutex>
+#include <cstdint>
 #include "mms_error_code.h"
 #include "preferences_helper.h"
 
@@ -33,6 +34,10 @@ public:
     int32_t RemovePreference(const std::string &modelName);
     int32_t SetPreferenceInt(const std::string &modelName, int value);
     int32_t GetPreferenceInt(const std::string &modelName, int &value, int defaultValue);
+    int32_t SetPreferenceString(const std::string &key, const std::string &value);
+    int32_t GetPreferenceString(const std::string &key, std::string &value, const std::string &defaultValue);
+    int32_t SetPreferenceInt64(const std::string &key, int64_t value);
+    int32_t GetPreferenceInt64(const std::string &key, int64_t &value, int64_t defaultValue);
 
 private:
     PreferenceManager() = default;

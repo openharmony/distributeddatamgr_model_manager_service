@@ -1,0 +1,59 @@
+# Copyright (c) 2026 Huawei Device Co., Ltd.
+# Licensed under the Apache License, Version 2.0 (the "License");
+# you may not use this file except in compliance with the License.
+# You may obtain a copy of the License at
+#
+#     http://www.apache.org/licenses/LICENSE-2.0
+#
+# Unless required by applicable law or agreed to in writing, software
+# distributed under the License is distributed on an "AS IS" BASIS,
+# WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+# See the License for the specific language governing permissions and
+# limitations under the License.
+
+import("//build/test.gni")
+import("../../model_manager_service.gni")
+
+# Built like the TDD unit tests and deployed under the same test directory
+# (tests/unittest/model_manager_service/deployment). It links the real
+# mms_client and exercises CheckUpdate -> RegisterStatusCallback -> Download
+# -> GetInstallInfo against the running service on a device.
+module_output_path = "model_manager_service/deployment"
+
+ohos_unittest("mms_download_demo") {
+  module_out_path = module_output_path
+  sanitize = {
+    ubsan = true
+    boundary_sanitize = true
+    cfi = true
+    cfi_cross_dso = true
+    debug = false
+  }
+
+  sources = [ "mms_download_demo.cpp" ]
+
+  include_dirs = [
+    "${mms_common_path}/include",
+    "${mms_interfaces_path}/innerkits",
+    "${mms_client_path}/include",
+    "${mms_framework_path}/common/include",
+    "${mms_utils_path}/include",
+  ]
+
+  public_configs = [ "${mms_service_path}:mms_idl_config" ]
+
+  deps = [
+    "${mms_client_path}:mms_client",
+  ]
+
+  external_deps = [
+    "hilog:libhilog",
+    "ipc:ipc_core",
+    "c_utils:utils",
+  ]
+}
+
+group("demo") {
+  testonly = true
+  deps = [ ":mms_download_demo" ]
+}

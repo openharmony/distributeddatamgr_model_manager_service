@@ -24,6 +24,9 @@ namespace OHOS {
 namespace ModelManagerService {
 
 const std::string MMS_SERVICE_BOX_PATH = "/data/service/el1/public/dcas_service/";
+// Unified staging directory for downloaded model ZIP packages. The package is
+// downloaded here first and then extracted into the model-specific directory.
+const std::string MMS_MODEL_PACKAGE_PATH = MMS_SERVICE_BOX_PATH + "models/";
 const std::string PERMISSION_MMS_OTA = "ohos.permission.DCAS_OTA_PERMISSION";
 const std::string PERMISSION_MMS_RUNTIME = "ohos.permission.DCAS_RUN_MODEL";
 const std::string PERMISSION_MMS_AUTH_MODEL = "ohos.permission.AUTH_MODEL_DOWNLOAD";
@@ -34,6 +37,23 @@ const std::string CLOUD_ROM_PATH = "/data/service/el1/public/update/cloudRom/";
 const std::string PRODUCT_VERSION_KEY = "const.comp.hl.product_base_version.real";
 const std::string UPDATE_TYPE_CLOUD_ROM = "CLOUD_ROM";
 const std::string UPDATE_TYPE_PLUGIN = "PLUGIN";
+const std::string UPDATE_TYPE_HTTPS = "HTTPS";
+
+// ---- HTTPS cloud configuration (use_cloud_config = true) ----
+// Read-only server descriptor shipped in the ROM.
+const std::string MMS_CLOUD_SERVER_CONFIG_PATH = "/system/etc/cloud_config/mms_cloud_server.json";
+// Local authoritative model list generated from and refreshed against the
+// cloud support_models.json.
+const std::string MMS_INSTALL_MODEL_LIST = "install_models.json";
+// Cloud layout, relative to serverBaseUrl.
+const std::string MMS_CLOUD_SUPPORT_LIST = "support_models.json";
+const std::string MMS_CLOUD_MODELS_DIR = "models/";
+const std::string MMS_CLOUD_VERSION_DESC = "version.json";
+// Installed-version baseline when the model has never been downloaded.
+const std::string MMS_MODEL_VERSION_UNINSTALLED = "v0_0";
+// Preference keys.
+const std::string PREF_KEY_CLOUD_REFRESH_TIME = "mms_cloud_refresh_time";
+const std::string PREF_KEY_INSTALL_VERSION_PREFIX = "mms_install_version_";
 
 // Auth dialog ability constants
 // MMS_AUTH_ABILITY_BUNDLE is closed-source specific and must NOT appear in the

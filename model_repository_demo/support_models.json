@@ -1,0 +1,16 @@
+{
+  "modellist": [
+    {
+      "modelName": "ml_face_isface",
+      "enable": true,
+      "supportVersions": ["v1_2", "v2_0"],
+      "updateType": "HTTPS"
+    },
+    {
+      "modelName": "ml_face_gesture",
+      "enable": false,
+      "supportVersions": ["v1_0"],
+      "updateType": "HTTPS"
+    }
+  ]
+}

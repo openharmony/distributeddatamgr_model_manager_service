@@ -167,5 +167,73 @@ int32_t PreferenceManager::GetPreferenceInt(const std::string &key, int &value, 
     return static_cast<int32_t>(MMSError::E_OK);
 }
 
+int32_t PreferenceManager::SetPreferenceString(const std::string &key, const std::string &value)
+{
+    std::lock_guard<std::recursive_mutex> lock(mutex_);
+    MMS_CHECK_RETURN_LOGE(preference_ != nullptr, static_cast<int32_t>(MMSError::E_FAULT), "preference_ is nullptr");
+    if (key.empty()) {
+        MMS_LOGE("The key is empty.");
+        return static_cast<int32_t>(MMSError::E_INVALID_PARAM);
+    }
+    auto ret = preference_->PutString(key, value);
+    if (ret != OHOS::NativePreferences::E_OK) {
+        MMS_LOGE("Set string of %{public}s failed %{public}d", key.c_str(), ret);
+        return static_cast<int32_t>(ret);
+    }
+    if (!FlushSync()) {
+        MMS_LOGE("Flush preference data failed.");
+        return static_cast<int32_t>(MMSError::E_FAULT);
+    }
+    return static_cast<int32_t>(MMSError::E_OK);
+}
+
+int32_t PreferenceManager::GetPreferenceString(const std::string &key, std::string &value,
+                                               const std::string &defaultValue)
+{
+    std::lock_guard<std::recursive_mutex> lock(mutex_);
+    value = defaultValue;
+    MMS_CHECK_RETURN_LOGE(preference_ != nullptr, static_cast<int32_t>(MMSError::E_FAULT), "preference_ is nullptr");
+    if (key.empty()) {
+        MMS_LOGE("The key is empty.");
+        return static_cast<int32_t>(MMSError::E_INVALID_PARAM);
+    }
+    value = preference_->GetString(key, defaultValue);
+    return static_cast<int32_t>(MMSError::E_OK);
+}
+
+int32_t PreferenceManager::SetPreferenceInt64(const std::string &key, int64_t value)
+{
+    std::lock_guard<std::recursive_mutex> lock(mutex_);
+    MMS_CHECK_RETURN_LOGE(preference_ != nullptr, static_cast<int32_t>(MMSError::E_FAULT), "preference_ is nullptr");
+    if (key.empty()) {
+        MMS_LOGE("The key is empty.");
+        return static_cast<int32_t>(MMSError::E_INVALID_PARAM);
+    }
+    // The preferences API stores 64-bit values via the long interface.
+    auto ret = preference_->PutLong(key, static_cast<int64_t>(value));
+    if (ret != OHOS::NativePreferences::E_OK) {
+        MMS_LOGE("Set int64 of %{public}s failed %{public}d", key.c_str(), ret);
+        return static_cast<int32_t>(ret);
+    }
+    if (!FlushSync()) {
+        MMS_LOGE("Flush preference data failed.");
+        return static_cast<int32_t>(MMSError::E_FAULT);
+    }
+    return static_cast<int32_t>(MMSError::E_OK);
+}
+
+int32_t PreferenceManager::GetPreferenceInt64(const std::string &key, int64_t &value, int64_t defaultValue)
+{
+    std::lock_guard<std::recursive_mutex> lock(mutex_);
+    value = defaultValue;
+    MMS_CHECK_RETURN_LOGE(preference_ != nullptr, static_cast<int32_t>(MMSError::E_FAULT), "preference_ is nullptr");
+    if (key.empty()) {
+        MMS_LOGE("The key is empty.");
+        return static_cast<int32_t>(MMSError::E_INVALID_PARAM);
+    }
+    value = preference_->GetLong(key, defaultValue);
+    return static_cast<int32_t>(MMSError::E_OK);
+}
+
 }  // namespace ModelManagerService
 }  // namespace OHOS

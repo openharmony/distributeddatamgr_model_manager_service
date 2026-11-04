@@ -1894,5 +1894,150 @@ HWTEST_F(ModelDownloadManagerTest, RegisterModelAutoUpgrade_002, TestSize.Level1
     EXPECT_NO_FATAL_FAILURE(manager.RegisterModelAutoUpgrade(config));
 }
 
+HWTEST_F(ModelDownloadManagerTest, ApplyHttpsVersion_NotInstalled_001, TestSize.Level1)
+{
+    ModelDownloadManager& manager = ModelDownloadManager::GetInstance();
+    ModelConfig config;
+    config.modelName = "https_not_installed";
+    config.otaPath = "/data/service/el1/public/dcas_service/models/" + config.modelName;
+    config.installedVersion = "v0_0";
+    config.modelVersionCode = "v2_0";
+
+    ModelVersionInfo latest;
+    latest.pluginVersionCode = "v2_0";
+    latest.pluginChecksum = "abc123";
+    latest.pluginPackageUrl = "https://example.com/v2_0/pkg.zip";
+
+    EXPECT_TRUE(manager.ApplyHttpsVersion(config, latest));
+    EXPECT_EQ(config.modelVersionCode, "v2_0");
+    EXPECT_EQ(config.downloadChecksum, "abc123");
+    EXPECT_EQ(config.downloadUrl, "https://example.com/v2_0/pkg.zip");
+}
+
+HWTEST_F(ModelDownloadManagerTest, ApplyHttpsVersion_SameMajorNewer_001, TestSize.Level1)
+{
+    ModelDownloadManager& manager = ModelDownloadManager::GetInstance();
+    ModelConfig config;
+    config.modelName = "https_same_major_newer";
+    config.otaPath = "/data/service/el1/public/dcas_service/models/" + config.modelName;
+    config.installedVersion = "v2_0";
+    config.modelVersionCode = "v2_1";
+
+    ModelVersionInfo latest;
+    latest.pluginVersionCode = "v2_1";
+
+    EXPECT_TRUE(manager.ApplyHttpsVersion(config, latest));
+    EXPECT_EQ(config.modelVersionCode, "v2_1");
+}
+
+HWTEST_F(ModelDownloadManagerTest, ApplyHttpsVersion_SameMajorEqual_001, TestSize.Level1)
+{
+    ModelDownloadManager& manager = ModelDownloadManager::GetInstance();
+    ModelConfig config;
+    config.modelName = "https_same_major_equal";
+    config.otaPath = "/data/service/el1/public/dcas_service/models/" + config.modelName;
+    config.installedVersion = "v2_0";
+    config.modelVersionCode = "v2_0";
+
+    ModelVersionInfo latest;
+    latest.pluginVersionCode = "v2_0";
+    latest.pluginChecksum = "should_not_apply";
+
+    EXPECT_FALSE(manager.ApplyHttpsVersion(config, latest));
+    EXPECT_EQ(config.modelVersionCode, "v2_0");
+    EXPECT_TRUE(config.downloadChecksum.empty());
+}
+
+HWTEST_F(ModelDownloadManagerTest, ApplyHttpsVersion_SameMajorOlder_001, TestSize.Level1)
+{
+    ModelDownloadManager& manager = ModelDownloadManager::GetInstance();
+    ModelConfig config;
+    config.modelName = "https_same_major_older";
+    config.otaPath = "/data/service/el1/public/dcas_service/models/" + config.modelName;
+    config.installedVersion = "v2_1";
+    config.modelVersionCode = "v2_0";
+
+    ModelVersionInfo latest;
+    latest.pluginVersionCode = "v2_0";
+
+    EXPECT_FALSE(manager.ApplyHttpsVersion(config, latest));
+    EXPECT_EQ(config.modelVersionCode, "v2_0");
+}
+
+HWTEST_F(ModelDownloadManagerTest, ApplyHttpsVersion_CrossMajorNewer_001, TestSize.Level1)
+{
+    ModelDownloadManager& manager = ModelDownloadManager::GetInstance();
+    ModelConfig config;
+    config.modelName = "https_cross_major_newer";
+    config.otaPath = "/data/service/el1/public/dcas_service/models/" + config.modelName;
+    config.installedVersion = "v2_0";
+    config.modelVersionCode = "v3_0";
+
+    ModelVersionInfo latest;
+    latest.pluginVersionCode = "v3_0";
+
+    // Explicit cross-major download is allowed.
+    EXPECT_TRUE(manager.ApplyHttpsVersion(config, latest));
+    EXPECT_EQ(config.modelVersionCode, "v3_0");
+}
+
+HWTEST_F(ModelDownloadManagerTest, ApplyHttpsVersion_CrossMajorOlder_001, TestSize.Level1)
+{
+    ModelDownloadManager& manager = ModelDownloadManager::GetInstance();
+    ModelConfig config;
+    config.modelName = "https_cross_major_older";
+    config.otaPath = "/data/service/el1/public/dcas_service/models/" + config.modelName;
+    config.installedVersion = "v3_0";
+    config.modelVersionCode = "v2_0";
+
+    ModelVersionInfo latest;
+    latest.pluginVersionCode = "v2_0";
+
+    EXPECT_FALSE(manager.ApplyHttpsVersion(config, latest));
+}
+
+HWTEST_F(ModelDownloadManagerTest, ApplyHttpsVersion_NoDescriptorLocalTarget_001, TestSize.Level1)
+{
+    ModelDownloadManager& manager = ModelDownloadManager::GetInstance();
+    ModelConfig config;
+    config.modelName = "https_no_descriptor";
+    config.otaPath = "/data/service/el1/public/dcas_service/models/" + config.modelName;
+    config.installedVersion = "v1_0";
+    config.modelVersionCode = "v1_2";
+
+    // version.json could not be resolved: fall back to the target derived from
+    // the local support list, still gated against the installed baseline.
+    ModelVersionInfo latest;
+    EXPECT_TRUE(manager.ApplyHttpsVersion(config, latest));
+    EXPECT_EQ(config.modelVersionCode, "v1_2");
+}
+
+HWTEST_F(ModelDownloadManagerTest, ApplyHttpsVersion_NoDescriptorNotDue_001, TestSize.Level1)
+{
+    ModelDownloadManager& manager = ModelDownloadManager::GetInstance();
+    ModelConfig config;
+    config.modelName = "https_no_descriptor_not_due";
+    config.otaPath = "/data/service/el1/public/dcas_service/models/" + config.modelName;
+    config.installedVersion = "v2_0";
+    config.modelVersionCode = "v2_0";
+
+    ModelVersionInfo latest;
+    EXPECT_FALSE(manager.ApplyHttpsVersion(config, latest));
+}
+
+HWTEST_F(ModelDownloadManagerTest, ApplyHttpsVersion_InvalidDescriptor_001, TestSize.Level1)
+{
+    ModelDownloadManager& manager = ModelDownloadManager::GetInstance();
+    ModelConfig config;
+    config.modelName = "https_invalid_descriptor";
+    config.otaPath = "/data/service/el1/public/dcas_service/models/" + config.modelName;
+    config.installedVersion = "v1_0";
+    config.modelVersionCode = "v1_2";
+
+    ModelVersionInfo latest;
+    latest.pluginVersionCode = "not-a-version";
+    EXPECT_FALSE(manager.ApplyHttpsVersion(config, latest));
+}
+
 }  // namespace ModelManagerService
 }  // namespace OHOS

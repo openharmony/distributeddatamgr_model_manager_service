@@ -88,20 +88,21 @@ int32_t MmsSoLoader::LoadAdapters()
         return 0;
     }
 
-    // Load merged adapter SO (required — contains both update and runtime adapters)
+    // Load merged adapter SO. It is optional: if the closed-source adapter is
+    // absent, the service can still start and serve models configured with a
+    // real cloud downloadUrl via the built-in HTTP downloader.
     adapterHandle_ = LoadSo(ADAPTER_SO_PATH);
     if (adapterHandle_ == nullptr) {
-        MMS_LOGE("Failed to load required adapter SO");
-        return static_cast<int32_t>(MMSError::E_INIT_FAILED);
+        MMS_LOGW("Adapter SO not found, built-in HTTP download only");
+        adaptersLoaded_ = true;
+        return 0;
     }
 
-    // Create download adapter (required)
+    // Create download adapter (optional — absence only warns)
     downloadAdapter_ = CreateAdapter<IModelDownloadAdapter>(
         adapterHandle_, "CreateModelDownloadAdapter", "download adapter");
     if (downloadAdapter_ == nullptr) {
-        MMS_LOGE("Failed to create download adapter");
-        UnloadSo(adapterHandle_);
-        return static_cast<int32_t>(MMSError::E_INIT_FAILED);
+        MMS_LOGW("Download adapter unavailable, built-in HTTP download only");
     }
 
     // Create runtime adapter (optional — failure only warns, does not block init)

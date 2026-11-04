@@ -25,7 +25,7 @@ namespace ModelManagerService {
 #define LOG_DOMAIN 0xD001660
 
 #undef LOG_TAG
-#define LOG_TAG "mms_service"
+#define LOG_TAG "model_manager_service"
 
 #define R_FILENAME (__builtin_strrchr(__FILE_NAME__, '/') ? __builtin_strrchr(__FILE_NAME__, '/') + 1: __FILE_NAME__)
 

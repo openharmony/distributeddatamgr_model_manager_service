@@ -44,6 +44,8 @@ struct ModelVersionInfo {
     std::string pluginVersionCode;
     std::string pluginVersionId;
     std::string pluginChecksum;
+    // Direct download URL of the package returned by the cloud descriptor.
+    std::string pluginPackageUrl;
     uint64_t pluginPackageSize = 0;
 };
 
@@ -60,7 +62,9 @@ enum class ModelUpgradeStatus {
     PACKAGE_TRANS_SUCCESS,
     INSTALLING,
     INSTALL_FAILED,
-    INSTALL_SUCCESS
+    INSTALL_SUCCESS,
+    // Cloud descriptor shows no newer version; no transfer is started.
+    NO_UPDATE
 };
 
 struct ModelUpdateCallbackInfo {

@@ -14,7 +14,7 @@
 import("//build/ohos.gni")
 import("//build/ohos/sa_profile/sa_profile.gni")
 
-ohos_sa_profile("mms_service_sa_profile") {
-  sources = [ "mms_service.json" ]
+ohos_sa_profile("dcas_service_sa_profile") {
+  sources = [ "dcas_service.json" ]
   part_name = "model_manager_service"
 }
