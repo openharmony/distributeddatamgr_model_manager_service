@@ -1129,6 +1129,9 @@ int32_t ModelDownloadManager::ExecuteNextDownload()
         break;
     }
     MMS_LOGI("Starting download for model: %{public}s", config.modelName.c_str());
+    // Enter DOWNLOADING before the transfer starts so an early async failure
+    // (e.g. open part file / connect error) can legally reach DOWNLOAD_FAILED.
+    ModelStatusManager::GetInstance().SetModelStatus(config.modelName, ModelStatus::DOWNLOADING);
     int32_t ret = ExecuteDownloadModel(config);
     if (ret != static_cast<int32_t>(MMSError::E_OK)) {
         MMS_LOGW("Execute download model failed, move task back to pending queue");
@@ -1138,6 +1141,7 @@ int32_t ModelDownloadManager::ExecuteNextDownload()
         // FlushDownloadAndPendingQueue + ExecuteNextDownload.
         pendingDownloadQueue_[modelName] = config;
         isDownloading_.store(false);
+        ModelStatusManager::GetInstance().SetModelStatus(config.modelName, ModelStatus::UNDOWNLOADED);
     }
     return ret;
 }
