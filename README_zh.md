@@ -100,7 +100,7 @@
 - `enable=false` 仅禁止未安装模型的新下载，已安装模型可继续使用。
 - 所有网络动作强制 Wi-Fi。下载包先暂存在统一的 `models/` 目录，再安装到 `models/<modelName>/<version>/`。
 
-仓内提供了一套可直接托管的参考仓库（目录结构、`support_models.json`、`version.json` 与示例 ZIP 模型包），见 [`model_repository_demo/`](model_repository_demo/README.md)。搭建自有模型服务器时，可参照其目录结构配置，并将 `serverBaseUrl` 指向提供 `support_models.json` 的目录。
+仓内提供了一套可直接托管的参考仓库（目录结构、`support_models.json`、`version.json` 与示例 ZIP 模型包），见 [`model_repository_demo/`](model_repository_demo/README_zh.md)。搭建自有模型服务器时，可参照其目录结构配置，并将 `serverBaseUrl` 指向提供 `support_models.json` 的目录。
 
 ### 使用说明
 

@@ -1,5 +1,7 @@
 # model_repository_demo
 
+**English** | [简体中文](README_zh.md)
+
 Reference HTTPS model repository consumed by `model_manager_service`. This
 directory is part of the component repository and can be hosted as-is to serve
 model metadata and packages over HTTPS.
