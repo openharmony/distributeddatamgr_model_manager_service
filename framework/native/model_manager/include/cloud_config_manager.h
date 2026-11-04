@@ -60,6 +60,10 @@ public:
     // set when the local install list is missing/empty.
     void RequestRefresh(bool forceRefresh);
 
+    // Registers the EVENT_WIFI_CONNECTED handler so a support-list fetch that
+    // was deferred because Wi-Fi was off is retried as soon as Wi-Fi connects.
+    void RegisterWifiObserver();
+
     // Parses a support list body and merges it into ModelConfigManager;
     // returns the newly added model names via newModels.
     int32_t MergeSupportList(const std::string &body, std::vector<std::string> &newModels);

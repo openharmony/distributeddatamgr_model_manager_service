@@ -33,6 +33,7 @@
 #include "mms_logger.h"
 #include "mms_scheduled_timer.h"
 #include "model_status_manager.h"
+#include "mms_event_subscriber.h"
 #include "preference_manager.h"
 
 namespace OHOS {
@@ -357,6 +358,8 @@ int32_t ModelConfigManager::InitModelConfig()
     }
     bool localMissing = (LoadInstallModelsFile() != static_cast<int32_t>(MMSError::E_OK)) ||
                         installModelConfigs_.empty();
+    // Retry a deferred support-list fetch as soon as Wi-Fi connects.
+    CloudConfigManager::GetInstance().RegisterWifiObserver();
     // Trigger the daily/startup refresh asynchronously; never block OnStart.
     CloudConfigManager::GetInstance().RequestRefresh(localMissing);
     return static_cast<int32_t>(MMSError::E_OK);
@@ -508,6 +511,23 @@ void CloudConfigManager::RequestRefresh(bool forceRefresh)
     });
 }
 
+void CloudConfigManager::RegisterWifiObserver()
+{
+    static bool registered = false;
+    if (registered) {
+        return;
+    }
+    registered = true;
+    auto callback = [](MmsCommonEvent event) {
+        if (event == MmsCommonEvent::EVENT_WIFI_CONNECTED) {
+            // A deferred fetch is retried immediately; the daily gating inside
+            // Refresh still applies once the list has been fetched before.
+            CloudConfigManager::GetInstance().RequestRefresh(false);
+        }
+    };
+    MmsCommonEventManager::GetInstance().RegisterEvent(MmsCommonEvent::EVENT_WIFI_CONNECTED, callback);
+}
+
 void CloudConfigManager::Refresh(bool forceRefresh)
 {
     {
@@ -526,10 +546,12 @@ void CloudConfigManager::Refresh(bool forceRefresh)
         return;
     }
 
-    // All network actions (including the support list) require Wi-Fi. If it is
-    // unavailable now, the WIFI_CONNECTED event / next service start retries.
-    if (CommonUtils::CheckWlanState() != static_cast<int32_t>(MMSError::E_OK)) {
-        MMS_LOGW("Wi-Fi unavailable, defer cloud config refresh");
+    // Fetching the support list is required metadata, so it is gated only by a
+    // real Wi-Fi connection, not by the user-facing "auto download on Wi-Fi"
+    // switch (which only governs automatic package downloads). If Wi-Fi is not
+    // connected yet, the EVENT_WIFI_CONNECTED callback / next start retries.
+    if (!CommonUtils::IsWifiConnected()) {
+        MMS_LOGW("Wi-Fi not connected, defer cloud config refresh");
         std::lock_guard<std::mutex> lock(refreshMutex_);
         refreshing_ = false;
         ScheduleNext();

@@ -27,11 +27,13 @@ class CommonUtils {
 public:
     static int32_t CheckWlanState();
     static void InitDataValue();
+    // True only when Wi-Fi is actually connected, regardless of the
+    // user-facing "auto download on Wi-Fi" switch.
+    static bool IsWifiConnected();
 
 private:
     CommonUtils() = delete;
     ~CommonUtils() = delete;
-    static bool IsWifiConnected();
     static bool IsWlanAutoSwitchOn();
 };
 }  // namespace ModelManagerService
