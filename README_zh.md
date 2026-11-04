@@ -2,7 +2,7 @@
 
 ## 简介
 
-模型管理服务（Model Manager Service，MMS）是 OpenHarmony 分布式数据管理子系统的功能组件，以系统能力（System Ability，SA ID：66524）形式运行，为设备端 AI 业务提供模型的下载、安装、更新、暂停/恢复等全生命周期管理能力。
+模型管理服务（Model Manager Service，MMS）是 OpenHarmony 分布式数据管理子系统的功能组件，以系统能力（System Ability，SA ID：66524）形式运行，为设备端 AI 业务提供模型的 HTTPS 下载、安装、更新、暂停/恢复等全生命周期管理能力。
 
 **图 1** 模型管理服务架构图
 
@@ -11,7 +11,7 @@
 模型管理服务主要由框架层与系统服务层两部分组成：
 
 - **框架层**：以 innerkit（C++）形式对系统服务提供接口；通过 IPC 与模型管理 SA 通信，发起模型的下载、更新、暂停/恢复等请求。
-- **系统服务层**：作为独立系统服务运行，负责 SA 生命周期管理、公共事件订阅与权限校验；通过框架层的下载管理、文件管理、配置管理与鉴权管理等模块完成具体业务，并经标准化适配器接口对接差异化的下载与运行时实现。
+- **系统服务层**：作为独立系统服务运行，负责 SA 生命周期管理、公共事件订阅与权限校验；通过框架层的下载管理、文件管理与配置管理等模块完成具体业务。
 
 该 SA 运行在名为 `dcas_service` 的独立进程中：随系统开机启动，若连续 60s 无业务交互则自动退出，待有请求时再按需拉起。
 
@@ -25,16 +25,15 @@
 │   ├── init                   # init 启动/服务配置
 │   └── sa_profile             # SA profile
 ├── figures                    # 架构图
-├── framework                  # 框架层：下载、文件、配置、鉴权等管理模块
+├── framework                  # 框架层：下载、文件、配置等管理模块
 │   ├── common                 # 公共事件订阅
-│   └── native                 # 模型管理与鉴权管理
+│   └── native                 # 模型管理
 ├── interfaces                 # 对外接口
-│   ├── adapter                # 下载/运行时适配器接口
 │   └── innerkits              # 对系统服务提供的 C++ 接口
 ├── client                     # 模型管理客户端实现
+├── model_repository_demo      # HTTPS 模型仓库参考样例（示例配置与模型包）
 ├── services                   # 模型管理 SA 服务实现与 IPC 接口
-├── test                       # 单元测试、端到端测试与模糊测试
-│   ├── e2e                    # SDK 端到端工具
+├── test                       # 单元测试与模糊测试
 │   ├── unittest               # 单元测试
 │   │   ├── client
 │   │   └── model_manager
@@ -52,44 +51,13 @@
 ./build.sh --product-name wukong100 -ccache --build-target model_manager_service
 ```
 
-编译用例（单元测试 + 模糊测试 + 端到端工具）：
+编译用例（单元测试 + 模糊测试）：
 
 ```bash
 ./build.sh --product-name wukong100 -ccache --build-target model_manager_service_test
 ```
 
-### 构建模式：云端配置与本地配置
-
-配置来源由 GN 参数 `use_cloud_config`（在 `model_manager_service.gni` 中声明，默认 `true`）在编译期二选一：
-
-- `use_cloud_config=true`：HTTPS 云端配置。服务依据 `/system/etc/cloud_config/mms_cloud_server.json` 描述的服务器，拉取 `support_models.json` 与各版本 `version.json`，并通过内置 HTTPS 下载模型包。
-- `use_cloud_config=false`：闭源 ROM/OTA 配置。
-
-两种模式下 SDK 接口完全一致，调用方无需改动。
-
-```bash
-# 云端模式（默认）
-./build.sh --product-name wukong100 -ccache --build-target model_manager_service \
-  --gn-args use_cloud_config=true
-
-# 闭源 ROM/OTA 模式
-./build.sh --product-name wukong100 -ccache --build-target model_manager_service \
-  --gn-args use_cloud_config=false
-```
-
-### 端到端工具
-
-SDK 端到端可执行程序 `mms_sdk_e2e` 属于 test 组件，链接真实 `mms_client`。构建 `model_manager_service_test` 后产物位于：
-
-```text
-out/<product>/distributeddatamgr/model_manager_service/mms_sdk_e2e
-```
-
-部署、设备前置条件与运行步骤见 [`test/e2e/README.md`](test/e2e/README.md)。
-
-### 进程与库命名
-
-SA 运行在名为 `dcas_service` 的进程中；GN 目标标签仍为 `mms_service`，编译出的服务库为 `libmms_service.z.so`（SA profile 的 `libpath` 指向 `libmms_service.z.so`）。
+服务通过内置 HTTPS 下载模型，服务器地址来自随镜像下发的云端描述文件，无需额外的下载组件。
 
 ## 说明
 
@@ -107,8 +75,6 @@ SA 运行在名为 `dcas_service` 的进程中；GN 目标标签仍为 `mms_serv
 | `GetInstallInfo(const std::string &modelName, ModelDownloadInfo &info)` | 获取模型的安装信息（版本、状态、进度等） |
 | `RegisterStatusCallback(const ModelDownloadInfo &info, const sptr<IModelStatusCallback> &statusCallback)` | 注册模型状态回调，接收下载/安装状态变更 |
 | `UnregisterStatusCallback(const ModelDownloadInfo &info)` | 反注册模型状态回调 |
-| `DownloadByCaller(const ModelDownloadInfo &info, int32_t callerPid, uint32_t callerTokenId)` | 由鉴权弹窗代表调用方发起鉴权下载 |
-| `DownloadByAuth(const ModelDownloadInfo &info, DownloadAuthResult authResult)` | 根据授权结果触发或取消下载 |
 
 ### 权限与接口关联
 
@@ -117,16 +83,15 @@ SA 运行在名为 `dcas_service` 的进程中；GN 目标标签仍为 `mms_serv
 | 权限 | 关联接口 |
 |---|---|
 | `ohos.permission.DCAS_OTA_PERMISSION` | `Download`、`CheckUpdate`、`Pause`、`Resume`、`Cancel`、`GetInstallInfo`、`RegisterStatusCallback`、`UnregisterStatusCallback` |
-| `ohos.permission.AUTH_MODEL_DOWNLOAD` | `DownloadByCaller`、`DownloadByAuth` |
 
 ### HTTPS 云端配置
 
-云端模式（`use_cloud_config=true`）下，服务工作方式如下：
+服务从 HTTPS 模型服务器获取全部模型元数据与模型包：
 
-- **服务器描述文件**（随 ROM 下发，只读）：`/system/etc/cloud_config/mms_cloud_server.json`，包含 `serverBaseUrl`。
+- **服务器描述文件**（随镜像下发，只读）：`/system/etc/cloud_config/mms_cloud_server.json`，包含 `serverBaseUrl`。
 - **支持清单**：`<serverBaseUrl>support_models.json`，每个条目包含 `modelName`、`enable`、`supportVersions`、`updateType`（`"HTTPS"`）。
-- **版本描述文件**：模型对应的 `models/<大版本目录>/version.json`，包含 `versionCode`、`checksum`、`packageSize` 以及可选的 `packageUrl`（缺省时由 `serverBaseUrl` 拼出）。
-- **本地权威清单**：`/data/service/el1/public/dcas_service/install_models.json`，依据云端清单刷新；已安装版本与刷新时间保存在 Preference 中，刷新时予以保留。
+- **版本描述文件**：`models/<modelName>/v<major>/version.json`，包含 `versionCode`、`checksum`、`packageSize` 以及可选的 `packageUrl`（缺省时由 `serverBaseUrl` 拼出）。
+- **本地权威清单**：`/data/service/el1/public/dcas_service/install_models.json`，依据云端清单生成并刷新；已安装版本与刷新时间保存在 Preference 中，刷新时予以保留。
 
 版本与网络规则：
 
@@ -134,6 +99,8 @@ SA 运行在名为 `dcas_service` 的进程中；GN 目标标签仍为 `mms_serv
 - 允许跨大版本下载，但不自动跨大版本升级；未安装模型解析为最新大版本/小版本。
 - `enable=false` 仅禁止未安装模型的新下载，已安装模型可继续使用。
 - 所有网络动作强制 Wi-Fi。下载包先暂存在统一的 `models/` 目录，再安装到 `models/<modelName>/<version>/`。
+
+仓内提供了一套可直接托管的参考仓库（目录结构、`support_models.json`、`version.json` 与示例 ZIP 模型包），见 [`model_repository_demo/`](model_repository_demo/README.md)。搭建自有模型服务器时，可参照其目录结构配置，并将 `serverBaseUrl` 指向提供 `support_models.json` 的目录。
 
 ### 使用说明
 
@@ -191,6 +158,14 @@ client.RegisterStatusCallback(info, callback);
 
 // 不再需要时解注册回调，同时会通过 IPC 通知服务端移除其持有的回调。
 client.UnregisterStatusCallback(info);
+```
+
+## 日志
+
+服务进程名为 `dcas_service`，业务 hilog tag 为 `model_manager_service`：
+
+```bash
+hilog | grep model_manager_service
 ```
 
 ## 相关仓
