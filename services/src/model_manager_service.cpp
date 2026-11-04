@@ -80,11 +80,19 @@ int32_t ModelManagerService::Init()
 
 bool ModelManagerService::VerifyOtaPermission()
 {
+    auto tokenId = IPCSkeleton::GetCallingTokenID();
+    int32_t ret = Security::AccessToken::AccessTokenKit::VerifyAccessToken(tokenId, PERMISSION_MMS_OTA);
+    MMS_CHECK_RETURN_LOGE(ret == Security::AccessToken::PermissionState::PERMISSION_GRANTED, false,
+        "permission denied, perm=%{public}s", PERMISSION_MMS_OTA.c_str());
     return true;
 }
 
 bool ModelManagerService::VerifyRuntimePermission()
 {
+    auto tokenId = IPCSkeleton::GetCallingTokenID();
+    int32_t ret = Security::AccessToken::AccessTokenKit::VerifyAccessToken(tokenId, PERMISSION_MMS_RUNTIME);
+    MMS_CHECK_RETURN_LOGE(ret == Security::AccessToken::PermissionState::PERMISSION_GRANTED, false,
+        "permission denied, perm=%{public}s", PERMISSION_MMS_RUNTIME.c_str());
     return true;
 }
 
