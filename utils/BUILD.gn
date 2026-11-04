@@ -15,8 +15,8 @@ import("//build/ohos.gni")
 import("../model_manager_service.gni")
 
 # ==============================================================================
-# mms_common: minimal shared utilities used by both open-source and
-# closed-source SOs. Contains only FFRT timer, file utils, and samgr utils
+# mms_common: minimal shared utilities used by the service and its adapter
+# SOs. Contains only FFRT timer, file utils, and samgr utils
 # plus header-only files (mms_logger.h, mms_error_code.h, common.h).
 # ==============================================================================
 
@@ -76,7 +76,7 @@ ohos_shared_library("mms_common") {
 }
 
 # ==============================================================================
-# mms_utils: deployment-specific utilities (open-source only)
+# mms_utils: deployment-specific utilities
 # ==============================================================================
 
 config("mms_utils_config") {

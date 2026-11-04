@@ -37,9 +37,9 @@ using ModelDownloadCallback = std::function<void(const ModelUpdateCallbackInfo&)
 using HttpPrepareCallback =
     std::function<bool(ModelConfig &config, const ModelVersionInfo &latest)>;
 
-// Built-in open-source HTTP(S) downloader backed by libcurl. It is used only
+// Built-in HTTP(S) downloader backed by libcurl. It is used only
 // when ModelConfig.downloadUrl is non-empty, so that a model package can be
-// fetched from a real cloud address without relying on the closed-source
+// fetched from a real cloud address without relying on the external
 // download adapter.
 //
 // The download runs on an FFRT worker; progress and terminal events are
