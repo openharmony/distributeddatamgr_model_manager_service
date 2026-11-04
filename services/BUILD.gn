@@ -75,7 +75,7 @@ ohos_source_set("mms_service_idl") {
 
 
 ohos_shared_library("mms_service") {
-  output_name = "dcas_service"
+  output_name = "mms_service"
   branch_protector_ret = "pac_ret"
   sanitize = {
     ubsan = true
