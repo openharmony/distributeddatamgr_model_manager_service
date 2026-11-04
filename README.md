@@ -21,6 +21,9 @@ The SA runs in an independent process named `dcas_service`. It starts with the s
 /foundation/distributeddatamgr/model_manager_service
 ├── common                     # Common headers, constants and error codes
 ├── etc                        # System Ability (SA) profile and init configs
+│   ├── cloud_config           # Cloud server descriptor (mms_cloud_server.json)
+│   ├── init                   # Init boot/service configs
+│   └── sa_profile             # SA profile
 ├── figures                    # Architecture diagrams
 ├── framework                  # Framework: download, file, config and auth managers
 │   ├── common                 # Common event subscription
@@ -30,7 +33,8 @@ The SA runs in an independent process named `dcas_service`. It starts with the s
 │   └── innerkits              # C++ interfaces for system services
 ├── client                     # Model manager client implementation
 ├── services                   # MMS SA implementation and IPC interfaces
-├── test                       # Unit tests and fuzz tests
+├── test                       # Unit, e2e and fuzz tests
+│   ├── e2e                    # SDK end-to-end tool
 │   ├── unittest               # Unit tests
 │   │   ├── client
 │   │   └── model_manager
@@ -48,11 +52,52 @@ Build the component (service + client library + configs):
 ./build.sh --product-name wukong100 -ccache --build-target model_manager_service
 ```
 
-Build the test cases (unit tests + fuzz tests):
+Build the test cases (unit tests + fuzz tests + the e2e tool):
 
 ```bash
 ./build.sh --product-name wukong100 -ccache --build-target model_manager_service_test
 ```
+
+### Build mode: cloud vs. local configuration
+
+The configuration source is selected at build time by the GN argument
+`use_cloud_config` (declared in `model_manager_service.gni`, default `true`):
+
+- `use_cloud_config=true`: HTTPS cloud configuration. The service fetches
+  `support_models.json` and per-version `version.json` from the server
+  described by `/system/etc/cloud_config/mms_cloud_server.json`, and downloads
+  model packages over built-in HTTPS.
+- `use_cloud_config=false`: closed-source ROM/OTA configuration.
+
+The SDK interface is identical in both modes; callers do not change.
+
+```bash
+# Cloud mode (default)
+./build.sh --product-name wukong100 -ccache --build-target model_manager_service \
+  --gn-args use_cloud_config=true
+
+# Closed-source ROM/OTA mode
+./build.sh --product-name wukong100 -ccache --build-target model_manager_service \
+  --gn-args use_cloud_config=false
+```
+
+### End-to-end tool
+
+The SDK end-to-end executable `mms_sdk_e2e` is part of the test group and links
+the real `mms_client`. It is produced (after building `model_manager_service_test`) at:
+
+```text
+out/<product>/distributeddatamgr/model_manager_service/mms_sdk_e2e
+```
+
+See [`test/e2e/README.md`](test/e2e/README.md) for deployment, device
+prerequisites and run steps.
+
+### Process and library naming
+
+The SA runs in a process named `dcas_service`, while the GN target label stays
+`mms_service` and the built service library is `libmms_service.z.so` (the SA
+profile `libpath` points at `libmms_service.z.so`).
 
 ## Description
 
@@ -81,6 +126,32 @@ Model download interfaces are protected by system permissions. Each interface ve
 |---|---|
 | `ohos.permission.DCAS_OTA_PERMISSION` | `Download`, `CheckUpdate`, `Pause`, `Resume`, `Cancel`, `GetInstallInfo`, `RegisterStatusCallback`, `UnregisterStatusCallback` |
 | `ohos.permission.AUTH_MODEL_DOWNLOAD` | `DownloadByCaller`, `DownloadByAuth` |
+
+### HTTPS Cloud Configuration
+
+In cloud mode (`use_cloud_config=true`) the service works as follows:
+
+- **Server descriptor** (shipped in the ROM, read-only):
+  `/system/etc/cloud_config/mms_cloud_server.json`, containing `serverBaseUrl`.
+- **Support list**: `<serverBaseUrl>support_models.json`. Each entry carries
+  `modelName`, `enable`, `supportVersions` and `updateType` (`"HTTPS"`).
+- **Version descriptor**: `models/<major_dir>/version.json` for a model, with
+  `versionCode`, `checksum`, `packageSize` and an optional `packageUrl` (when
+  omitted, the URL is derived from `serverBaseUrl`).
+- **Local authoritative list**: `/data/service/el1/public/dcas_service/install_models.json`,
+  refreshed against the cloud list; the installed version and refresh time are
+  kept in preferences and preserved across refreshes.
+
+Version and network rules:
+
+- Versions use the `v<major>_<minor>` format. A model that has never been
+  installed is `v0_0`; `CheckUpdate` is a local comparison and needs no network.
+- Cross-major downloads are allowed, but automatic update does not cross major
+  versions; an uninstalled model resolves to the latest major/minor.
+- `enable=false` only blocks new downloads of a model that is not installed; an
+  already installed model keeps working.
+- All network actions require Wi-Fi. Download packages are staged in a unified
+  `models/` directory and installed into `models/<modelName>/<version>/`.
 
 ### Usage
 
