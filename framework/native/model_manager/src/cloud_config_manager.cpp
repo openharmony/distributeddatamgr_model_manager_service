@@ -58,20 +58,6 @@ bool IsValidString(const cJSON *item)
     return cJSON_IsString(item) && item->valuestring != nullptr && item->valuestring[0] != '\0';
 }
 
-void ParseStringArray(const cJSON *arrayItem, std::vector<std::string> &out)
-{
-    out.clear();
-    if (!cJSON_IsArray(arrayItem)) {
-        return;
-    }
-    cJSON *element = nullptr;
-    cJSON_ArrayForEach(element, arrayItem) {
-        if (cJSON_IsString(element) && element->valuestring != nullptr && element->valuestring[0] != '\0') {
-            out.emplace_back(element->valuestring);
-        }
-    }
-}
-
 // Keeps only entries that match the "v<major>_<minor>" format.
 void ParseSupportVersions(const cJSON *arrayItem, std::vector<std::string> &out)
 {
@@ -157,6 +143,92 @@ int32_t HttpGetString(const std::string &url, std::string &body)
     }
     return static_cast<int32_t>(MMSError::E_OK);
 }
+
+// Reads serverBaseUrl from the ROM descriptor and normalizes a trailing '/'.
+std::string ReadBaseUrlFromDescriptor()
+{
+    std::string baseUrl;
+    std::ifstream in(MMS_CLOUD_SERVER_CONFIG_PATH, std::ios::in | std::ios::binary);
+    if (!in.is_open()) {
+        return baseUrl;
+    }
+    std::stringstream ss;
+    ss << in.rdbuf();
+    cJSON *root = cJSON_Parse(ss.str().c_str());
+    if (root == nullptr) {
+        return baseUrl;
+    }
+    const cJSON *url = cJSON_GetObjectItemCaseSensitive(root, KEY_SERVER_BASE_URL);
+    if (cJSON_IsString(url) && url->valuestring != nullptr) {
+        baseUrl = url->valuestring;
+        if (!baseUrl.empty() && baseUrl.back() != '/') {
+            baseUrl.push_back('/');
+        }
+    }
+    cJSON_Delete(root);
+    return baseUrl;
+}
+
+// Builds a cloud model config from one modellist entry. Returns false when the
+// entry is not a downloadable HTTPS model (invalid name / non-HTTPS type).
+bool BuildHttpsEntry(const cJSON *element, ModelConfig &config, bool strictType)
+{
+    const cJSON *name = cJSON_GetObjectItemCaseSensitive(element, KEY_MODEL_NAME);
+    if (!IsValidString(name)) {
+        return false;
+    }
+    const cJSON *updateType = cJSON_GetObjectItemCaseSensitive(element, KEY_UPDATE_TYPE);
+    if (strictType && (!cJSON_IsString(updateType) ||
+                       std::string(updateType->valuestring) != UPDATE_TYPE_HTTPS)) {
+        return false;
+    }
+    config.modelName = name->valuestring;
+    config.modelEnable = cJSON_IsTrue(cJSON_GetObjectItemCaseSensitive(element, KEY_ENABLE));
+    config.updateType = UpdateType::HTTPS;
+    ParseSupportVersions(cJSON_GetObjectItemCaseSensitive(element, KEY_SUPPORT_VERSIONS),
+                         config.supportVersions);
+    return true;
+}
+
+// Merges one parsed entry into the accumulated list, returning true when it is
+// a brand-new model (so the caller can initialize its status).
+bool MergeEntryInto(std::vector<ModelConfig> &merged, const ModelConfig &incoming, bool &isNew)
+{
+    auto it = std::find_if(merged.begin(), merged.end(),
+        [&incoming](const ModelConfig &c) { return c.modelName == incoming.modelName; });
+    if (it == merged.end()) {
+        merged.push_back(incoming);
+        isNew = true;
+        return true;
+    }
+    // Existing: refresh enable/supportVersions, preserve installVersion.
+    it->modelEnable = incoming.modelEnable;
+    it->updateType = UpdateType::HTTPS;
+    it->supportVersions = incoming.supportVersions;
+    isNew = false;
+    return true;
+}
+
+// Fetches the support list, merges it and initializes status of new models.
+bool CloudFetchAndMerge(const std::string &baseUrl)
+{
+    std::string body;
+    if (HttpGetString(JoinUrl(baseUrl, MMS_CLOUD_SUPPORT_LIST), body) !=
+        static_cast<int32_t>(MMSError::E_OK)) {
+        return false;
+    }
+    std::vector<std::string> newModels;
+    if (CloudConfigManager::GetInstance().MergeSupportList(body, newModels) !=
+        static_cast<int32_t>(MMSError::E_OK)) {
+        return false;
+    }
+    PreferenceManager::GetInstance().SetPreferenceInt64(
+        PREF_KEY_CLOUD_REFRESH_TIME, GetWallTimeSeconds());
+    for (const auto &name : newModels) {
+        ModelStatusManager::GetInstance().SetModelStatus(name, ModelStatus::UNDOWNLOADED);
+    }
+    return true;
+}
 }  // namespace
 
 // ---------------------------------------------------------------------------
@@ -223,7 +295,6 @@ int32_t ModelConfigManager::LoadInstallModelsFile()
 {
     installModelConfigs_.clear();
     std::string path = MMS_SERVICE_BOX_PATH + MMS_INSTALL_MODEL_LIST;
-    cJSON *root = nullptr;
     std::ifstream fileStream(path, std::ios::in | std::ios::binary);
     if (!fileStream.is_open()) {
         MMS_LOGI("Install models file not exist yet: %{public}s", path.c_str());
@@ -231,7 +302,7 @@ int32_t ModelConfigManager::LoadInstallModelsFile()
     }
     std::stringstream buffer;
     buffer << fileStream.rdbuf();
-    root = cJSON_Parse(buffer.str().c_str());
+    cJSON *root = cJSON_Parse(buffer.str().c_str());
     if (root == nullptr) {
         MMS_LOGE("Parse install models file failed");
         return static_cast<int32_t>(MMSError::MANAGE_E_JSON_PARSE_ERROR);
@@ -245,23 +316,15 @@ int32_t ModelConfigManager::LoadInstallModelsFile()
     int32_t count = 0;
     cJSON *element = nullptr;
     cJSON_ArrayForEach(element, list) {
-        const cJSON *name = cJSON_GetObjectItemCaseSensitive(element, KEY_MODEL_NAME);
-        const cJSON *enable = cJSON_GetObjectItemCaseSensitive(element, KEY_ENABLE);
-        const cJSON *versions = cJSON_GetObjectItemCaseSensitive(element, KEY_SUPPORT_VERSIONS);
-        const cJSON *updateType = cJSON_GetObjectItemCaseSensitive(element, KEY_UPDATE_TYPE);
-        if (!IsValidString(name)) {
+        ModelConfig config;
+        if (!BuildHttpsEntry(element, config, false)) {
             MMS_LOGW("Skip model entry with invalid name");
             continue;
         }
-        ModelConfig config;
-        config.modelName = name->valuestring;
-        config.modelEnable = cJSON_IsTrue(enable);
-        ParseStringArray(versions, config.supportVersions);
-        config.updateType = UpdateType::HTTPS;
-        if (IsValidString(updateType)) {
-            config.updateType = (std::string(updateType->valuestring) == UPDATE_TYPE_HTTPS)
-                                    ? UpdateType::HTTPS
-                                    : UpdateType::PLUGIN;
+        // The local file may carry legacy non-HTTPS types; default then adjust.
+        const cJSON *updateType = cJSON_GetObjectItemCaseSensitive(element, KEY_UPDATE_TYPE);
+        if (IsValidString(updateType) && std::string(updateType->valuestring) != UPDATE_TYPE_HTTPS) {
+            config.updateType = UpdateType::PLUGIN;
         }
         // installVersion is the runtime installed baseline, kept in preferences.
         config.modelVersionCode = ReadInstallVersion(config.modelName);
@@ -530,72 +593,46 @@ void CloudConfigManager::RegisterWifiObserver()
 
 void CloudConfigManager::Refresh(bool forceRefresh)
 {
-    {
-        std::lock_guard<std::mutex> lock(refreshMutex_);
-        if (refreshing_) {
-            return;
-        }
-        refreshing_ = true;
+    if (!BeginRefresh()) {
+        return;
     }
+    bool success = false;
+    if (ShouldFetch(forceRefresh)) {
+        std::string baseUrl = ReadBaseUrlFromDescriptor();
+        if (!baseUrl.empty()) {
+            success = CloudFetchAndMerge(baseUrl);
+        }
+    }
+    FinishRefresh(success);
+}
 
+bool CloudConfigManager::BeginRefresh()
+{
+    std::lock_guard<std::mutex> lock(refreshMutex_);
+    if (refreshing_) {
+        return false;
+    }
+    refreshing_ = true;
+    return true;
+}
+
+bool CloudConfigManager::ShouldFetch(bool forceRefresh) const
+{
     if (!forceRefresh && !IsRefreshDue()) {
         MMS_LOGI("Cloud config refresh not due");
-        std::lock_guard<std::mutex> lock(refreshMutex_);
-        refreshing_ = false;
-        ScheduleNext();
-        return;
+        return false;
     }
-
-    // Fetching the support list is required metadata, so it is gated only by a
-    // real Wi-Fi connection, not by the user-facing "auto download on Wi-Fi"
-    // switch (which only governs automatic package downloads). If Wi-Fi is not
-    // connected yet, the EVENT_WIFI_CONNECTED callback / next start retries.
+    // Required metadata is gated only by a real Wi-Fi connection, not the
+    // user-facing "auto download on Wi-Fi" switch.
     if (!CommonUtils::IsWifiConnected()) {
         MMS_LOGW("Wi-Fi not connected, defer cloud config refresh");
-        std::lock_guard<std::mutex> lock(refreshMutex_);
-        refreshing_ = false;
-        ScheduleNext();
-        return;
+        return false;
     }
+    return true;
+}
 
-    std::string baseUrl;
-    // Read the server base url from the ROM descriptor.
-    {
-        std::ifstream in(MMS_CLOUD_SERVER_CONFIG_PATH, std::ios::in | std::ios::binary);
-        if (in.is_open()) {
-            std::stringstream ss;
-            ss << in.rdbuf();
-            cJSON *root = cJSON_Parse(ss.str().c_str());
-            if (root != nullptr) {
-                const cJSON *url = cJSON_GetObjectItemCaseSensitive(root, KEY_SERVER_BASE_URL);
-                if (cJSON_IsString(url) && url->valuestring != nullptr) {
-                    baseUrl = url->valuestring;
-                    if (baseUrl.back() != '/') {
-                        baseUrl.push_back('/');
-                    }
-                }
-                cJSON_Delete(root);
-            }
-        }
-    }
-
-    bool success = false;
-    if (!baseUrl.empty()) {
-        std::string body;
-        if (HttpGetString(JoinUrl(baseUrl, MMS_CLOUD_SUPPORT_LIST), body) ==
-            static_cast<int32_t>(MMSError::E_OK)) {
-            std::vector<std::string> newModels;
-            if (MergeSupportList(body, newModels) == static_cast<int32_t>(MMSError::E_OK)) {
-                PreferenceManager::GetInstance().SetPreferenceInt64(
-                    PREF_KEY_CLOUD_REFRESH_TIME, GetWallTimeSeconds());
-                for (const auto &name : newModels) {
-                    ModelStatusManager::GetInstance().SetModelStatus(name, ModelStatus::UNDOWNLOADED);
-                }
-                success = true;
-            }
-        }
-    }
-
+void CloudConfigManager::FinishRefresh(bool success)
+{
     MMS_LOGI("Cloud config refresh finished, success=%{public}d", success);
     {
         std::lock_guard<std::mutex> lock(refreshMutex_);
@@ -617,56 +654,30 @@ int32_t CloudConfigManager::MergeSupportList(const std::string &body, std::vecto
         return static_cast<int32_t>(MMSError::MANAGE_E_JSON_PARSE_ERROR);
     }
 
-    // Snapshot current entries to preserve installVersion and detect removals.
-    std::vector<ModelConfig> current;
-    ModelConfigManager::GetInstance().GetAllModelConfig(current);
-
+    // Start from existing entries (preserves installVersion and removals).
     std::vector<ModelConfig> merged;
-    merged.reserve(current.size());
-
-    // Start from existing entries (keeps models the cloud removed).
-    for (const auto &old : current) {
-        merged.push_back(old);
-    }
+    ModelConfigManager::GetInstance().GetAllModelConfig(merged);
 
     cJSON *element = nullptr;
     cJSON_ArrayForEach(element, list) {
-        const cJSON *name = cJSON_GetObjectItemCaseSensitive(element, KEY_MODEL_NAME);
-        const cJSON *enable = cJSON_GetObjectItemCaseSensitive(element, KEY_ENABLE);
-        const cJSON *versions = cJSON_GetObjectItemCaseSensitive(element, KEY_SUPPORT_VERSIONS);
-        const cJSON *updateType = cJSON_GetObjectItemCaseSensitive(element, KEY_UPDATE_TYPE);
-        if (!IsValidString(name)) {
+        ModelConfig incoming;
+        if (!BuildHttpsEntry(element, incoming, true)) {
+            const cJSON *name = cJSON_GetObjectItemCaseSensitive(element, KEY_MODEL_NAME);
+            if (IsValidString(name)) {
+                MMS_LOGW("Ignore non-HTTPS or invalid model: %{public}s", name->valuestring);
+            }
             continue;
         }
-        std::string modelName = name->valuestring;
-        if (std::string(updateType && cJSON_IsString(updateType) ? updateType->valuestring : "") !=
-            UPDATE_TYPE_HTTPS) {
-            MMS_LOGW("Ignore non-HTTPS model: %{public}s", modelName.c_str());
-            continue;
-        }
-
-        auto it = std::find_if(merged.begin(), merged.end(),
-            [&modelName](const ModelConfig &c) { return c.modelName == modelName; });
-        if (it == merged.end()) {
-            // Brand-new model: installVersion defaults to v0_0 (via preferences).
-            ModelConfig config;
-            config.modelName = modelName;
-            config.modelEnable = cJSON_IsTrue(enable);
-            config.updateType = UpdateType::HTTPS;
-            ParseSupportVersions(versions, config.supportVersions);
-            config.modelVersionCode = MMS_MODEL_VERSION_UNINSTALLED;
-            merged.push_back(config);
-            newModels.push_back(modelName);
-        } else {
-            // Existing: refresh enable/supportVersions, preserve installVersion.
-            it->modelEnable = cJSON_IsTrue(enable);
-            it->updateType = UpdateType::HTTPS;
-            ParseSupportVersions(versions, it->supportVersions);
+        bool isNew = false;
+        MergeEntryInto(merged, incoming, isNew);
+        if (isNew) {
+            // Brand-new model: installVersion defaults to v0_0 (preferences).
+            merged.back().modelVersionCode = MMS_MODEL_VERSION_UNINSTALLED;
+            newModels.push_back(incoming.modelName);
         }
     }
 
-    // Persist via the manager: replace the in-memory set and write the file.
-    // installVersion is read from preferences inside the manager.
+    // Persist via the manager; installVersion is read from preferences there.
     int32_t ret = ModelConfigManager::GetInstance().ReplaceInstallModels(merged);
     cJSON_Delete(root);
     return ret;

@@ -133,6 +133,123 @@ size_t BodyWriteCallback(char *data, size_t size, size_t nmemb, void *userData)
     body->append(data, length);
     return length;
 }
+
+// Applies options shared by the version query and package transfer.
+void ConfigureCommonRequest(CURL *handle)
+{
+    curl_easy_setopt(handle, CURLOPT_FOLLOWLOCATION, 1L);
+    curl_easy_setopt(handle, CURLOPT_MAXREDIRS, 5L);
+    curl_easy_setopt(handle, CURLOPT_CONNECTTIMEOUT, static_cast<long>(CONNECT_TIMEOUT_SECONDS));
+    curl_easy_setopt(handle, CURLOPT_FAILONERROR, 1L);
+}
+
+// Runs a curl request returning the body string and effective HTTP code.
+CURLcode ExecuteCurlGet(CURL *handle, long &responseCode)
+{
+    CURLcode code = curl_easy_perform(handle);
+    curl_easy_getinfo(handle, CURLINFO_RESPONSE_CODE, &responseCode);
+    return code;
+}
+
+// Populates latest from the parsed descriptor. Returns false when the required
+// versionCode field is missing.
+bool FillVersionInfo(const ModelConfig &config, const cJSON *root, ModelVersionInfo &latest)
+{
+    const cJSON *version = cJSON_GetObjectItemCaseSensitive(root, VK_VERSION_CODE);
+    if (!cJSON_IsString(version)) {
+        return false;
+    }
+    latest.pluginName = config.modelName;
+    latest.pluginVersionCode = version->valuestring;
+    latest.pluginVersionId = version->valuestring;
+    const cJSON *packageUrl = cJSON_GetObjectItemCaseSensitive(root, VK_PACKAGE_URL);
+    if (cJSON_IsString(packageUrl)) {
+        latest.pluginPackageUrl = packageUrl->valuestring;
+    }
+    const cJSON *checksum = cJSON_GetObjectItemCaseSensitive(root, VK_CHECKSUM);
+    if (cJSON_IsString(checksum)) {
+        latest.pluginChecksum = checksum->valuestring;
+    }
+    const cJSON *packageSize = cJSON_GetObjectItemCaseSensitive(root, VK_PACKAGE_SIZE);
+    if (cJSON_IsNumber(packageSize) && packageSize->valuedouble >= 0) {
+        latest.pluginPackageSize = static_cast<uint64_t>(packageSize->valuedouble);
+    }
+    return true;
+}
+
+// Opens the part file for write ("wb") or resume ("ab").
+FILE *OpenPartFile(const TransferContext &ctx, const std::string &partPath)
+{
+    return fopen(partPath.c_str(), ctx.resume ? "ab" : "wb");
+}
+
+// Applies transfer-specific options, including callbacks and range resume.
+void ConfigureTransferRequest(CURL *handle, const ModelConfig &config, TransferContext &ctx,
+                               curl_off_t resumeFrom)
+{
+    curl_easy_setopt(handle, CURLOPT_URL, config.downloadUrl.c_str());
+    curl_easy_setopt(handle, CURLOPT_WRITEFUNCTION, WriteCallback);
+    curl_easy_setopt(handle, CURLOPT_WRITEDATA, &ctx);
+    curl_easy_setopt(handle, CURLOPT_HEADERFUNCTION, HeaderCallback);
+    curl_easy_setopt(handle, CURLOPT_HEADERDATA, &ctx);
+    curl_easy_setopt(handle, CURLOPT_NOPROGRESS, 0L);
+    curl_easy_setopt(handle, CURLOPT_XFERINFOFUNCTION, ProgressCallback);
+    curl_easy_setopt(handle, CURLOPT_XFERINFODATA, &ctx);
+    curl_easy_setopt(handle, CURLOPT_LOW_SPEED_LIMIT, static_cast<long>(LOW_SPEED_LIMIT_BPS));
+    curl_easy_setopt(handle, CURLOPT_LOW_SPEED_TIME, static_cast<long>(LOW_SPEED_TIME_SECONDS));
+    if (resumeFrom > 0) {
+        curl_easy_setopt(handle, CURLOPT_RESUME_FROM_LARGE, resumeFrom);
+    }
+}
+
+// Evaluates the curl/HTTP result of a transfer. Pause/cancel abort is left to
+// the caller flags; returns E_OK only for valid content.
+int32_t EvaluateTransferResult(CURLcode code, const TransferContext &ctx)
+{
+    if (code != CURLE_OK) {
+        if (ctx.paused->load() || ctx.canceled->load()) {
+            return static_cast<int32_t>(MMSError::E_OK);
+        }
+        MMS_LOGE("curl perform failed, code: %{public}d, msg: %{public}s",
+            static_cast<int>(code), curl_easy_strerror(code));
+        return static_cast<int32_t>(MMSError::MANAGE_E_MODEL_DOWNLOAD_FAILED);
+    }
+    if (ctx.responseCode != HTTP_OK && ctx.responseCode != HTTP_PARTIAL_CONTENT) {
+        MMS_LOGE("Unexpected HTTP status: %{public}ld", ctx.responseCode);
+        return static_cast<int32_t>(MMSError::MANAGE_E_MODEL_DOWNLOAD_FAILED);
+    }
+    // Full content appended to stale bytes after a Range request: fail so the
+    // next attempt re-downloads cleanly.
+    if (ctx.resume && ctx.responseCode == HTTP_OK) {
+        return static_cast<int32_t>(MMSError::MANAGE_E_MODEL_DOWNLOAD_FAILED);
+    }
+    return static_cast<int32_t>(MMSError::E_OK);
+}
+
+// Returns the existing part file size to resume from, or 0 for a fresh start.
+curl_off_t GetResumeOffset(const std::string &partPath)
+{
+    struct stat partStat = {};
+    if (stat(partPath.c_str(), &partStat) == 0 && S_ISREG(partStat.st_mode) && partStat.st_size > 0) {
+        return static_cast<curl_off_t>(partStat.st_size);
+    }
+    return 0;
+}
+
+// Closes, chmods and (when full content was wrongly appended) drops the part.
+void FinalizePartFile(const TransferContext &ctx, const std::string &partPath, CURL *handle)
+{
+    if (fclose(ctx.file) != 0) {
+        MMS_LOGW("Close part file failed");
+    }
+    if (!FileUtils::ChmodFileOrDir(partPath.c_str(), MODEL_FILE_PERMISSION)) {
+        MMS_LOGW("Chmod part file failed");
+    }
+    if (ctx.resume && ctx.responseCode == HTTP_OK) {
+        FileUtils::DeleteFile(partPath);
+    }
+    curl_easy_cleanup(handle);
+}
 }  // namespace
 
 HttpDownloader &HttpDownloader::GetInstance()
@@ -159,13 +276,9 @@ int32_t HttpDownloader::QueryVersion(const ModelConfig &config, ModelVersionInfo
     curl_easy_setopt(handle, CURLOPT_URL, config.versionUrl.c_str());
     curl_easy_setopt(handle, CURLOPT_WRITEFUNCTION, BodyWriteCallback);
     curl_easy_setopt(handle, CURLOPT_WRITEDATA, &body);
-    curl_easy_setopt(handle, CURLOPT_FOLLOWLOCATION, 1L);
-    curl_easy_setopt(handle, CURLOPT_MAXREDIRS, 5L);
-    curl_easy_setopt(handle, CURLOPT_CONNECTTIMEOUT, static_cast<long>(CONNECT_TIMEOUT_SECONDS));
-    curl_easy_setopt(handle, CURLOPT_FAILONERROR, 1L);
+    ConfigureCommonRequest(handle);
 
-    CURLcode code = curl_easy_perform(handle);
-    curl_easy_getinfo(handle, CURLINFO_RESPONSE_CODE, &responseCode);
+    CURLcode code = ExecuteCurlGet(handle, responseCode);
     curl_easy_cleanup(handle);
     if (code != CURLE_OK || responseCode != HTTP_OK || body.empty()) {
         MMS_LOGE("Query version failed, code: %{public}d, http: %{public}ld",
@@ -178,30 +291,10 @@ int32_t HttpDownloader::QueryVersion(const ModelConfig &config, ModelVersionInfo
         MMS_LOGE("Parse version descriptor failed");
         return static_cast<int32_t>(MMSError::MANAGE_E_JSON_PARSE_ERROR);
     }
-
     int32_t ret = static_cast<int32_t>(MMSError::E_OK);
-    const cJSON *version = cJSON_GetObjectItemCaseSensitive(root, VK_VERSION_CODE);
-    const cJSON *packageUrl = cJSON_GetObjectItemCaseSensitive(root, VK_PACKAGE_URL);
-    const cJSON *checksum = cJSON_GetObjectItemCaseSensitive(root, VK_CHECKSUM);
-    const cJSON *packageSize = cJSON_GetObjectItemCaseSensitive(root, VK_PACKAGE_SIZE);
-    if (!cJSON_IsString(version)) {
+    if (!FillVersionInfo(config, root, latest)) {
         MMS_LOGE("Version descriptor missing required fields");
         ret = static_cast<int32_t>(MMSError::MANAGE_E_MISSING_REQUIRED_FIELD);
-    } else {
-        latest.pluginName = config.modelName;
-        latest.pluginVersionCode = version->valuestring;
-        latest.pluginVersionId = version->valuestring;
-        // packageUrl is optional; when absent the caller keeps the download URL
-        // already derived from the configured server base URL.
-        if (cJSON_IsString(packageUrl)) {
-            latest.pluginPackageUrl = packageUrl->valuestring;
-        }
-        if (cJSON_IsString(checksum)) {
-            latest.pluginChecksum = checksum->valuestring;
-        }
-        if (cJSON_IsNumber(packageSize) && packageSize->valuedouble >= 0) {
-            latest.pluginPackageSize = static_cast<uint64_t>(packageSize->valuedouble);
-        }
     }
     cJSON_Delete(root);
     return ret;
@@ -362,11 +455,7 @@ int32_t HttpDownloader::PerformTransfer(const ModelConfig &config, const ModelDo
     }
 
     std::string partPath = GetPartPath(config);
-    curl_off_t resumeFrom = 0;
-    struct stat partStat = {};
-    if (stat(partPath.c_str(), &partStat) == 0 && S_ISREG(partStat.st_mode) && partStat.st_size > 0) {
-        resumeFrom = partStat.st_size;
-    }
+    curl_off_t resumeFrom = GetResumeOffset(partPath);
 
     CURL *handle = curl_easy_init();
     if (handle == nullptr) {
@@ -382,68 +471,21 @@ int32_t HttpDownloader::PerformTransfer(const ModelConfig &config, const ModelDo
     ctx.canceled = &canceled_;
     ctx.easyHandle = handle;
 
-    const char *openMode = ctx.resume ? "ab" : "wb";
-    ctx.file = fopen(partPath.c_str(), openMode);
+    ctx.file = OpenPartFile(ctx, partPath);
     if (ctx.file == nullptr) {
         MMS_LOGE("Open part file failed, errno: %{public}d", errno);
         curl_easy_cleanup(handle);
         return static_cast<int32_t>(MMSError::MANAGE_E_FILE_OPEN_FAILED);
     }
 
-    curl_easy_setopt(handle, CURLOPT_URL, config.downloadUrl.c_str());
-    curl_easy_setopt(handle, CURLOPT_WRITEFUNCTION, WriteCallback);
-    curl_easy_setopt(handle, CURLOPT_WRITEDATA, &ctx);
-    curl_easy_setopt(handle, CURLOPT_HEADERFUNCTION, HeaderCallback);
-    curl_easy_setopt(handle, CURLOPT_HEADERDATA, &ctx);
-    curl_easy_setopt(handle, CURLOPT_NOPROGRESS, 0L);
-    curl_easy_setopt(handle, CURLOPT_XFERINFOFUNCTION, ProgressCallback);
-    curl_easy_setopt(handle, CURLOPT_XFERINFODATA, &ctx);
-    curl_easy_setopt(handle, CURLOPT_FOLLOWLOCATION, 1L);
-    curl_easy_setopt(handle, CURLOPT_MAXREDIRS, 5L);
-    curl_easy_setopt(handle, CURLOPT_CONNECTTIMEOUT, static_cast<long>(CONNECT_TIMEOUT_SECONDS));
-    curl_easy_setopt(handle, CURLOPT_LOW_SPEED_LIMIT, static_cast<long>(LOW_SPEED_LIMIT_BPS));
-    curl_easy_setopt(handle, CURLOPT_LOW_SPEED_TIME, static_cast<long>(LOW_SPEED_TIME_SECONDS));
-    curl_easy_setopt(handle, CURLOPT_FAILONERROR, 1L);
-    if (resumeFrom > 0) {
-        curl_easy_setopt(handle, CURLOPT_RESUME_FROM_LARGE, resumeFrom);
-    }
-
+    ConfigureCommonRequest(handle);
+    ConfigureTransferRequest(handle, config, ctx, resumeFrom);
     CURLcode code = curl_easy_perform(handle);
-
-    // A server that ignores Range replies 200 with the whole body; restart the
-    // file from scratch in that case rather than appending duplicate content.
     if (ctx.resume && ctx.responseCode == HTTP_OK) {
         MMS_LOGW("Server ignored Range and returned full content, restarting download");
     }
-
-    int32_t result = static_cast<int32_t>(MMSError::E_OK);
-    if (code != CURLE_OK) {
-        // Aborted by our own progress callback for pause/cancel is handled by
-        // the caller via the flags; everything else is a real failure.
-        if (!paused_.load() && !canceled_.load()) {
-            MMS_LOGE("curl perform failed, code: %{public}d, msg: %{public}s",
-                static_cast<int>(code), curl_easy_strerror(code));
-            result = static_cast<int32_t>(MMSError::MANAGE_E_MODEL_DOWNLOAD_FAILED);
-        }
-    } else if (ctx.responseCode != HTTP_OK && ctx.responseCode != HTTP_PARTIAL_CONTENT) {
-        MMS_LOGE("Unexpected HTTP status: %{public}ld", ctx.responseCode);
-        result = static_cast<int32_t>(MMSError::MANAGE_E_MODEL_DOWNLOAD_FAILED);
-    } else if (ctx.resume && ctx.responseCode == HTTP_OK) {
-        // Full content was delivered but appended to stale bytes: truncate and
-        // report failure so the next attempt re-downloads cleanly.
-        result = static_cast<int32_t>(MMSError::MANAGE_E_MODEL_DOWNLOAD_FAILED);
-    }
-
-    if (fclose(ctx.file) != 0) {
-        MMS_LOGW("Close part file failed");
-    }
-    if (!FileUtils::ChmodFileOrDir(partPath.c_str(), MODEL_FILE_PERMISSION)) {
-        MMS_LOGW("Chmod part file failed");
-    }
-    if (ctx.resume && ctx.responseCode == HTTP_OK) {
-        FileUtils::DeleteFile(partPath);
-    }
-    curl_easy_cleanup(handle);
+    int32_t result = EvaluateTransferResult(code, ctx);
+    FinalizePartFile(ctx, partPath, handle);
     return result;
 }
 

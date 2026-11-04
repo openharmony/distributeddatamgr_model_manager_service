@@ -67,6 +67,27 @@ private:
     bool CheckHttpsUpdateNeeded(const ModelConfig &modelConfig, ModelDownloadInfo &info);
     bool CheckCloudRomUpdateNeeded(const ModelConfig &modelConfig, ModelDownloadInfo &info);
 
+    // Downloads a model whose HTTPS target is derived from the local support
+    // list. Fills the chosen version and returns E_OK, or an error code when no
+    // version is downloadable.
+    int32_t ValidateForDownload(const ModelDownloadInfo &info, ModelStatus &currentStatus,
+                                ModelConfig &romConfig);
+    int32_t PrepareHttpsTarget(ModelConfig &romConfig, const std::string &modelName);
+    // Records the installed baseline used by the async version comparison.
+    void FillInstalledBaseline(ModelConfig &romConfig, const std::string &modelName);
+    // Requests cellular-download authorization when required.
+    int32_t EnsureCellularAuth(const ModelDownloadInfo &info, const ModelConfig &romConfig,
+                               bool skipAuth, int32_t callerPid, uint32_t callerTokenId);
+    // Computes downloadPath/packagePath for a resolved download config.
+    int32_t ResolveDownloadPaths(ModelConfig &romConfig, bool isHttpDownload);
+    // Starts a fresh download for ready-to-download states, otherwise resumes.
+    int32_t StartDownloadOrResume(const ModelDownloadInfo &info, const ModelConfig &romConfig,
+                                  ModelStatus currentStatus, bool skipAuth);
+    // Retargets an HTTPS resume to the latest version in the current major.
+    void RetargetHttpsResume(ModelConfig &romConfig);
+    // Restores the staging dir and installed baseline for an HTTP resume.
+    void PrepareHttpResume(ModelConfig &romConfig, const std::string &modelName);
+
     std::map<std::string, sptr<IModelStatusCallback>> callbacks_;
     std::map<std::string, std::string> modelNewVersions_;
     std::map<std::string, uint32_t> modelSizes_;

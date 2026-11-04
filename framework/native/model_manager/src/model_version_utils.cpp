@@ -23,11 +23,19 @@
 namespace OHOS {
 namespace ModelManagerService {
 
+namespace {
+// Shortest canonical version is "v0_0": leading tag + underscore + one major digit.
+constexpr size_t MIN_VERSION_LENGTH = 3;
+const char VERSION_TAG_LOWER = 'v';
+const char VERSION_TAG_UPPER = 'V';
+}  // namespace
+
 ModelVersion ParseModelVersion(const std::string &version)
 {
     ModelVersion result;
     std::string s = version;
-    if (s.size() < 3 || (s[0] != 'v' && s[0] != 'V')) {
+    if (s.size() < MIN_VERSION_LENGTH ||
+        (s[0] != VERSION_TAG_LOWER && s[0] != VERSION_TAG_UPPER)) {
         return result;
     }
     size_t sep = s.find('_', 1);

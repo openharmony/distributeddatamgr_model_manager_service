@@ -75,6 +75,9 @@ private:
     CloudConfigManager(const CloudConfigManager &) = delete;
 
     void Refresh(bool forceRefresh);
+    bool BeginRefresh();
+    bool ShouldFetch(bool forceRefresh) const;
+    void FinishRefresh(bool success);
     bool IsRefreshDue() const;
     void ScheduleNext();
 

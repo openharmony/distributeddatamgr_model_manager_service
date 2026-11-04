@@ -777,68 +777,100 @@ cJSON *ModelConfigManager::CreateJsonStringArray(const std::vector<std::string> 
     return jsonArray;
 }
 
-int32_t ModelConfigManager::AddModelFieldsToJson(cJSON *modelJson, const ModelConfig &modelConfig)
+bool ModelConfigManager::AddBaseFieldsToJson(cJSON *modelJson, const ModelConfig &modelConfig)
 {
-    MMS_CHECK_NULL_RETURN(modelJson, static_cast<int32_t>(MMSError::MANAGE_E_INVALID_JSON_OBJECT));
-    cJSON *modelFilesArray = nullptr;
-    cJSON *usingServicesArray = nullptr;
+    const auto addStr = [&](const char *key, const std::string &val) -> bool {
+        return cJSON_AddStringToObject(modelJson, key, val.c_str()) != nullptr;
+    };
+    return addStr(KEY_MODEL_NAME, modelConfig.modelName) && addStr(KEY_OTA_PATH, modelConfig.otaPath) &&
+           addStr(KEY_ROM_PATH, modelConfig.romPath);
+}
+
+bool ModelConfigManager::AddServiceFieldsToJson(cJSON *modelJson, const ModelConfig &modelConfig)
+{
     const auto addStr = [&](const char *key, const std::string &val) -> bool {
         return cJSON_AddStringToObject(modelJson, key, val.c_str()) != nullptr;
     };
     const auto addBool = [&](const char *key, bool val) -> bool {
         return cJSON_AddBoolToObject(modelJson, key, val) != nullptr;
     };
-    if (!addStr(KEY_MODEL_NAME, modelConfig.modelName) || !addStr(KEY_OTA_PATH, modelConfig.otaPath) ||
-        !addStr(KEY_ROM_PATH, modelConfig.romPath)) {
+    cJSON *modelFilesArray = CreateJsonStringArray(modelConfig.modelFiles);
+    if (modelFilesArray == nullptr ||
+        !cJSON_AddItemToObjectCS(modelJson, KEY_MODEL_FILE, modelFilesArray)) {
+        if (modelFilesArray != nullptr) {
+            cJSON_Delete(modelFilesArray);
+        }
+        return false;
+    }
+    if (!addStr(KEY_MODEL_VERSION_CODE, modelConfig.modelVersionCode) ||
+        !addBool(KEY_MODEL_ENABLE, modelConfig.modelEnable) ||
+        !addStr(KEY_SERVICE_NAME, modelConfig.serviceName)) {
+        return false;
+    }
+    cJSON *usingServicesArray = CreateJsonStringArray(modelConfig.usingServices);
+    if (usingServicesArray == nullptr ||
+        !cJSON_AddItemToObjectCS(modelJson, KEY_USING_SERVICES, usingServicesArray)) {
+        if (usingServicesArray != nullptr) {
+            cJSON_Delete(usingServicesArray);
+        }
+        return false;
+    }
+    return true;
+}
+
+bool ModelConfigManager::AddDescriptorFieldsToJson(cJSON *modelJson, const ModelConfig &modelConfig)
+{
+    const auto addStr = [&](const char *key, const std::string &val) -> bool {
+        return cJSON_AddStringToObject(modelJson, key, val.c_str()) != nullptr;
+    };
+    const auto addBool = [&](const char *key, bool val) -> bool {
+        return cJSON_AddBoolToObject(modelJson, key, val) != nullptr;
+    };
+    if (!addStr(KEY_CLOUD_VERSION, modelConfig.cloudVersion) ||
+        !addBool(KEY_ROM_INSTALL, modelConfig.romInstall) ||
+        !addStr(KEY_MODEL_TYPE, ConvertModelTypeToStr(modelConfig.modelType))) {
+        return false;
+    }
+    std::string updateType = modelConfig.updateType == UpdateType::CLOUD_ROM
+                                 ? UPDATE_TYPE_CLOUD_ROM
+                                 : UPDATE_TYPE_PLUGIN;
+    return addStr(KEY_UPDATE_TYPE, updateType);
+}
+
+bool ModelConfigManager::AddOptionalUrlsToJson(cJSON *modelJson, const ModelConfig &modelConfig)
+{
+    const auto addStr = [&](const char *key, const std::string &val) -> bool {
+        return cJSON_AddStringToObject(modelJson, key, val.c_str()) != nullptr;
+    };
+    if (!modelConfig.downloadUrl.empty() && !addStr(KEY_DOWNLOAD_URL, modelConfig.downloadUrl)) {
+        return false;
+    }
+    if (!modelConfig.versionUrl.empty() && !addStr(KEY_VERSION_URL, modelConfig.versionUrl)) {
+        return false;
+    }
+    return true;
+}
+
+int32_t ModelConfigManager::AddModelFieldsToJson(cJSON *modelJson, const ModelConfig &modelConfig)
+{
+    MMS_CHECK_NULL_RETURN(modelJson, static_cast<int32_t>(MMSError::MANAGE_E_INVALID_JSON_OBJECT));
+    if (!AddBaseFieldsToJson(modelJson, modelConfig)) {
         MMS_LOGE("Add modelName or otaPath or romPath to json object failed.");
         return static_cast<int32_t>(MMSError::MANAGE_E_JSON_ADD_ERROR);
     }
-    modelFilesArray = CreateJsonStringArray(modelConfig.modelFiles);
-    if (!modelFilesArray || !cJSON_AddItemToObjectCS(modelJson, KEY_MODEL_FILE, modelFilesArray)) {
-        MMS_LOGE("Add modelFilesArray to json object failed.");
-        goto EXIT_ERR;
+    if (!AddServiceFieldsToJson(modelJson, modelConfig)) {
+        MMS_LOGE("Add modelFiles/modelVersionCode/serviceName/modelEnable/usingServices failed.");
+        return static_cast<int32_t>(MMSError::MANAGE_E_JSON_ADD_ERROR);
     }
-    if (!addStr(KEY_MODEL_VERSION_CODE, modelConfig.modelVersionCode) ||
-        !addBool(KEY_MODEL_ENABLE, modelConfig.modelEnable) || !addStr(KEY_SERVICE_NAME, modelConfig.serviceName)) {
-        MMS_LOGE("Add modelVersionCode or serviceName or modelEnable to json object failed.");
-        goto EXIT_ERR;
+    if (!AddDescriptorFieldsToJson(modelJson, modelConfig)) {
+        MMS_LOGE("Add cloudVersion or romInstall or modelType or updateType to json object failed.");
+        return static_cast<int32_t>(MMSError::MANAGE_E_JSON_ADD_ERROR);
     }
-    usingServicesArray = CreateJsonStringArray(modelConfig.usingServices);
-    if (!usingServicesArray || !cJSON_AddItemToObjectCS(modelJson, KEY_USING_SERVICES, usingServicesArray)) {
-        MMS_LOGE("Add usingServicesArray to json object failed.");
-        goto EXIT_ERR;
+    if (!AddOptionalUrlsToJson(modelJson, modelConfig)) {
+        MMS_LOGE("Add downloadUrl or versionUrl to json object failed.");
+        return static_cast<int32_t>(MMSError::MANAGE_E_JSON_ADD_ERROR);
     }
-    if (!addStr(KEY_CLOUD_VERSION, modelConfig.cloudVersion) || !addBool(KEY_ROM_INSTALL, modelConfig.romInstall) ||
-        !addStr(KEY_MODEL_TYPE, ConvertModelTypeToStr(modelConfig.modelType))) {
-        MMS_LOGE("Add cloudVersion or romInstall or modelType to json object failed.");
-        goto EXIT_ERR;
-    }
-
-    if (!addStr(KEY_UPDATE_TYPE,
-                modelConfig.updateType == UpdateType::CLOUD_ROM ? UPDATE_TYPE_CLOUD_ROM : UPDATE_TYPE_PLUGIN)) {
-        MMS_LOGE("Add updateType to json object failed.");
-        goto EXIT_ERR;
-    }
-
-    if (!modelConfig.downloadUrl.empty() && !addStr(KEY_DOWNLOAD_URL, modelConfig.downloadUrl)) {
-        MMS_LOGE("Add downloadUrl to json object failed.");
-        goto EXIT_ERR;
-    }
-    if (!modelConfig.versionUrl.empty() && !addStr(KEY_VERSION_URL, modelConfig.versionUrl)) {
-        MMS_LOGE("Add versionUrl to json object failed.");
-        goto EXIT_ERR;
-    }
-
     return static_cast<int32_t>(MMSError::E_OK);
-
-EXIT_ERR:
-    if (modelFilesArray) {
-        cJSON_Delete(modelFilesArray);
-    }
-    if (usingServicesArray) {
-        cJSON_Delete(usingServicesArray);
-    }
-    return static_cast<int32_t>(MMSError::MANAGE_E_JSON_ADD_ERROR);
 }
 
 cJSON *ModelConfigManager::CreateModelJson(const ModelConfig &modelConfig)

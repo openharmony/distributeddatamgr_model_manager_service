@@ -149,6 +149,12 @@ private:
     cJSON *CreateJsonStringArray(const std::vector<std::string> &stringArray);
     cJSON *CreateModelJson(const ModelConfig &modelConfig);
     int32_t AddModelFieldsToJson(cJSON *modelJson, const ModelConfig &modelConfig);
+    // Field-group helpers used by AddModelFieldsToJson; each returns false on
+    // cJSON allocation/add failure.
+    bool AddBaseFieldsToJson(cJSON *modelJson, const ModelConfig &modelConfig);
+    bool AddServiceFieldsToJson(cJSON *modelJson, const ModelConfig &modelConfig);
+    bool AddDescriptorFieldsToJson(cJSON *modelJson, const ModelConfig &modelConfig);
+    bool AddOptionalUrlsToJson(cJSON *modelJson, const ModelConfig &modelConfig);
     bool CreateOtaJsonConfig();
     AdapterFrameworkType ConvertModelType(const std::string &modelType) const;
     std::string ConvertModelTypeToStr(AdapterFrameworkType modelType) const;

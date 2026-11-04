@@ -27,6 +27,7 @@
 #include "model_config_manager.h"
 #include "model_xml_parser.h"
 #include "model_download_info.h"
+#include "cloud_config_manager.h"
 
 namespace OHOS {
 namespace ModelManagerService {
@@ -99,6 +100,9 @@ private:
     void ProcessDownloadPause(ModelDownloadInfo &modelInfo);
     void ProcessPackageTransFail(ModelDownloadInfo &modelInfo, int32_t &ret);
     void ProcessUnknownStatus(int32_t infoStatus, int32_t &ret);
+    bool DispatchUpgradeStatus(ModelUpgradeStatus status, ModelDownloadInfo &modelInfo,
+                               ModelConfig &downloadConfig, int32_t &ret);
+    void ProcessNoUpdateStatus(const std::string &modelName);
     int32_t ExecuteDownloadModel(const ModelConfig &config);
     bool IsHttpDownload(const ModelConfig &config) const;
     int32_t ExecuteHttpDownload(const ModelConfig &config);
@@ -108,9 +112,14 @@ private:
     bool IsCloudVersionNewer(const std::string &installed, const std::string &cloud);
     // HTTPS helpers.
     int32_t GetHttpsUpdateInfo(const ModelConfig &modelConfig, ModelDownloadInfo &info);
+    int32_t GetHttpUpdateInfo(const ModelConfig &modelConfig, ModelDownloadInfo &info);
+    int32_t GetAdapterUpdateInfo(const ModelConfig &modelConfig, ModelDownloadInfo &info);
+    uint32_t SaturatingPackageSizeMb(uint64_t packageSize, bool &saturated);
     bool ApplyHttpsVersion(ModelConfig &config, const ModelVersionInfo &latest);
     int32_t FinalizeHttpsInstall(const ModelConfig &modelConfig, ModelDownloadInfo &modelInfo,
                                  const std::string &zipPath);
+    int32_t EmitHttpsReady(ModelDownloadInfo &modelInfo);
+    void ScheduleOldMinorCleanup(const std::string &modelDir, const ModelVersion &installedVersion);
     void UpdateDownloadConfig(const ModelConfig &config);
     int32_t FindDownloadConfig(const std::string &modelName, ModelConfig &config);
     void ProcessWifiConnected();

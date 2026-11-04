@@ -167,8 +167,8 @@ HWTEST_F(CloudModelConfigManagerTest, IsSameMajorUpdate001, TestSize.Level1)
 HWTEST_F(CloudModelConfigManagerTest, MergeSupportList001, TestSize.Level1)
 {
     const std::string body = R"({"modellist":[
-        {"modelName":"cloud_model_a","enable":true,"supportVersions":["v1_0","v1_1"],"updateType":"HTTPS"},
-        {"modelName":"cloud_model_b","enable":false,"supportVersions":["v2_0"],"updateType":"HTTPS"}
+        {"modelName": "cloud_model_a", "enable": true, "supportVersions": ["v1_0", "v1_1"], "updateType": "HTTPS"},
+        {"modelName": "cloud_model_b", "enable": false, "supportVersions": ["v2_0"], "updateType": "HTTPS"}
     ]})";
     std::vector<std::string> newModels;
     int32_t ret = CloudConfigManager::GetInstance().MergeSupportList(body, newModels);
@@ -194,7 +194,7 @@ HWTEST_F(CloudModelConfigManagerTest, MergeSupportListInvalid001, TestSize.Level
 HWTEST_F(CloudModelConfigManagerTest, MergePreservesInstallVersion001, TestSize.Level1)
 {
     const std::string first = R"({"modellist":[
-        {"modelName":"keep_ver_model","enable":true,"supportVersions":["v1_0"],"updateType":"HTTPS"}
+        {"modelName": "keep_ver_model", "enable": true, "supportVersions": ["v1_0"], "updateType": "HTTPS"}
     ]})";
     std::vector<std::string> newModels;
     ASSERT_EQ(CloudConfigManager::GetInstance().MergeSupportList(first, newModels),
@@ -210,7 +210,7 @@ HWTEST_F(CloudModelConfigManagerTest, MergePreservesInstallVersion001, TestSize.
 
     // Re-merge with newer supportVersions; installed baseline must survive.
     const std::string second = R"({"modellist":[
-        {"modelName":"keep_ver_model","enable":true,"supportVersions":["v1_0","v1_2"],"updateType":"HTTPS"}
+        {"modelName": "keep_ver_model", "enable": true, "supportVersions": ["v1_0", "v1_2"], "updateType": "HTTPS"}
     ]})";
     ASSERT_EQ(CloudConfigManager::GetInstance().MergeSupportList(second, newModels),
         static_cast<int32_t>(MMSError::E_OK));
