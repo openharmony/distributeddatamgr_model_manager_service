@@ -63,6 +63,19 @@ std::optional<int> TryParseInt(const std::string &str)
     }
     return value;
 }
+
+// Whether the configured network precondition is met for a download.
+// HTTPS cloud downloads are explicitly requested and are gated solely by a
+// real Wi-Fi connection (the user-facing "auto download on Wi-Fi" switch only
+// governs automatic background downloads). The closed-source PLUGIN/ROM paths
+// keep the stricter CheckWlanState behavior.
+bool IsNetworkReady(const ModelConfig &config)
+{
+    if (config.updateType == UpdateType::HTTPS) {
+        return CommonUtils::IsWifiConnected();
+    }
+    return CommonUtils::CheckWlanState() == static_cast<int32_t>(MMSError::E_OK);
+}
 }  // namespace
 
 ModelDownloadManager::ModelDownloadManager() : isDownloading_(false)
@@ -841,8 +854,7 @@ bool ModelDownloadManager::CheckDownloadParam(const ModelConfig &config)
     ModelDownloadInfo modelInfo(config.modelName, config.downloadPath, config.modelVersionCode,
                         ModelStatusManager::GetInstance().GetModelStatus(config.modelName), config.modelEnable, 0);
 
-    if (config.network == NetworkType::NETWORK_ONLY_WIFI &&
-        CommonUtils::CheckWlanState() != static_cast<int32_t>(MMSError::E_OK)) {
+    if (config.network == NetworkType::NETWORK_ONLY_WIFI && !IsNetworkReady(config)) {
         MMS_LOGW("Wlan unavailable, no need precess NETWORK_ONLY_WIFI task");
         return false;
     }
@@ -870,14 +882,13 @@ int32_t ModelDownloadManager::ExecuteDownloadModel(const ModelConfig &config)
         return MMSTimer::GetInstance().StartTimer(config.modelName, SHORT_TIME, task);
     }
 
-    // Network gating shared by both download paths: PLUGIN and HTTPS
-    // always require Wi-Fi; CLOUD_ROM only requires it when restricted to Wi-Fi.
+    // Network gating shared by both download paths: PLUGIN and HTTPS always
+    // require Wi-Fi; CLOUD_ROM only requires it when restricted to Wi-Fi.
     if (config.updateType == UpdateType::PLUGIN || config.updateType == UpdateType::HTTPS ||
         config.network == NetworkType::NETWORK_ONLY_WIFI) {
-        int32_t networkRet = CommonUtils::CheckWlanState();
-        if (networkRet != static_cast<int32_t>(MMSError::E_OK)) {
+        if (!IsNetworkReady(config)) {
             MMS_LOGE("Network not available for model: %{public}s", config.modelName.c_str());
-            return networkRet;
+            return static_cast<int32_t>(MMSError::E_WLAN_UNAVAILABLE);
         }
     }
 
