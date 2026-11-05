@@ -69,8 +69,9 @@ Note:If the text contains special characters, please escape them according to th
                 <filteritem type="filepath" name="docs/.*" desc="Internal design documents and plans"/>
             </filefilter>
             <filefilter name="binaryFileTypePolicyFilter" desc="Filters for binary file type policy">
-                <filteritem type="filename" name="*.png|*.zip" desc="architecture diagram and reference demo model packages"/>
+                <filteritem type="filename" name="*.png|*.zip|*.input|*.output" desc="architecture diagram and reference demo model/test data"/>
                 <filteritem type="filepath" name="model_repository_demo/.*\.zip" desc="reference model packages for the demo repository"/>
+                <filteritem type="filepath" name="test/demo/resource/.*\.(input|output)" desc="MindSpore inference input/expected-output fixtures"/>
             </filefilter>
             <filefilter name="licenseFileNamePolicyFilter" desc="Filters for LICENSE file name policy">
             </filefilter>

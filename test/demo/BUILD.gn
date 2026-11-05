@@ -17,11 +17,13 @@ import("../../model_manager_service.gni")
 # Built like the TDD unit tests and deployed under the same test directory
 # (tests/unittest/model_manager_service/deployment). It links the real
 # mms_client and exercises CheckUpdate -> RegisterStatusCallback -> Download
-# -> GetInstallInfo against the running service on a device.
+# -> GetInstallInfo against the running service on a device, then loads the
+# downloaded model with MindSpore Lite to verify load/infer/unload.
 module_output_path = "model_manager_service/deployment"
 
 ohos_unittest("mms_download_demo") {
   module_out_path = module_output_path
+  resource_config_file = "resource/ohos_test.xml"
   sanitize = {
     ubsan = true
     boundary_sanitize = true
@@ -44,6 +46,7 @@ ohos_unittest("mms_download_demo") {
 
   deps = [
     "${mms_client_path}:mms_client",
+    "//third_party/mindspore/mindspore-src/source/mindspore-lite:mindspore_ndk",
   ]
 
   external_deps = [

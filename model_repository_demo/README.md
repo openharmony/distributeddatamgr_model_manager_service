@@ -72,7 +72,7 @@ models/
   directory publishes only the **latest minor** of that major. There is no
   per-minor directory and no history retention requirement on the server.
 - Example: `models/ml_face_isface/v1/` carries the latest minor of major 1
-  (`v1_2`); `models/ml_face_isface/v2/` carries `v2_0`.
+  (`v1_2`); `models/ml_face_isface/v2/` carries `v2_1`.
 
 ---
 
@@ -87,7 +87,7 @@ Fetched once at first start and refreshed once per day (see §7). Served at
     {
       "modelName": "ml_face_isface",
       "enable": true,
-      "supportVersions": ["v1_2", "v2_0"],
+      "supportVersions": ["v1_2", "v2_1"],
       "updateType": "HTTPS"
     },
     {
@@ -216,9 +216,9 @@ authoritative exact minor (the device re-targets to it at download time).
 
 | Model | Enabled | Published versions | Package contents |
 | --- | --- | --- | --- |
-| `ml_face_isface` | `true` | `v1_2` (`models/.../v1`), `v2_0` (`models/.../v2`) | single file `ml_face_isface` |
+| `ml_face_isface` | `true` | `v1_2` (`models/.../v1`), `v2_1` (`models/.../v2`) | single file `ml_face_isface` |
 | `ml_face_gesture` | `false` | `v1_0` (`models/.../v1`) | single file `ml_face_gesture` |
 
 This set exercises same-major minor update (`v1` → `v1_2`), cross-major
-availability (`v2_0`), and the disabled-new-download gate
+availability (`v2_1`), and the disabled-new-download gate
 (`ml_face_gesture`).

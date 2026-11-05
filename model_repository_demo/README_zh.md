@@ -66,7 +66,7 @@ models/
 - **每个大版本一个目录**（`v1`、`v2`……）。每个大版本目录只发布该大版本的**最新小版本**。
   服务端不需要按小版本建目录，也没有历史保留要求。
 - 例如：`models/ml_face_isface/v1/` 承载大版本 1 的最新小版本（`v1_2`）；
-  `models/ml_face_isface/v2/` 承载 `v2_0`。
+  `models/ml_face_isface/v2/` 承载 `v2_1`。
 
 ---
 
@@ -81,7 +81,7 @@ models/
     {
       "modelName": "ml_face_isface",
       "enable": true,
-      "supportVersions": ["v1_2", "v2_0"],
+      "supportVersions": ["v1_2", "v2_1"],
       "updateType": "HTTPS"
     },
     {
@@ -194,8 +194,8 @@ models/
 
 | 模型 | 是否启用 | 已发布版本 | 包内容 |
 | --- | --- | --- | --- |
-| `ml_face_isface` | `true` | `v1_2`（`models/.../v1`）、`v2_0`（`models/.../v2`） | 单文件 `ml_face_isface` |
+| `ml_face_isface` | `true` | `v1_2`（`models/.../v1`）、`v2_1`（`models/.../v2`） | 单文件 `ml_face_isface` |
 | `ml_face_gesture` | `false` | `v1_0`（`models/.../v1`） | 单文件 `ml_face_gesture` |
 
-该集合用于覆盖：同大版本小版本更新（`v1` → `v1_2`）、跨大版本可用性（`v2_0`），以及
+该集合用于覆盖：同大版本小版本更新（`v1` → `v1_2`）、跨大版本可用性（`v2_1`），以及
 "禁用新下载"门禁（`ml_face_gesture`）。
