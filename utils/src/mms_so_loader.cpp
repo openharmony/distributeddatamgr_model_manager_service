@@ -51,7 +51,7 @@ void* MmsSoLoader::LoadSo(const std::string& soPath)
 
 void MmsSoLoader::UnloadSo(void*& handle)
 {
-    // Do not dlclose: closed-source adapter singletons outlive the SO unload,
+    // Do not dlclose: adapter singletons outlive the SO unload,
     // and dlclose would unmap their vtable code, causing SIGSEGV on any
     // delayed callback. Let the OS reclaim mappings when the process exits.
     if (handle != nullptr) {
@@ -88,7 +88,7 @@ int32_t MmsSoLoader::LoadAdapters()
         return 0;
     }
 
-    // Load merged adapter SO. It is optional: if the closed-source adapter is
+    // Load merged adapter SO. It is optional: if the adapter is
     // absent, the service can still start and serve models configured with a
     // real cloud downloadUrl via the built-in HTTP downloader.
     adapterHandle_ = LoadSo(ADAPTER_SO_PATH);

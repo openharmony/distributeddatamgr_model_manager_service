@@ -67,7 +67,7 @@ std::optional<int> TryParseInt(const std::string &str)
 // Whether the configured network precondition is met for a download.
 // HTTPS cloud downloads are explicitly requested and are gated solely by a
 // real Wi-Fi connection (the user-facing "auto download on Wi-Fi" switch only
-// governs automatic background downloads). The closed-source PLUGIN/ROM paths
+// governs automatic background downloads). The adapter-backed PLUGIN/ROM paths
 // keep the stricter CheckWlanState behavior.
 bool IsNetworkReady(const ModelConfig &config)
 {
@@ -952,8 +952,8 @@ int32_t ModelDownloadManager::ExecuteDownloadModel(const ModelConfig &config)
         }
     }
 
-    // Built-in open-source HTTP download takes precedence when a real cloud
-    // address is configured; otherwise fall back to the closed-source adapter.
+    // Built-in HTTP download takes precedence when a real cloud
+    // address is configured; otherwise fall back to the external download adapter.
     if (IsHttpDownload(config)) {
         return ExecuteHttpDownload(config);
     }

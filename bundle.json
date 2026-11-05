@@ -1,6 +1,6 @@
 {
   "name": "@ohos/model_manager_service",
-  "description": "On-device AI model management service (open-source)",
+  "description": "On-device AI model management service",
   "version": "1.0",
   "license": "Apache License 2.0",
   "publishAs": "code-segment",

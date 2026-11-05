@@ -53,7 +53,7 @@ int32_t ModelManagerService::Init()
     //    and require instance_ to be non-null.
     MmsCommonEventManager::GetInstance().Subscribe();
 
-    // 2. Load closed-source adapter SOs
+    // 2. Load download adapter SOs
     int32_t ret = MmsSoLoader::GetInstance().LoadAdapters();
     if (ret != 0) {
         MMS_LOGE("Load adapters failed");

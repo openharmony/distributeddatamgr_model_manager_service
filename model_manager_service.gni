@@ -14,8 +14,8 @@
 import("//build/ohos.gni")
 
 # When true the service uses the HTTPS cloud configuration manager
-# (install_models.json + support_models.json). Closed-source products set this
-# to false to build the ROM/OTA configuration manager instead.
+# (install_models.json + support_models.json). Deployments that use the
+# ROM/OTA configuration manager set this to false.
 declare_args() {
   use_cloud_config = true
 }
