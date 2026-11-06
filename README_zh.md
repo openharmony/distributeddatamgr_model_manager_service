@@ -2,7 +2,7 @@
 
 ## 简介
 
-模型管理服务（Model Manager Service，MMS）是 OpenHarmony 分布式数据管理子系统的功能组件，以系统能力（System Ability，SA ID：66524）形式运行，为设备端 AI 业务提供模型的 HTTPS 下载、安装、更新、暂停/恢复等全生命周期管理能力。
+模型管理服务（Model Manager Service，MMS）是 OpenHarmony 分布式数据管理子系统的功能组件，以系统能力（System Ability，SA ID：66524）形式运行，为设备端 AI 业务提供模型的下载、安装、更新、暂停/恢复等全生命周期管理能力。
 
 **图 1** 模型管理服务架构图
 
@@ -10,14 +10,14 @@
 
 各模块职责如下。
 
-- **客户端层（innerkit）**
-  - **`MMSClient`**：以 C++ innerkit 形式提供的客户端入口，封装“检查更新 / 下载 / 暂停 / 恢复 / 取消 / 查询安装信息 / 注册状态回调”等能力，经 IPC 与模型管理 SA 通信，本身不做具体业务。
+- **框架层（innerkit）**
+  - **客户端接口**：以 C++ innerkit 形式提供的客户端入口，封装“检查更新 / 下载 / 暂停 / 恢复 / 取消 / 查询安装信息 / 注册状态回调”等能力，经 IPC 与模型管理 SA 通信，本身不做具体业务。
 - **系统服务层（模型管理服务）**
-  - **配置管理模块（`cloud_config_manager` / `local_model_config_manager`）**：管理模型支持清单与已安装版本，选择配置后端（本地清单或内置 HTTPS 云端清单），并负责云端清单的周期性拉取与合并。
-  - **文件管理模块（`model_file_manager`）**：维护模型配置、安装目录与已安装文件，校验调用状态，编排“检查更新 → 下载 → 解压安装”流程。
-  - **下载管理模块（`model_download_manager`）**：排队、串行执行下载任务，处理暂停/恢复/取消，并通过回调向调用方上报下载进度与安装状态。
+  - **配置管理模块**：管理模型支持清单与已安装版本，选择配置后端（本地清单或内置 HTTPS 云端清单），并负责云端清单的周期性拉取与合并。
+  - **文件管理模块**：维护模型配置、安装目录与已安装文件，校验调用状态，编排“检查更新 → 下载 → 解压安装”流程。
+  - **下载管理模块**：排队、串行执行下载任务，处理暂停/恢复/取消，并通过回调向调用方上报下载进度与安装状态。
   - **下载接口抽象层**：对下统一的 `IModelDownloadAdapter` 能力接口，屏蔽具体下载实现差异。
-  - **下载适配层**：下载能力的具体实现。服务默认使用内置 HTTPS 适配（`http_download_adapter`，基于 libcurl）；设备厂商也可通过该接口提供自己的适配 SO。
+  - **下载适配层**：下载能力的具体实现。服务默认使用内置 HTTPS 适配；设备厂商也可通过该接口提供自己的适配 SO。
   - **权限管理**：校验调用方 token 是否持有模型下载相关权限。
   - **老化清理**：清理过期/冗余的版本目录与临时文件。
   - **DFX**：日志、异常与可维护性相关能力的横向支撑。
@@ -78,7 +78,7 @@
 | `Pause(const ModelDownloadInfo &info)` | `info.name` | 暂停指定模型的下载，目标版本由服务端按已存清单解析，调用方无需提供 `version`。 |
 | `Resume(const ModelDownloadInfo &info)` | `info.name` | 恢复已暂停的下载，同样只需 `name`。 |
 | `Cancel(const ModelDownloadInfo &info)` | `info.name` | 取消下载并清理该任务的暂存文件。 |
-| `GetInstallInfo(const std::string &modelName, ModelDownloadInfo &info)` | `modelName`（独立字符串参数） | `info` 为出参，服务端回填已安装版本 `version`、状态 `status`、安装路径 `path`、进度等。 |
+| `GetInstallInfo(const std::string &modelName, ModelDownloadInfo &info)` | `modelName`（独立字符串参数） | `info` 为出参，服务端回填已安装版本 `version`、状态 `status`、安装路径 `path`等。 |
 | `RegisterStatusCallback(const ModelDownloadInfo &info, const sptr<IModelStatusCallback> &statusCallback)` | `info.name`、`statusCallback`（非空） | 注册后，该模型的下载/安装状态变更会回调 `statusCallback`。 |
 | `UnregisterStatusCallback(const ModelDownloadInfo &info)` | `info.name` | 移除该模型在当前调用方名下注册的状态回调；服务端同步删除其持有的回调引用。 |
 
@@ -314,4 +314,3 @@ hilog | grep model_manager_service
 **分布式数据管理子系统**
 
 - [distributeddatamgr_model_manager_service](https://gitcode.com/openharmony-sig/distributeddatamgr_model_manager_service)
-- [security_selinux_adapter](https://gitcode.com/openharmony/security_selinux_adapter)

@@ -2,7 +2,7 @@
 
 ## Introduction
 
-Model Manager Service (MMS) is a functional component of the OpenHarmony distributed data management subsystem. It runs as a System Ability (SA ID: 66524) and provides full life-cycle management of on-device AI models, including HTTPS download, installation, update and pause/resume.
+Model Manager Service (MMS) is a functional component of the OpenHarmony distributed data management subsystem. It runs as a System Ability (SA ID: 66524) and provides full life-cycle management of on-device AI models, including download, installation, update and pause/resume.
 
 **Figure 1** Model Manager Service architecture
 
@@ -10,14 +10,14 @@ Model Manager Service (MMS) is a functional component of the OpenHarmony distrib
 
 The modules are described below.
 
-- **Client layer (innerkit)**
-  - **`MMSClient`**: the C++ innerkit entry point. It wraps "check update / download / pause / resume / cancel / query install info / register status callback" and talks to the MMS SA over IPC; it carries no business logic itself.
+- **Framework layer (innerkit)**
+  - **Client interface**: the C++ innerkit entry point. It wraps "check update / download / pause / resume / cancel / query install info / register status callback" and talks to the MMS SA over IPC; it carries no business logic itself.
 - **System service layer (Model Manager Service)**
-  - **Config manager (`cloud_config_manager` / `local_model_config_manager`)**: manages the support list and installed versions, selects the config backend (local list or built-in HTTPS cloud list), and periodically fetches and merges the cloud list.
-  - **File manager (`model_file_manager`)**: maintains model configs, install directories and installed files, validates the call state, and orchestrates the "check update -> download -> extract & install" flow.
-  - **Download manager (`model_download_manager`)**: queues and serializes download tasks, handles pause/resume/cancel, and reports download progress and install state to the caller through callbacks.
+  - **Config manager**: manages the support list and installed versions, selects the config backend (local list or built-in HTTPS cloud list), and periodically fetches and merges the cloud list.
+  - **File manager**: maintains model configs, install directories and installed files, validates the call state, and orchestrates the "check update -> download -> extract & install" flow.
+  - **Download manager**: queues and serializes download tasks, handles pause/resume/cancel, and reports download progress and install state to the caller through callbacks.
   - **Download interface abstraction layer**: a unified `IModelDownloadAdapter` interface that hides differences between download implementations.
-  - **Download adapter layer**: the concrete download implementation. The service default is the built-in HTTPS adapter (`http_download_adapter`, based on libcurl); device vendors may also ship their own adapter SO through this interface.
+  - **Download adapter layer**: the concrete download implementation. The service default is the built-in HTTPS adapter; device vendors may also ship their own adapter SO through this interface.
   - **Permission management**: verifies that the calling token holds the model-download permission.
   - **Aging cleanup**: removes stale/redundant version directories and temporary files.
   - **DFX**: cross-cutting support for logging, exceptions and maintainability.
@@ -78,7 +78,7 @@ MMS exposes its capabilities to system services through the `MMSClient` singleto
 | `Pause(const ModelDownloadInfo &info)` | `info.name` | Pauses the download. The target version is resolved by the service from its stored list; the caller does not need to provide `version`. |
 | `Resume(const ModelDownloadInfo &info)` | `info.name` | Resumes a paused download; only `name` is needed. |
 | `Cancel(const ModelDownloadInfo &info)` | `info.name` | Cancels the download and removes its staged files. |
-| `GetInstallInfo(const std::string &modelName, ModelDownloadInfo &info)` | `modelName` (a separate string parameter) | `info` is an output parameter; the service fills the installed `version`, `status`, install `path`, progress, etc. |
+| `GetInstallInfo(const std::string &modelName, ModelDownloadInfo &info)` | `modelName` (a separate string parameter) | `info` is an output parameter; the service fills the installed `version`, `status`, install `path`, etc. |
 | `RegisterStatusCallback(const ModelDownloadInfo &info, const sptr<IModelStatusCallback> &statusCallback)` | `info.name`, `statusCallback` (non-null) | Once registered, download/install state changes for the model are delivered to `statusCallback`. |
 | `UnregisterStatusCallback(const ModelDownloadInfo &info)` | `info.name` | Removes the status callback registered by this caller for the model; the service also drops the callback reference it holds. |
 
@@ -317,4 +317,3 @@ hilog | grep model_manager_service
 **Distributed Data Management Subsystem**
 
 - [distributeddatamgr_model_manager_service](https://gitcode.com/openharmony-sig/distributeddatamgr_model_manager_service)
-- [security_selinux_adapter](https://gitcode.com/openharmony/security_selinux_adapter)
