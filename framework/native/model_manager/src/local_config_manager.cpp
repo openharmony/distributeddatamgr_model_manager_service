@@ -887,7 +887,7 @@ int32_t LocalModelConfigManager::GetInstallModelConfig(const std::string &modelN
 }
 
 std::string LocalModelConfigManager::GetInstalledModelPath(const std::string &modelName, const std::string &modelFile,
-                                                      ModelConfig &modelConfig)
+                                                           ModelConfig &modelConfig)
 {
     std::lock_guard<std::mutex> lock(mutex_);
 

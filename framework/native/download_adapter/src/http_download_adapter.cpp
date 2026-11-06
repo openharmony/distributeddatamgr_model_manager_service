@@ -488,7 +488,7 @@ int32_t HttpDownloadAdapter::GetUpdateInfo(const ModelConfig &config, ModelDownl
 }
 
 int32_t HttpDownloadAdapter::RegisterDownloadCallback(const ModelConfig &config,
-                                                          const ModelDownloadCallback &callback)
+                                                      const ModelDownloadCallback &callback)
 {
     // The built-in HTTPS path always receives its callback through Download();
     // a separately registered callback is not required. Accept the call so the
@@ -552,7 +552,7 @@ void HttpDownloadAdapter::RunDownload(ModelConfig config, ModelDownloadCallback 
 }
 
 int32_t HttpDownloadAdapter::PerformTransfer(const ModelConfig &config,
-                                              const ModelDownloadCallback &callback)
+                                             const ModelDownloadCallback &callback)
 {
     if (!FileUtils::CreateDirectory(config.packagePath, MODEL_FILE_DIR_PERMISSION)) {
         MMS_LOGE("Create package staging directory failed");
