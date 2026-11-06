@@ -1954,7 +1954,7 @@ HWTEST_F(ModelDownloadManagerTest, ScheduleOldMinorCleanup_SameMajorPatch_001, T
     ASSERT_TRUE(installed.valid);
     manager.ScheduleOldMinorCleanup(FileUtils::NormalizePath(modelDir.string()), installed);
 
-    bool cleaned = WaitForCleanup([&]() { return !exists(v120) && !exists(v110); });
+    bool cleaned = WaitForCleanup([&v120, &v110]() { return !exists(v120) && !exists(v110); });
     EXPECT_TRUE(cleaned);
     // The newer-patch install directory itself is not created here, and the
     // other-major / non-version directories must survive.

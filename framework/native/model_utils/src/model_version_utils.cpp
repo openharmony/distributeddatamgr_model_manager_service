@@ -30,6 +30,8 @@ namespace {
 constexpr size_t MIN_VERSION_LENGTH = 4;
 constexpr int32_t VERSION_PART_MIN_COUNT = 2;
 constexpr int32_t VERSION_PART_MAX_COUNT = 3;
+// Index of the patch component inside a three-part version body.
+constexpr size_t PATCH_PART_INDEX = 2;
 const char VERSION_TAG_LOWER = 'v';
 const char VERSION_TAG_UPPER = 'V';
 const char SEPARATOR_DOT = '.';
@@ -63,7 +65,9 @@ ModelVersion ParseModelVersion(const std::string &version)
     std::string body = s.substr(1);
     std::vector<std::string> parts;
     size_t start = 0;
-    while (true) {
+    // Bounded split: each iteration advances start past one separator, so the
+    // loop terminates even for pathological input.
+    while (start <= body.size()) {
         size_t pos = body.find(separator, start);
         parts.push_back(body.substr(start, pos == std::string::npos ? std::string::npos : pos - start));
         if (pos == std::string::npos) {
@@ -80,7 +84,7 @@ ModelVersion ParseModelVersion(const std::string &version)
         return ModelVersion();
     }
     result.patch = 0;
-    if (parts.size() == VERSION_PART_MAX_COUNT && !ParsePart(parts[2], result.patch)) {
+    if (parts.size() == VERSION_PART_MAX_COUNT && !ParsePart(parts[PATCH_PART_INDEX], result.patch)) {
         return ModelVersion();
     }
     result.valid = true;

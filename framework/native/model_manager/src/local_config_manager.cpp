@@ -206,7 +206,8 @@ bool LocalModelConfigManager::CreateOtaJsonConfig()
     return true;
 }
 
-int32_t LocalModelConfigManager::ParseModelListJsonFile(const std::string &path, std::map<std::string, ModelConfig> &configs)
+int32_t LocalModelConfigManager::ParseModelListJsonFile(const std::string &path,
+    std::map<std::string, ModelConfig> &configs)
 {
     cJSON *rootJson = nullptr;
     int32_t fileCode = ReadAndParseJsonFile(path, rootJson);

@@ -182,7 +182,7 @@ FILE *OpenPartFile(const TransferContext &ctx, const std::string &partPath)
 }
 
 void ConfigureTransferRequest(CURL *handle, const ModelConfig &config, TransferContext &ctx,
-                               curl_off_t resumeFrom)
+                              curl_off_t resumeFrom)
 {
     curl_easy_setopt(handle, CURLOPT_URL, config.downloadUrl.c_str());
     curl_easy_setopt(handle, CURLOPT_WRITEFUNCTION, WriteCallback);
@@ -488,7 +488,7 @@ int32_t HttpDownloadAdapter::GetUpdateInfo(const ModelConfig &config, ModelDownl
 }
 
 int32_t HttpDownloadAdapter::RegisterDownloadCallback(const ModelConfig &config,
-                                                      const ModelDownloadCallback &callback)
+                                                          const ModelDownloadCallback &callback)
 {
     // The built-in HTTPS path always receives its callback through Download();
     // a separately registered callback is not required. Accept the call so the
