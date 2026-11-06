@@ -64,10 +64,9 @@ int32_t ModelConfigManager::InitModelConfig()
     }
 #ifdef MMS_USE_CLOUD_CONFIG
     if (useCloud) {
-        // Register the Wi-Fi observer once, then trigger the initial background
-        // support-list fetch. Force it when the local install list is
-        // missing/empty; later fetches are gated to once per 24h.
-        CloudConfigManager::GetInstance().RegisterWifiObserver();
+        // Trigger the initial background support-list fetch. Force it when
+        // the local install list is missing/empty; later fetches are gated to
+        // once per 24h.
         std::vector<ModelConfig> currentConfigs;
         CloudConfigManager::GetInstance().GetAllModelConfig(currentConfigs);
         bool localMissing = currentConfigs.empty();

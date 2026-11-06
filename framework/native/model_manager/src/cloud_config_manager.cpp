@@ -31,7 +31,6 @@
 #include "mms_error_code.h"
 #include "mms_logger.h"
 #include "model_status_manager.h"
-#include "mms_event_subscriber.h"
 #include "preference_manager.h"
 
 namespace OHOS {
@@ -529,23 +528,6 @@ void CloudConfigManager::RequestRefresh(bool forceRefresh)
     queue.submit([forceRefresh]() {
         CloudConfigManager::GetInstance().Refresh(forceRefresh);
     });
-}
-
-void CloudConfigManager::RegisterWifiObserver()
-{
-    static bool registered = false;
-    if (registered) {
-        return;
-    }
-    registered = true;
-    auto callback = [](MmsCommonEvent event) {
-        if (event == MmsCommonEvent::EVENT_WIFI_CONNECTED) {
-            // A deferred fetch is retried immediately; the daily gating inside
-            // Refresh still applies once the list has been fetched before.
-            CloudConfigManager::GetInstance().RequestRefresh(false);
-        }
-    };
-    MmsCommonEventManager::GetInstance().RegisterEvent(MmsCommonEvent::EVENT_WIFI_CONNECTED, callback);
 }
 
 void CloudConfigManager::Refresh(bool forceRefresh)

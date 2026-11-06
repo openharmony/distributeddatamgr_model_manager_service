@@ -233,7 +233,6 @@ In other words: **within the same major, a newer minor/patch version is compatib
 - Support-list fetching is subject to a **24h throttle**:
   - Periodic/triggered fetches happen at most once in any 24h window; when not due, the current local list is used for this check.
   - On **first init**, if the local list is missing, one fetch is forced immediately (not subject to the 24h limit).
-  - On **Wi-Fi reconnect** a fetch is attempted, but it **does not bypass the 24h throttle**: if a list was fetched successfully before and the 24h window has not elapsed, the fetch is skipped (logged as `not due`); if no fetch has ever succeeded, the reconnect is used to retry immediately.
   - When a fetch fails, the current local list is used for this check.
 - The installed version and the last-fetch timestamp are kept in device preferences and preserved across refreshes.
 - A model removed from the support list is retained locally and simply no longer receives updates.

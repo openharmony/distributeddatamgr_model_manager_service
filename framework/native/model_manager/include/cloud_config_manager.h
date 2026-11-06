@@ -41,7 +41,7 @@ enum class RefreshResult {
 // implement this interface; the vendor boundary is the download adapter only).
 // It owns the install_models.json persistence, the installed-version
 // preferences and the runtime URL derivation, and additionally fetches
-// support_models.json on first init, after Wi-Fi reconnect and whenever an
+// support_models.json on first init and whenever an
 // update check is triggered (at most once per 24h).
 class CloudConfigManager : public IModelConfigManager {
 public:
@@ -66,10 +66,6 @@ public:
     // once per 24h; returns true when a fresh list was merged. The caller then
     // runs the check against the (possibly updated) local list.
     bool RefreshForCheckUpdate();
-
-    // Registers the EVENT_WIFI_CONNECTED handler so a support-list fetch that
-    // was deferred because Wi-Fi was off is retried as soon as Wi-Fi connects.
-    void RegisterWifiObserver();
 
     // Parses a support list body and merges it into the local config state;
     // returns the newly added model names via newModels.
