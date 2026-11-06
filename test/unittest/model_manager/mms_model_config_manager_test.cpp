@@ -193,7 +193,7 @@ HWTEST_F(CloudConfigManagerTest, MergeSupportList001, TestSize.Level1)
     EXPECT_EQ(ret, static_cast<int32_t>(MMSError::E_OK));
 
     ModelConfig configA;
-    ASSERT_EQ(ModelConfigManager::GetInstance().GetModelConfig("cloud_model_a", configA),
+    ASSERT_EQ(CloudConfigManager::GetInstance().GetModelConfig("cloud_model_a", configA),
         static_cast<int32_t>(MMSError::E_OK));
     EXPECT_EQ(configA.supportVersions.size(), 2u);
     EXPECT_TRUE(configA.modelEnable);
@@ -220,10 +220,10 @@ HWTEST_F(CloudConfigManagerTest, MergePreservesInstallVersion001, TestSize.Level
 
     // Simulate an installed baseline through the flush/add path.
     ModelConfig installed;
-    ASSERT_EQ(ModelConfigManager::GetInstance().GetModelConfig("keep_ver_model", installed),
+    ASSERT_EQ(CloudConfigManager::GetInstance().GetModelConfig("keep_ver_model", installed),
         static_cast<int32_t>(MMSError::E_OK));
     installed.modelVersionCode = "v1.0.0";
-    EXPECT_EQ(ModelConfigManager::GetInstance().FlushModelConfig({installed}, true),
+    EXPECT_EQ(CloudConfigManager::GetInstance().FlushModelConfig({installed}, true),
         static_cast<int32_t>(MMSError::E_OK));
 
     // Re-merge with newer supportVersions; installed baseline must survive.
@@ -233,7 +233,7 @@ HWTEST_F(CloudConfigManagerTest, MergePreservesInstallVersion001, TestSize.Level
     ASSERT_EQ(CloudConfigManager::GetInstance().MergeSupportList(second, newModels),
         static_cast<int32_t>(MMSError::E_OK));
     ModelConfig after;
-    ASSERT_EQ(ModelConfigManager::GetInstance().GetModelConfig("keep_ver_model", after),
+    ASSERT_EQ(CloudConfigManager::GetInstance().GetModelConfig("keep_ver_model", after),
         static_cast<int32_t>(MMSError::E_OK));
     EXPECT_EQ(after.modelVersionCode, "v1.0.0");
     EXPECT_EQ(after.supportVersions.size(), 2u);

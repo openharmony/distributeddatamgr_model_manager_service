@@ -358,8 +358,9 @@ HWTEST_F(ModelFileManagerTest, DownloadModel001, TestSize.Level1)
     int32_t ret = manager.DownloadModel(invalidModel);
     EXPECT_TRUE(ret != static_cast<int32_t>(MMSError::E_OK));
     ret = manager.DownloadModel(validModel);
-    // validModel is DOWNLOADING state or READY with no new version
-    EXPECT_TRUE(ret != static_cast<int32_t>(MMSError::E_OK));
+    // Built-in path: a READY model re-download is an idempotent no-op and
+    // returns E_OK (same expectation as DownloadModel002 for DOWNLOADING).
+    EXPECT_EQ(ret, static_cast<int32_t>(MMSError::E_OK));
 }
 
 /**

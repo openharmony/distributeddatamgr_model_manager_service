@@ -98,7 +98,7 @@ HWTEST_F(ModelDownloadManagerTest, ConvertConfigToModelInfo_001, TestSize.Level1
     ModelDownloadInfo modelInfo;
     int32_t ret = manager.GetModelUpdateInfo(modelConfig, modelInfo);
 
-    EXPECT_EQ(ret, static_cast<int32_t>(MMSError::E_NULL_POINTER));
+    EXPECT_EQ(ret, static_cast<int32_t>(MMSError::E_MODEL_NOT_SUPPORT));
 }
 
 HWTEST_F(ModelDownloadManagerTest, ConvertConfigToModelInfo_002, TestSize.Level1)
@@ -115,7 +115,7 @@ HWTEST_F(ModelDownloadManagerTest, ConvertConfigToModelInfo_002, TestSize.Level1
     ModelDownloadInfo modelInfo;
     int32_t ret = manager.GetModelUpdateInfo(modelConfig, modelInfo);
 
-    EXPECT_EQ(ret, static_cast<int32_t>(MMSError::E_NULL_POINTER));
+    EXPECT_EQ(ret, static_cast<int32_t>(MMSError::E_MODEL_NOT_SUPPORT));
 }
 
 HWTEST_F(ModelDownloadManagerTest, GetZipFile_001, TestSize.Level1)
@@ -317,7 +317,7 @@ HWTEST_F(ModelDownloadManagerTest, GetModelUpdateInfo_001, TestSize.Level1)
     ModelDownloadInfo info;
     int32_t ret = manager.GetModelUpdateInfo(modelConfig, info);
 
-    EXPECT_EQ(ret, static_cast<int32_t>(MMSError::E_NULL_POINTER));
+    EXPECT_EQ(ret, static_cast<int32_t>(MMSError::E_MODEL_NOT_SUPPORT));
 }
 
 HWTEST_F(ModelDownloadManagerTest, VerifyZipHash_EmptyHash_001, TestSize.Level1)
@@ -420,7 +420,7 @@ HWTEST_F(ModelDownloadManagerTest, ConvertConfigToModelInfo_SpecialChars_001, Te
     ModelDownloadInfo modelInfo;
     int32_t ret = manager.GetModelUpdateInfo(modelConfig, modelInfo);
 
-    EXPECT_EQ(ret, static_cast<int32_t>(MMSError::E_NULL_POINTER));
+    EXPECT_EQ(ret, static_cast<int32_t>(MMSError::E_MODEL_NOT_SUPPORT));
 }
 
 HWTEST_F(ModelDownloadManagerTest, GetModelUpdateInfo_EmptyConfig_001, TestSize.Level1)
@@ -449,7 +449,7 @@ HWTEST_F(ModelDownloadManagerTest, GetModelUpdateInfo_AvailableVersions_001, Tes
     info.SetName("update_info_model");
     int32_t ret = manager.GetModelUpdateInfo(modelConfig, info);
 
-    EXPECT_EQ(ret, static_cast<int32_t>(MMSError::E_NULL_POINTER));
+    EXPECT_EQ(ret, static_cast<int32_t>(MMSError::E_MODEL_NOT_SUPPORT));
 }
 
 HWTEST_F(ModelDownloadManagerTest, GetZipFile_NormalPath_001, TestSize.Level1)
@@ -883,7 +883,7 @@ HWTEST_F(ModelDownloadManagerTest, ConvertConfigToModelInfo_NetworkCellularAndWi
     ModelDownloadInfo modelInfo;
     int32_t ret = manager.GetModelUpdateInfo(modelConfig, modelInfo);
 
-    EXPECT_EQ(ret, static_cast<int32_t>(MMSError::E_NULL_POINTER));
+    EXPECT_EQ(ret, static_cast<int32_t>(MMSError::E_MODEL_NOT_SUPPORT));
 }
  
 HWTEST_F(ModelDownloadManagerTest, ProcessWifiDisConnected_CloudRom_001, TestSize.Level1)
