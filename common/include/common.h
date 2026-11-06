@@ -50,12 +50,14 @@ const std::string MMS_CLOUD_SUPPORT_LIST = "support_models.json";
 const std::string MMS_CLOUD_MODELS_DIR = "models/";
 const std::string MMS_CLOUD_VERSION_DESC = "version.json";
 // Installed-version baseline when the model has never been downloaded.
-const std::string MMS_MODEL_VERSION_UNINSTALLED = "v0_0";
+const std::string MMS_MODEL_VERSION_UNINSTALLED = "v0.0.0";
 // Preference keys.
 const std::string PREF_KEY_CLOUD_REFRESH_TIME = "mms_cloud_refresh_time";
 const std::string PREF_KEY_INSTALL_VERSION_PREFIX = "mms_install_version_";
 
 // Auth dialog ability constants
+// MMS_AUTH_ABILITY_BUNDLE is provided by the adapter and retrieved via
+// IModelDownloadAdapter::GetAuthAppName().
 constexpr const char* MMS_AUTH_DIALOG_ABILITY = "DcasAuthDialogAbility";
 const std::string MMS_AUTH_PATH = MMS_SERVICE_BOX_PATH + "auth/";
 

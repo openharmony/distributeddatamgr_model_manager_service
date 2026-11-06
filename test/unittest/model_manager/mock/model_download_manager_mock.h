@@ -107,8 +107,6 @@ public:
         return &instance;
     }
 
-    MOCK_METHOD(bool, IsScreenOn, (), (const));
-
     static MmsCommonEventManagerMock *GetMock() { return GetInstance(); }
 
 private:

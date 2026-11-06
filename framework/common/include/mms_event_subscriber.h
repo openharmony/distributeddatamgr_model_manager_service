@@ -27,9 +27,7 @@ namespace OHOS {
 namespace ModelManagerService {
 
 enum class MmsCommonEvent {
-    EVENT_SCREEN_ON = 0,
-    EVENT_SCREEN_OFF,
-    EVENT_WIFI_CONNECTED,
+    EVENT_WIFI_CONNECTED = 0,
     EVENT_WIFI_DISCONNECTED,
     EVENT_USER_SWITCHED,
 };
@@ -52,7 +50,6 @@ public:
     static MmsCommonEventManager& GetInstance();
 
     void RegisterEvent(MmsCommonEvent event, const EventCallbackFunc &callback);
-    bool IsScreenOn();
     int32_t GetActiveUserId();
     void UpdateActiveUserId(int32_t userId);
     void OnReceiveEventInner(const MmsCommonEvent &event);
@@ -64,7 +61,6 @@ private:
     MmsCommonEventManager() = default;
     ~MmsCommonEventManager();
 
-    std::atomic<bool> isScreenOn_{false};
     std::atomic<int32_t> activeUserId_{ERROR_USERID};
     mutable std::mutex callbackMutex_;
     std::map<MmsCommonEvent, std::vector<EventCallbackFunc>> eventCallbacks_;

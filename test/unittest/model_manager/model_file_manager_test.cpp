@@ -100,8 +100,6 @@ public:
 
     void SetupStatusManagerMockExpectations()
     {
-        EXPECT_CALL(*MmsCommonEventManagerMock::GetInstance(), IsScreenOn())
-            .WillRepeatedly(Return(false));
         EXPECT_CALL(*ModelStatusManagerMock::GetInstance(), GetModelStatus(VALID_NAME))
             .WillRepeatedly(Return(ModelStatus::READY));
         EXPECT_CALL(*ModelStatusManagerMock::GetInstance(), GetModelStatus("testModel"))

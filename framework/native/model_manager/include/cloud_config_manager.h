@@ -16,70 +16,90 @@
 #ifndef CLOUD_CONFIG_MANAGER_H
 #define CLOUD_CONFIG_MANAGER_H
 
-#include <cstdint>
+#include <map>
 #include <mutex>
 #include <string>
 #include <vector>
 
 #include "model_config_manager.h"
+#include "model_version_utils.h"
 
 namespace OHOS {
 namespace ModelManagerService {
 
-// Parsed model version. Independent of the 10-digit (3 major + 7 minor)
-// numeric rule of the ROM/OTA implementation. "v0_0" means not installed.
-struct ModelVersion {
-    int32_t major = 0;
-    int32_t minor = 0;
-    bool valid = false;
+// Outcome of one support-list refresh; reported in FinishRefresh logs.
+enum class RefreshResult {
+    SUCCESS,
+    SKIPPED_NOT_DUE,
+    SKIPPED_NO_WIFI,
+    FAILED_FETCH,
+    FAILED_PARSE,
 };
 
-// Parses a "v<major>_<minor>" string (case-insensitive leading 'v').
-ModelVersion ParseModelVersion(const std::string &version);
-
-// Serializes a version to the canonical "v<major>_<minor>" string.
-std::string FormatModelVersion(int32_t major, int32_t minor);
-
-// Latest version (largest major, then largest minor) among the inputs.
-ModelVersion GetLatestVersion(const std::vector<std::string> &versions);
-
-// Latest published minor for a given major, or invalid when not present.
-ModelVersion GetLatestVersionForMajor(const std::vector<std::string> &versions, int32_t major);
-
-// True when a strictly newer minor exists in the same major.
-bool IsSameMajorUpdate(const ModelVersion &installed, const std::vector<std::string> &versions);
-
-// Fetches support_models.json, merges it into the local install list
-// (preserving installVersion) and schedules a daily refresh. All network
-// access requires Wi-Fi.
-class CloudConfigManager {
+// Built-in HTTPS configuration manager. It is the framework-internal
+// IModelConfigManager implementation for the cloud path (vendor code does not
+// implement this interface; the vendor boundary is the download adapter only).
+// It owns the install_models.json persistence, the installed-version
+// preferences and the runtime URL derivation, and additionally fetches
+// support_models.json on first init, after Wi-Fi reconnect and whenever an
+// update check is triggered (at most once per 24h).
+class CloudConfigManager : public IModelConfigManager {
 public:
     static CloudConfigManager &GetInstance();
 
+    // ---- IModelConfigManager (HTTPS built-in config) ----
+    int32_t InitModelConfig() override;
+    int32_t GetInstallModelConfig(const std::string &modelName, ModelConfig &modelConfig) override;
+    std::string GetInstalledModelPath(const std::string &modelName, const std::string &modelFile,
+        ModelConfig &modelConfig) override;
+    bool IsModelSupported(const std::string &modelName, ModelConfig &outConfig) override;
+    int32_t FlushModelConfig(const std::vector<ModelConfig> &modelConfigs, bool isAdd) override;
+    void GetAllModelConfig(std::vector<ModelConfig> &modelConfigs) override;
+    int32_t GetModelConfig(const std::string &modelName, ModelConfig &modelConfig) override;
+
+    // ---- support-list refresh ----
     // Called once during service init on a background thread. forceRefresh is
     // set when the local install list is missing/empty.
     void RequestRefresh(bool forceRefresh);
+
+    // Synchronous refresh for an update check. Pulls the support list at most
+    // once per 24h; returns true when a fresh list was merged. The caller then
+    // runs the check against the (possibly updated) local list.
+    bool RefreshForCheckUpdate();
 
     // Registers the EVENT_WIFI_CONNECTED handler so a support-list fetch that
     // was deferred because Wi-Fi was off is retried as soon as Wi-Fi connects.
     void RegisterWifiObserver();
 
-    // Parses a support list body and merges it into ModelConfigManager;
+    // Parses a support list body and merges it into the local config state;
     // returns the newly added model names via newModels.
     int32_t MergeSupportList(const std::string &body, std::vector<std::string> &newModels);
 
 private:
     CloudConfigManager() = default;
-    ~CloudConfigManager() = default;
+    ~CloudConfigManager() override = default;
     CloudConfigManager &operator=(const CloudConfigManager &) = delete;
     CloudConfigManager(const CloudConfigManager &) = delete;
 
+    // ---- config persistence helpers ----
+    std::string GetInstallVersionPrefKey(const std::string &modelName) const;
+    std::string ReadInstallVersion(const std::string &modelName) const;
+    int32_t WriteInstallVersion(const std::string &modelName, const std::string &version);
+    int32_t ReadServerBaseUrl();
+    int32_t LoadInstallModelsFile();
+    int32_t WriteInstallModelsFile();
+    int32_t ReplaceInstallModels(const std::vector<ModelConfig> &models);
+    void FillRuntimeModelConfig(ModelConfig &config) const;
+
+    // ---- refresh internals ----
     void Refresh(bool forceRefresh);
     bool BeginRefresh();
-    bool ShouldFetch(bool forceRefresh) const;
-    void FinishRefresh(bool success);
+    void FinishRefresh(RefreshResult result, const std::string &reason = "");
     bool IsRefreshDue() const;
-    void ScheduleNext();
+
+    std::mutex configMutex_;
+    std::map<std::string, ModelConfig> installModelConfigs_;
+    std::string serverBaseUrl_;
 
     std::mutex refreshMutex_;
     bool refreshing_ = false;

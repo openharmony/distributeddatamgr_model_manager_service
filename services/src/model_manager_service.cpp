@@ -27,6 +27,7 @@
 #include "ipc_skeleton.h"
 #include "model_file_manager.h"
 #include "model_download_manager.h"
+#include "cloud_config_manager.h"
 #include "model_status_manager.h"
 #include "model_config_manager.h"
 #include "mms_event_subscriber.h"
@@ -53,7 +54,7 @@ int32_t ModelManagerService::Init()
     //    and require instance_ to be non-null.
     MmsCommonEventManager::GetInstance().Subscribe();
 
-    // 2. Load download adapter SOs
+    // 2. Load adapter SOs
     int32_t ret = MmsSoLoader::GetInstance().LoadAdapters();
     if (ret != 0) {
         MMS_LOGE("Load adapters failed");
@@ -163,6 +164,12 @@ int32_t ModelManagerService::CheckUpdate(ModelDownloadInfo &modelInfo, bool &isU
         "Check permission failed");
 
     MMS_LOGI("Check update modelName=%{public}s", modelInfo.GetName().c_str());
+#ifdef MMS_USE_CLOUD_CONFIG
+    // Pull the cloud support list on each check (at most once per 24h); a
+    // failed/not-due fetch simply falls through to the current local list.
+    bool refreshed = CloudConfigManager::GetInstance().RefreshForCheckUpdate();
+    MMS_LOGI("Cloud list refreshed for check: %{public}d", refreshed);
+#endif
     isUpdateAvailable = ModelFileManager::GetInstance().CheckModelNeedUpdate(modelInfo);
     return static_cast<int32_t>(MMSError::E_OK);
 }

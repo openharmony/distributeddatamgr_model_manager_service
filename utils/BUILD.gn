@@ -15,9 +15,9 @@ import("//build/ohos.gni")
 import("../model_manager_service.gni")
 
 # ==============================================================================
-# mms_common: minimal shared utilities used by the service and its adapter
-# SOs. Contains only FFRT timer, file utils, and samgr utils
-# plus header-only files (mms_logger.h, mms_error_code.h, common.h).
+# mms_common: minimal shared utilities. Contains only FFRT timer, file utils,
+# and samgr utils plus header-only files (mms_logger.h, mms_error_code.h,
+# common.h).
 # ==============================================================================
 
 config("mms_common_config") {
@@ -29,6 +29,7 @@ config("mms_common_config") {
     "${mms_interfaces_path}/adapter",
     "${mms_framework_path}/common/include",
     "${mms_frameworks_native_path}/model_manager/include",
+    "${mms_frameworks_native_path}/model_utils/include",
   ]
 }
 
@@ -55,7 +56,7 @@ ohos_shared_library("mms_common") {
     "${mms_utils_path}/src/mms_ffrt.cpp",
     "${mms_utils_path}/src/file_utils.cpp",
     "${mms_utils_path}/src/samgr_utils.cpp",
-    "${mms_frameworks_native_path}/model_manager/src/preference_manager.cpp",
+    "${mms_frameworks_native_path}/model_utils/src/preference_manager.cpp",
   ]
 
   public_configs = [ ":mms_common_config" ]
@@ -136,7 +137,6 @@ ohos_shared_library("mms_utils") {
     "samgr:samgr_proxy",
     "common_event_service:cesfwk_innerkits",
     "os_account:os_account_innerkits",
-    "power_manager:powermgr_client",
     "data_share:datashare_consumer",
     "wifi:wifi_sdk",
     "zlib:shared_libz",

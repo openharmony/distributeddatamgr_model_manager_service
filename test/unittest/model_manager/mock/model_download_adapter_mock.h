@@ -27,6 +27,7 @@ namespace ModelManagerService {
 
 class ModelDownloadAdapterMock : public IModelDownloadAdapter {
 public:
+    // ---- Download lifecycle ----
     MOCK_METHOD(int32_t, CheckModelInfo, (ModelConfig &config, std::vector<ModelVersionInfo> &versions), (override));
     MOCK_METHOD(int32_t, Download, (const ModelConfig &config, const ModelDownloadCallback &callback), (override));
     MOCK_METHOD(int32_t, Pause, (const ModelConfig &config), (override));

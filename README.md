@@ -8,10 +8,22 @@ Model Manager Service (MMS) is a functional component of the OpenHarmony distrib
 
 ![Model Manager Service architecture](figures/model_manager_service_architecture.png)
 
-MMS consists of two main layers:
+The modules are described below.
 
-- **Framework layer**: a C++ innerkit that exposes interfaces to system services. It communicates with the MMS SA over IPC to initiate download, update and pause/resume requests.
-- **System service layer**: an independent system service responsible for SA life-cycle management, common-event subscription and permission verification. It performs the actual work through the framework-layer download, file and config managers.
+- **Framework layer**
+  - **Download / Update / Pause / Cancel / Resume / Version query**: client capabilities exposed as a C++ innerkit. They talk to the MMS SA over IPC and carry no business logic themselves.
+- **System service layer (Model Manager Service)**
+  - **File management**: maintains model configs, install directories and installed files, and performs aging cleanup.
+    - **Config management**: selects and manages the config backend (local list or built-in HTTPS cloud list).
+    - **Permission management**: verifies that the caller holds the model-download permission.
+    - **Aging cleanup**: removes stale version directories and temporary files.
+  - **Download management**: executes the actual model download.
+    - **Task scheduling**: queues and serializes download tasks and handles pause/resume/cancel.
+    - **Progress reporting**: reports download progress and install state to the caller through callbacks.
+    - **Extract & install**: verifies integrity and extracts the package into the version install directory.
+  - **Download interface abstraction layer**: a unified download interface that hides differences between download implementations.
+  - **Download adapter layer**: the concrete download implementation; the service default is HTTPS download.
+  - **DFX**: cross-cutting support for logging, exceptions and maintainability.
 
 The SA runs in an independent process named `dcas_service`. It starts with the system, exits automatically after being idle for 60 seconds, and is started again on demand when a new request arrives.
 
@@ -29,14 +41,13 @@ The SA runs in an independent process named `dcas_service`. It starts with the s
 │   ├── common                 # Common event subscription
 │   └── native                 # Model manager
 ├── interfaces                 # Public interfaces
+│   ├── adapter                # Download adapter interfaces
 │   └── innerkits              # C++ interfaces for system services
 ├── client                     # Model manager client implementation
-├── model_repository_demo      # Reference HTTPS model repository (sample configs and packages)
 ├── services                   # MMS SA implementation and IPC interfaces
-├── test                       # Unit tests and fuzz tests
+├── test                       # Unit tests, fuzz tests and download samples
+│   ├── demo                   # Download call samples
 │   ├── unittest               # Unit tests
-│   │   ├── client
-│   │   └── model_manager
 │   └── fuzztest               # Fuzz tests
 └── utils                      # Utilities: zip, file, timer, crypto, etc.
 ```
@@ -84,44 +95,147 @@ Model download interfaces are protected by a system permission. Each interface v
 |---|---|
 | `ohos.permission.DCAS_OTA_PERMISSION` | `Download`, `CheckUpdate`, `Pause`, `Resume`, `Cancel`, `GetInstallInfo`, `RegisterStatusCallback`, `UnregisterStatusCallback` |
 
-### HTTPS Cloud Configuration
+### Model Server Specification
 
-The service obtains all model metadata and packages from an HTTPS model server:
+This section is the **server-side directory-format contract**: any model server that provides files in this structure can be consumed by the service.
 
-- **Server descriptor**: the source file
-  `etc/cloud_config/mms_cloud_server.json`
-  is built into the image and installed read-only on the device at
-  `/system/etc/cloud_config/mms_cloud_server.json`. It is the only place that
-  tells the service where the model server is: it contains a single
-  `serverBaseUrl` field, and every other address (support list, version
-  descriptors and packages) is derived by joining onto it. Edit this file to
-  switch the device to a different model server.
-- **Support list**: `<serverBaseUrl>support_models.json`. Each entry carries
-  `modelName`, `enable`, `supportVersions` and `updateType` (`"HTTPS"`).
-- **Version descriptor**: `models/<modelName>/v<major>/version.json`, with
-  `versionCode`, `checksum`, `packageSize` and an optional `packageUrl` (when
-  omitted, the URL is derived from `serverBaseUrl`).
-- **Local authoritative list**: `/data/service/el1/public/dcas_service/install_models.json`,
-  generated from and refreshed against the cloud list; the installed version
-  and refresh time are kept in preferences and preserved across refreshes.
+#### Device-side server descriptor
 
-Version and network rules:
+The server base URL is kept in a read-only file shipped with the image:
 
-- Versions use the `v<major>_<minor>` format. A model that has never been
-  installed is `v0_0`; `CheckUpdate` is a local comparison and issues no
-  network request.
-- Cross-major downloads are allowed, but automatic update does not cross major
-  versions; an uninstalled model resolves to the latest major/minor.
-- `enable=false` only blocks new downloads of a model that is not installed; an
-  already installed model keeps working.
-- All network actions require Wi-Fi. Download packages are staged in a unified
-  `models/` directory and installed into `models/<modelName>/<version>/`.
+- Device path: `/system/etc/cloud_config/mms_cloud_server.json`
+- In-repo source file: `etc/cloud_config/mms_cloud_server.json`
 
-A complete, ready-to-host reference repository (descriptor layout,
-`support_models.json`, `version.json` and sample ZIP packages) is provided in
-[`model_repository_demo/`](model_repository_demo/README.md). To build your own
-model server, follow its layout and set `serverBaseUrl` to the directory that
-serves `support_models.json`.
+```json
+{
+  "serverBaseUrl": "https://example.com/model_server/"
+}
+```
+
+| Field | Type | Required | Description |
+| --- | --- | --- | --- |
+| `serverBaseUrl` | string | Yes | Base URL used to join every resource address. A trailing `/` is optional; the device normalizes it. |
+
+All other addresses are joined onto it as paths:
+
+```
+<serverBaseUrl>support_models.json
+<serverBaseUrl>models/<modelName>/v<major>/version.json
+<serverBaseUrl>models/<modelName>/v<major>/<modelName>.zip
+```
+
+For example, with the base URL `https://example.com/model_server/` and major version 1 of the model `ml_face_isface`, the requested URLs are:
+
+```
+https://example.com/model_server/support_models.json
+https://example.com/model_server/models/ml_face_isface/v1/version.json
+https://example.com/model_server/models/ml_face_isface/v1/ml_face_isface.zip
+```
+
+#### Server directory format
+
+```
+support_models.json                          # Support list (a single file at the root)
+models/
+└── <modelName>/
+    └── v<major>/                            # One directory per major version
+        ├── <modelName>.zip                  # Model package
+        └── version.json                     # Descriptor of this release
+```
+
+Corresponding to the example above, the on-server layout is:
+
+```
+model_server/
+├── support_models.json
+└── models/
+    └── ml_face_isface/
+        ├── v1/
+        │   ├── version.json                 # versionCode is v1.2.0
+        │   └── ml_face_isface.zip
+        └── v2/
+            ├── version.json                 # versionCode is v2.0.0
+            └── ml_face_isface.zip
+```
+
+- `<modelName>` must be identical everywhere: the directory name, the ZIP file name, the single member name inside the ZIP, and the `modelName` field in the JSON files.
+- **One directory per major version** (`v1`, `v2`, ...). Each major directory publishes only the **latest version** of that major. No minor/patch directories and no history retention are required.
+- The canonical version has three segments, `v<major>.<minor>.<patch>`; the two-segment spelling `v<major>.<minor>` is also accepted, with the patch treated as `0`.
+
+#### `support_models.json`
+
+Served at `<serverBaseUrl>support_models.json`.
+
+```json
+{
+  "modellist": [
+    {
+      "modelName": "ml_face_isface",
+      "enable": true,
+      "supportVersions": ["v1.2.0", "v2.0.0"],
+      "updateType": "HTTPS"
+    }
+  ]
+}
+```
+
+Top-level field:
+
+| Field | Type | Required | Description |
+| --- | --- | --- | --- |
+| `modellist` | array | Yes | List of supported model entries. |
+
+Only the following fields of each entry are consumed:
+
+| Field | Type | Required | Description |
+| --- | --- | --- | --- |
+| `modelName` | string | Yes | Unique non-empty model identifier used in every path. Entries with a missing/invalid name are skipped. |
+| `enable` | bool | Yes | `true` means the model is available and downloadable; `false` means the model is unavailable and cannot be downloaded. |
+| `supportVersions` | string[] | Yes | All publishable versions in the `v<major>.<minor>.<patch>` format. Only one latest version is listed per major; malformed version strings are ignored. |
+| `updateType` | string | Yes | Must be `"HTTPS"`; entries with any other value are ignored. |
+
+#### `version.json`
+
+Served at `<serverBaseUrl>models/<modelName>/v<major>/version.json`, describing the exact build published in that directory.
+
+```json
+{
+  "modelType": "MSL",
+  "versionCode": "v1.2.0",
+  "checksum": "173acbe4d2923beb485adda152ea097df7e863b60ff75360e60e0973941128d6",
+  "packageSize": 152
+}
+```
+
+| Field | Type | Required | Description |
+| --- | --- | --- | --- |
+| `modelType` | string | Yes | Model format. Currently only `"MSL"` is supported; the version is unavailable when the field is missing or has another value. |
+| `versionCode` | string | Yes | Exact version of the package, in the canonical `v<major>.<minor>.<patch>` form (lowercase `v`, dot-separated decimal numbers). |
+| `checksum` | string | Recommended | SHA-256 of the whole ZIP as a lowercase hexadecimal string; the device verifies downloaded bytes against it, and verification is skipped when it is missing/empty. |
+| `packageSize` | number | Recommended | ZIP size in bytes (non-negative integer). |
+
+#### Model package
+
+- The ZIP contains **a single file whose name is exactly `<modelName>` with no extension** (for example `ml_face_isface`).
+- In the install path, the dots of the version are replaced with underscores, i.e. the package is extracted to `models/<modelName>/v<major>_<minor>_<patch>/`.
+
+#### Version and update rules
+
+The version is `major.minor.patch` (`v<major>.<minor>.<patch>`); the fields mean:
+
+- **Major**: the model architecture changed in a significant, incompatible way; **not forward compatible**.
+- **Minor**: the model gained features, was fine-tuned, or added hyperparameters; **forward compatible**.
+- **Patch**: a small bug fix to the model; **forward compatible**.
+
+**Models with the same major version are compatible with each other**; compatibility across different majors is not guaranteed.
+
+- The canonical version format is `v<major>.<minor>.<patch>` (for example `v1.2.0`); a model that has never been installed is represented as `v0.0.0`.
+- The target version is chosen from `supportVersions`:
+  - **Not installed**: the global latest version (compare major, then minor, then patch); downloading a higher major is allowed.
+  - **Installed at major N**: an update check selects the latest version only within major N. A larger minor or a larger patch counts as an update; there is no automatic cross-major upgrade.
+- The support list is pulled synchronously whenever an update check is triggered, **at most once per 24h**; when the fetch fails or is not due yet, the current local list is used for this check. It is also pulled on first init and after Wi-Fi reconnect.
+- The installed version and the last-fetch timestamp are kept in device preferences and preserved across refreshes.
+- A model removed from the support list is retained locally and simply no longer receives updates.
 
 ### Usage
 

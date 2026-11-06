@@ -15,7 +15,6 @@
 
 #include "cloud_config_manager.h"
 
-#include <algorithm>
 #include <cctype>
 #include <cstdlib>
 #include <ctime>
@@ -31,7 +30,6 @@
 #include "file_utils.h"
 #include "mms_error_code.h"
 #include "mms_logger.h"
-#include "mms_scheduled_timer.h"
 #include "model_status_manager.h"
 #include "mms_event_subscriber.h"
 #include "preference_manager.h"
@@ -40,10 +38,9 @@ namespace OHOS {
 namespace ModelManagerService {
 namespace {
 constexpr const char *CLOUD_REFRESH_QUEUE = "MmsCloudConfig";
-constexpr const char *CLOUD_REFRESH_TIMER = "MmsCloudConfigRefresh";
 constexpr int64_t REFRESH_INTERVAL_SEC = 24 * 60 * 60;
-constexpr uint64_t REFRESH_INTERVAL_MS = 24 * 60 * 60 * 1000UL;
 constexpr int32_t CONNECT_TIMEOUT_SECONDS = 15;
+constexpr int32_t TRANSFER_TIMEOUT_SECONDS = 30;
 constexpr long HTTP_OK = 200;
 
 constexpr const char *KEY_MODELLIST = "modellist";
@@ -58,7 +55,8 @@ bool IsValidString(const cJSON *item)
     return cJSON_IsString(item) && item->valuestring != nullptr && item->valuestring[0] != '\0';
 }
 
-// Keeps only entries that match the "v<major>_<minor>" format.
+// Keeps only entries that match the "v<major>.<minor>.<patch>" format (the
+// underscore path spelling is accepted too).
 void ParseSupportVersions(const cJSON *arrayItem, std::vector<std::string> &out)
 {
     out.clear();
@@ -73,23 +71,6 @@ void ParseSupportVersions(const cJSON *arrayItem, std::vector<std::string> &out)
             }
         }
     }
-}
-
-cJSON *CreateStringArray(const std::vector<std::string> &values)
-{
-    cJSON *array = cJSON_CreateArray();
-    if (array == nullptr) {
-        return nullptr;
-    }
-    for (const auto &value : values) {
-        cJSON *item = cJSON_CreateString(value.c_str());
-        if (item == nullptr || !cJSON_AddItemToArray(array, item)) {
-            cJSON_Delete(item);
-            cJSON_Delete(array);
-            return nullptr;
-        }
-    }
-    return array;
 }
 
 // Joins base + relative path ensuring exactly one separating slash.
@@ -132,41 +113,17 @@ int32_t HttpGetString(const std::string &url, std::string &body)
     curl_easy_setopt(handle, CURLOPT_FOLLOWLOCATION, 1L);
     curl_easy_setopt(handle, CURLOPT_MAXREDIRS, 5L);
     curl_easy_setopt(handle, CURLOPT_CONNECTTIMEOUT, static_cast<long>(CONNECT_TIMEOUT_SECONDS));
+    curl_easy_setopt(handle, CURLOPT_TIMEOUT, static_cast<long>(TRANSFER_TIMEOUT_SECONDS));
     curl_easy_setopt(handle, CURLOPT_FAILONERROR, 1L);
     CURLcode code = curl_easy_perform(handle);
     curl_easy_getinfo(handle, CURLINFO_RESPONSE_CODE, &responseCode);
     curl_easy_cleanup(handle);
     if (code != CURLE_OK || responseCode != HTTP_OK || body.empty()) {
-        MMS_LOGE("Cloud config GET failed, code=%{public}d http=%{public}ld",
-            static_cast<int>(code), responseCode);
+        MMS_LOGE("Failed to fetch support_models.json, url=%{public}s code=%{public}d http=%{public}ld",
+            url.c_str(), static_cast<int>(code), responseCode);
         return static_cast<int32_t>(MMSError::MANAGE_E_CLOUD_ROM_CHECK_VERSION_FAILED);
     }
     return static_cast<int32_t>(MMSError::E_OK);
-}
-
-// Reads serverBaseUrl from the ROM descriptor and normalizes a trailing '/'.
-std::string ReadBaseUrlFromDescriptor()
-{
-    std::string baseUrl;
-    std::ifstream in(MMS_CLOUD_SERVER_CONFIG_PATH, std::ios::in | std::ios::binary);
-    if (!in.is_open()) {
-        return baseUrl;
-    }
-    std::stringstream ss;
-    ss << in.rdbuf();
-    cJSON *root = cJSON_Parse(ss.str().c_str());
-    if (root == nullptr) {
-        return baseUrl;
-    }
-    const cJSON *url = cJSON_GetObjectItemCaseSensitive(root, KEY_SERVER_BASE_URL);
-    if (cJSON_IsString(url) && url->valuestring != nullptr) {
-        baseUrl = url->valuestring;
-        if (!baseUrl.empty() && baseUrl.back() != '/') {
-            baseUrl.push_back('/');
-        }
-    }
-    cJSON_Delete(root);
-    return baseUrl;
 }
 
 // Builds a cloud model config from one modellist entry. Returns false when the
@@ -210,42 +167,44 @@ bool MergeEntryInto(std::vector<ModelConfig> &merged, const ModelConfig &incomin
 }
 
 // Fetches the support list, merges it and initializes status of new models.
-bool CloudFetchAndMerge(const std::string &baseUrl)
+// Returns SUCCESS, FAILED_FETCH (HTTP error) or FAILED_PARSE (bad JSON).
+RefreshResult CloudFetchAndMerge(const std::string &baseUrl)
 {
+    std::string url = JoinUrl(baseUrl, MMS_CLOUD_SUPPORT_LIST);
     std::string body;
-    if (HttpGetString(JoinUrl(baseUrl, MMS_CLOUD_SUPPORT_LIST), body) !=
-        static_cast<int32_t>(MMSError::E_OK)) {
-        return false;
+    if (HttpGetString(url, body) != static_cast<int32_t>(MMSError::E_OK)) {
+        return RefreshResult::FAILED_FETCH;
     }
     std::vector<std::string> newModels;
     if (CloudConfigManager::GetInstance().MergeSupportList(body, newModels) !=
         static_cast<int32_t>(MMSError::E_OK)) {
-        return false;
+        MMS_LOGE("Fetched support_models.json but failed to parse it, url=%{public}s", url.c_str());
+        return RefreshResult::FAILED_PARSE;
     }
     PreferenceManager::GetInstance().SetPreferenceInt64(
         PREF_KEY_CLOUD_REFRESH_TIME, GetWallTimeSeconds());
     for (const auto &name : newModels) {
         ModelStatusManager::GetInstance().SetModelStatus(name, ModelStatus::UNDOWNLOADED);
     }
-    return true;
+    return RefreshResult::SUCCESS;
 }
 }  // namespace
 
 // ---------------------------------------------------------------------------
-// ModelConfigManager HTTPS implementation (use_cloud_config = true)
+// CloudConfigManager: instance + IModelConfigManager config persistence
 // ---------------------------------------------------------------------------
-ModelConfigManager &ModelConfigManager::GetInstance()
+CloudConfigManager &CloudConfigManager::GetInstance()
 {
-    static ModelConfigManager instance;
+    static CloudConfigManager instance;
     return instance;
 }
 
-std::string ModelConfigManager::GetInstallVersionPrefKey(const std::string &modelName) const
+std::string CloudConfigManager::GetInstallVersionPrefKey(const std::string &modelName) const
 {
     return PREF_KEY_INSTALL_VERSION_PREFIX + modelName;
 }
 
-std::string ModelConfigManager::ReadInstallVersion(const std::string &modelName) const
+std::string CloudConfigManager::ReadInstallVersion(const std::string &modelName) const
 {
     std::string value;
     PreferenceManager::GetInstance().GetPreferenceString(
@@ -254,15 +213,15 @@ std::string ModelConfigManager::ReadInstallVersion(const std::string &modelName)
     if (!parsed.valid) {
         return MMS_MODEL_VERSION_UNINSTALLED;
     }
-    return FormatModelVersion(parsed.major, parsed.minor);
+    return FormatModelVersion(parsed.major, parsed.minor, parsed.patch);
 }
 
-int32_t ModelConfigManager::WriteInstallVersion(const std::string &modelName, const std::string &version)
+int32_t CloudConfigManager::WriteInstallVersion(const std::string &modelName, const std::string &version)
 {
     return PreferenceManager::GetInstance().SetPreferenceString(GetInstallVersionPrefKey(modelName), version);
 }
 
-int32_t ModelConfigManager::ReadServerBaseUrl()
+int32_t CloudConfigManager::ReadServerBaseUrl()
 {
     cJSON *root = nullptr;
     std::ifstream fileStream(MMS_CLOUD_SERVER_CONFIG_PATH, std::ios::in | std::ios::binary);
@@ -291,7 +250,7 @@ int32_t ModelConfigManager::ReadServerBaseUrl()
     return static_cast<int32_t>(MMSError::E_OK);
 }
 
-int32_t ModelConfigManager::LoadInstallModelsFile()
+int32_t CloudConfigManager::LoadInstallModelsFile()
 {
     installModelConfigs_.clear();
     std::string path = MMS_SERVICE_BOX_PATH + MMS_INSTALL_MODEL_LIST;
@@ -336,7 +295,7 @@ int32_t ModelConfigManager::LoadInstallModelsFile()
     return static_cast<int32_t>(MMSError::E_OK);
 }
 
-int32_t ModelConfigManager::WriteInstallModelsFile()
+int32_t CloudConfigManager::WriteInstallModelsFile()
 {
     std::string path = MMS_SERVICE_BOX_PATH + MMS_INSTALL_MODEL_LIST;
     cJSON *root = cJSON_CreateObject();
@@ -351,10 +310,12 @@ int32_t ModelConfigManager::WriteInstallModelsFile()
         if (entry == nullptr) {
             continue;
         }
-        cJSON *versions = CreateStringArray(stored.supportVersions);
-        if (versions == nullptr) {
-            cJSON_Delete(entry);
-            continue;
+        cJSON *versions = cJSON_CreateArray();
+        for (const auto &value : stored.supportVersions) {
+            cJSON *item = cJSON_CreateString(value.c_str());
+            if (item != nullptr) {
+                cJSON_AddItemToArray(versions, item);
+            }
         }
         cJSON_AddStringToObject(entry, KEY_MODEL_NAME, stored.modelName.c_str());
         cJSON_AddBoolToObject(entry, KEY_ENABLE, stored.modelEnable);
@@ -365,6 +326,7 @@ int32_t ModelConfigManager::WriteInstallModelsFile()
     char *jsonStr = cJSON_PrintUnformatted(root);
     cJSON_Delete(root);
     if (jsonStr == nullptr) {
+        MMS_LOGE("Serialize install models failed");
         return static_cast<int32_t>(MMSError::E_FAULT);
     }
     std::ofstream out(path, std::ios::out | std::ios::trunc);
@@ -385,7 +347,7 @@ int32_t ModelConfigManager::WriteInstallModelsFile()
 // Populates runtime-only fields derived from the stored static entry. The
 // chosen working version is the latest minor published for the currently
 // installed major, or the latest major when the model is not installed.
-void ModelConfigManager::FillRuntimeModelConfig(ModelConfig &config) const
+void CloudConfigManager::FillRuntimeModelConfig(ModelConfig &config) const
 {
     ModelVersion installed = ParseModelVersion(config.modelVersionCode);
     ModelVersion target;
@@ -411,26 +373,24 @@ void ModelConfigManager::FillRuntimeModelConfig(ModelConfig &config) const
     }
 }
 
-int32_t ModelConfigManager::InitModelConfig()
+int32_t CloudConfigManager::InitModelConfig()
 {
-    std::lock_guard<std::mutex> lock(mutex_);
+    std::lock_guard<std::mutex> lock(configMutex_);
     int32_t ret = ReadServerBaseUrl();
     if (ret != static_cast<int32_t>(MMSError::E_OK)) {
         MMS_LOGE("Read server base url failed");
         return ret;
     }
-    bool localMissing = (LoadInstallModelsFile() != static_cast<int32_t>(MMSError::E_OK)) ||
-                        installModelConfigs_.empty();
-    // Retry a deferred support-list fetch as soon as Wi-Fi connects.
-    CloudConfigManager::GetInstance().RegisterWifiObserver();
-    // Trigger the daily/startup refresh asynchronously; never block OnStart.
-    CloudConfigManager::GetInstance().RequestRefresh(localMissing);
+    // Best-effort local load; a missing/empty file is normal before the first
+    // support-list fetch. The facade (ModelConfigManager) registers the Wi-Fi
+    // observer and triggers the background refresh based on localMissing.
+    LoadInstallModelsFile();
     return static_cast<int32_t>(MMSError::E_OK);
 }
 
-bool ModelConfigManager::IsModelSupported(const std::string &modelName, ModelConfig &outConfig)
+bool CloudConfigManager::IsModelSupported(const std::string &modelName, ModelConfig &outConfig)
 {
-    std::lock_guard<std::mutex> lock(mutex_);
+    std::lock_guard<std::mutex> lock(configMutex_);
     auto it = installModelConfigs_.find(modelName);
     if (it == installModelConfigs_.end()) {
         MMS_LOGW("Model not found: %{public}s", modelName.c_str());
@@ -441,9 +401,9 @@ bool ModelConfigManager::IsModelSupported(const std::string &modelName, ModelCon
     return true;
 }
 
-int32_t ModelConfigManager::GetInstallModelConfig(const std::string &modelName, ModelConfig &modelConfig)
+int32_t CloudConfigManager::GetInstallModelConfig(const std::string &modelName, ModelConfig &modelConfig)
 {
-    std::lock_guard<std::mutex> lock(mutex_);
+    std::lock_guard<std::mutex> lock(configMutex_);
     auto it = installModelConfigs_.find(modelName);
     if (it == installModelConfigs_.end()) {
         MMS_LOGW("Model not found: %{public}s", modelName.c_str());
@@ -459,10 +419,11 @@ int32_t ModelConfigManager::GetInstallModelConfig(const std::string &modelName, 
     return static_cast<int32_t>(MMSError::E_OK);
 }
 
-std::string ModelConfigManager::GetInstalledModelPath(const std::string &modelName,
-                                                      const std::string &modelFile, ModelConfig &modelConfig)
+std::string CloudConfigManager::GetInstalledModelPath(const std::string &modelName,
+                                                      const std::string &modelFile,
+                                                      ModelConfig &modelConfig)
 {
-    std::lock_guard<std::mutex> lock(mutex_);
+    std::lock_guard<std::mutex> lock(configMutex_);
     auto it = installModelConfigs_.find(modelName);
     if (it == installModelConfigs_.end()) {
         MMS_LOGE("Model not support: %{public}s", modelName.c_str());
@@ -475,8 +436,12 @@ std::string ModelConfigManager::GetInstalledModelPath(const std::string &modelNa
         return "";
     }
     // Return the version install directory only, without joining a concrete
-    // model file name.
-    std::string dir = FileUtils::NormalizePath(modelConfig.otaPath + "/" + modelConfig.modelVersionCode + "/");
+    // model file name. HTTPS installs use the underscore version directory.
+    ModelVersion version = ParseModelVersion(modelConfig.modelVersionCode);
+    std::string versionDir = version.valid
+        ? FormatModelVersionDir(version.major, version.minor, version.patch)
+        : modelConfig.modelVersionCode;
+    std::string dir = FileUtils::NormalizePath(modelConfig.otaPath + "/" + versionDir + "/");
     if (!FileUtils::IsExistPath(dir)) {
         MMS_LOGE("Install directory not exist: %{public}s", dir.c_str());
         return "";
@@ -484,9 +449,9 @@ std::string ModelConfigManager::GetInstalledModelPath(const std::string &modelNa
     return dir;
 }
 
-void ModelConfigManager::GetAllModelConfig(std::vector<ModelConfig> &modelConfigs)
+void CloudConfigManager::GetAllModelConfig(std::vector<ModelConfig> &modelConfigs)
 {
-    std::lock_guard<std::mutex> lock(mutex_);
+    std::lock_guard<std::mutex> lock(configMutex_);
     modelConfigs.clear();
     modelConfigs.reserve(installModelConfigs_.size());
     for (const auto &[name, stored] : installModelConfigs_) {
@@ -496,9 +461,9 @@ void ModelConfigManager::GetAllModelConfig(std::vector<ModelConfig> &modelConfig
     }
 }
 
-int32_t ModelConfigManager::GetModelConfig(const std::string &modelName, ModelConfig &modelConfig)
+int32_t CloudConfigManager::GetModelConfig(const std::string &modelName, ModelConfig &modelConfig)
 {
-    std::lock_guard<std::mutex> lock(mutex_);
+    std::lock_guard<std::mutex> lock(configMutex_);
     auto it = installModelConfigs_.find(modelName);
     if (it == installModelConfigs_.end()) {
         return static_cast<int32_t>(MMSError::MANAGE_E_MODEL_TYPE_NOT_FOUND);
@@ -508,9 +473,8 @@ int32_t ModelConfigManager::GetModelConfig(const std::string &modelName, ModelCo
     return static_cast<int32_t>(MMSError::E_OK);
 }
 
-int32_t ModelConfigManager::ReplaceInstallModels(const std::vector<ModelConfig> &models)
+int32_t CloudConfigManager::ReplaceInstallModels(const std::vector<ModelConfig> &models)
 {
-    std::lock_guard<std::mutex> lock(mutex_);
     installModelConfigs_.clear();
     for (auto incoming : models) {
         incoming.updateType = UpdateType::HTTPS;
@@ -522,12 +486,11 @@ int32_t ModelConfigManager::ReplaceInstallModels(const std::vector<ModelConfig> 
     return WriteInstallModelsFile();
 }
 
-int32_t ModelConfigManager::FlushModelConfig(const std::vector<ModelConfig> &modelConfigs, bool isAdd)
+int32_t CloudConfigManager::FlushModelConfig(const std::vector<ModelConfig> &modelConfigs, bool isAdd)
 {
-    std::lock_guard<std::mutex> lock(mutex_);
     if (!isAdd) {
-        // Models are never removed through the config flush path; a model the
-        // cloud took offline stays locally and is simply no longer updated.
+        // Models are never removed through the config half; a model the cloud
+        // took offline stays locally and is simply no longer updated.
         return static_cast<int32_t>(MMSError::E_OK);
     }
     for (const auto &incoming : modelConfigs) {
@@ -547,14 +510,8 @@ int32_t ModelConfigManager::FlushModelConfig(const std::vector<ModelConfig> &mod
 }
 
 // ---------------------------------------------------------------------------
-// CloudConfigManager: support list fetch and daily refresh
+// Support-list fetch and daily refresh
 // ---------------------------------------------------------------------------
-CloudConfigManager &CloudConfigManager::GetInstance()
-{
-    static CloudConfigManager instance;
-    return instance;
-}
-
 bool CloudConfigManager::IsRefreshDue() const
 {
     int64_t lastTime = 0;
@@ -596,14 +553,47 @@ void CloudConfigManager::Refresh(bool forceRefresh)
     if (!BeginRefresh()) {
         return;
     }
-    bool success = false;
-    if (ShouldFetch(forceRefresh)) {
-        std::string baseUrl = ReadBaseUrlFromDescriptor();
-        if (!baseUrl.empty()) {
-            success = CloudFetchAndMerge(baseUrl);
-        }
+    if (!forceRefresh && !IsRefreshDue()) {
+        FinishRefresh(RefreshResult::SKIPPED_NOT_DUE);
+        return;
     }
-    FinishRefresh(success);
+    if (!CommonUtils::IsWifiConnected()) {
+        FinishRefresh(RefreshResult::SKIPPED_NO_WIFI);
+        return;
+    }
+    std::string baseUrl = serverBaseUrl_;
+    if (baseUrl.empty()) {
+        FinishRefresh(RefreshResult::FAILED_FETCH,
+                      "serverBaseUrl empty (InitModelConfig not run or descriptor invalid)");
+        return;
+    }
+    FinishRefresh(CloudFetchAndMerge(baseUrl));
+}
+
+// Synchronous fetch invoked when the caller triggers an update check. The list
+// is pulled at most once per REFRESH_INTERVAL_SEC; when not due, or when the
+// fetch is skipped/fails, the check proceeds against the current local list.
+bool CloudConfigManager::RefreshForCheckUpdate()
+{
+    if (!IsRefreshDue()) {
+        return false;
+    }
+    if (!BeginRefresh()) {
+        return false;
+    }
+    if (!CommonUtils::IsWifiConnected()) {
+        FinishRefresh(RefreshResult::SKIPPED_NO_WIFI);
+        return false;
+    }
+    std::string baseUrl = serverBaseUrl_;
+    if (baseUrl.empty()) {
+        FinishRefresh(RefreshResult::FAILED_FETCH,
+                      "serverBaseUrl empty (InitModelConfig not run or descriptor invalid)");
+        return false;
+    }
+    RefreshResult result = CloudFetchAndMerge(baseUrl);
+    FinishRefresh(result);
+    return result == RefreshResult::SUCCESS;
 }
 
 bool CloudConfigManager::BeginRefresh()
@@ -616,29 +606,32 @@ bool CloudConfigManager::BeginRefresh()
     return true;
 }
 
-bool CloudConfigManager::ShouldFetch(bool forceRefresh) const
+void CloudConfigManager::FinishRefresh(RefreshResult result, const std::string &reason)
 {
-    if (!forceRefresh && !IsRefreshDue()) {
-        MMS_LOGI("Cloud config refresh not due");
-        return false;
-    }
-    // Required metadata is gated only by a real Wi-Fi connection, not the
-    // user-facing "auto download on Wi-Fi" switch.
-    if (!CommonUtils::IsWifiConnected()) {
-        MMS_LOGW("Wi-Fi not connected, defer cloud config refresh");
-        return false;
-    }
-    return true;
-}
-
-void CloudConfigManager::FinishRefresh(bool success)
-{
-    MMS_LOGI("Cloud config refresh finished, success=%{public}d", success);
     {
         std::lock_guard<std::mutex> lock(refreshMutex_);
         refreshing_ = false;
     }
-    ScheduleNext();
+    switch (result) {
+        case RefreshResult::SUCCESS:
+            MMS_LOGI("Cloud config refresh finished: support_models.json fetched and merged");
+            break;
+        case RefreshResult::SKIPPED_NOT_DUE:
+            MMS_LOGI("Cloud config refresh skipped: not due (24h gate)");
+            break;
+        case RefreshResult::SKIPPED_NO_WIFI:
+            MMS_LOGI("Cloud config refresh skipped: Wi-Fi not connected");
+            break;
+        case RefreshResult::FAILED_FETCH:
+            MMS_LOGE("Cloud config refresh failed: could not fetch support_models.json, reason=%{public}s",
+                reason.c_str());
+            break;
+        case RefreshResult::FAILED_PARSE:
+            MMS_LOGE("Cloud config refresh failed: support_models.json fetched but is invalid JSON");
+            break;
+        default:
+            break;
+    }
 }
 
 int32_t CloudConfigManager::MergeSupportList(const std::string &body, std::vector<std::string> &newModels)
@@ -654,9 +647,13 @@ int32_t CloudConfigManager::MergeSupportList(const std::string &body, std::vecto
         return static_cast<int32_t>(MMSError::MANAGE_E_JSON_PARSE_ERROR);
     }
 
-    // Start from existing entries (preserves installVersion and removals).
+    std::lock_guard<std::mutex> lock(configMutex_);
+    // Start from existing entries (preserves installVersion and models the
+    // cloud took offline).
     std::vector<ModelConfig> merged;
-    ModelConfigManager::GetInstance().GetAllModelConfig(merged);
+    for (const auto &[name, stored] : installModelConfigs_) {
+        merged.push_back(stored);
+    }
 
     cJSON *element = nullptr;
     cJSON_ArrayForEach(element, list) {
@@ -671,24 +668,17 @@ int32_t CloudConfigManager::MergeSupportList(const std::string &body, std::vecto
         bool isNew = false;
         MergeEntryInto(merged, incoming, isNew);
         if (isNew) {
-            // Brand-new model: installVersion defaults to v0_0 (preferences).
+            // Brand-new model: installVersion defaults to v0.0.0 (preferences).
             merged.back().modelVersionCode = MMS_MODEL_VERSION_UNINSTALLED;
             newModels.push_back(incoming.modelName);
         }
     }
 
-    // Persist via the manager; installVersion is read from preferences there.
-    int32_t ret = ModelConfigManager::GetInstance().ReplaceInstallModels(merged);
+    // Persist into our own state; installVersion is re-read from preferences
+    // so the merge never overwrites the installed baseline.
+    int32_t ret = ReplaceInstallModels(merged);
     cJSON_Delete(root);
     return ret;
-}
-
-void CloudConfigManager::ScheduleNext()
-{
-    auto callback = []() {
-        CloudConfigManager::GetInstance().RequestRefresh(false);
-    };
-    MmsScheduledTimer::GetInstance().StartTimer(CLOUD_REFRESH_TIMER, REFRESH_INTERVAL_MS, callback);
 }
 
 }  // namespace ModelManagerService

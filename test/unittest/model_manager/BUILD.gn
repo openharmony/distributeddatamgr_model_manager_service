@@ -35,6 +35,7 @@ ohos_unittest("MMSSha256HasherTest") {
    include_dirs = [
     "${mms_common_path}/include",
     "${mms_framework_path}/native/model_manager/include",
+    "${mms_framework_path}/native/model_utils/include",
     "${mms_utils_path}/include",
     "${target_gen_dir}",
   ]
@@ -72,6 +73,7 @@ ohos_unittest("FileUtilTest") {
    include_dirs = [
     "${mms_common_path}/include",
     "${mms_framework_path}/native/model_manager/include",
+    "${mms_framework_path}/native/model_utils/include",
     "${mms_utils_path}/include",
     "${target_gen_dir}",
   ]
@@ -143,12 +145,13 @@ ohos_unittest("PreferenceManagerTest") {
 
   sources = [
     "preference_manager_test.cpp",
-    "${mms_frameworks_native_path}/model_manager/src/preference_manager.cpp",
+    "${mms_frameworks_native_path}/model_utils/src/preference_manager.cpp",
     "${mms_utils_path}/src/file_utils.cpp",
   ]
   include_dirs = [
     "${mms_common_path}/include",
     "${mms_frameworks_native_path}/model_manager/include",
+    "${mms_frameworks_native_path}/model_utils/include",
     "${mms_interfaces_path}/innerkits",
     "${mms_utils_path}/include",
   ]
@@ -180,19 +183,20 @@ ohos_unittest("MMSModelStatusManagerTest") {
   sources = [
     "model_status_manager_test.cpp",
     "${mms_frameworks_native_path}/model_manager/src/model_status_manager.cpp",
-    "${mms_frameworks_native_path}/model_manager/src/model_version_utils.cpp",
-    "${mms_frameworks_native_path}/model_manager/src/preference_manager.cpp",
+    "${mms_frameworks_native_path}/model_utils/src/model_version_utils.cpp",
+    "${mms_frameworks_native_path}/model_utils/src/preference_manager.cpp",
     "${mms_utils_path}/src/file_utils.cpp",
+    "${mms_frameworks_native_path}/model_manager/src/model_config_manager.cpp",
+    "${mms_frameworks_native_path}/model_manager/src/local_config_manager.cpp",
   ]
   if (use_cloud_config) {
     sources += [ "${mms_frameworks_native_path}/model_manager/src/cloud_config_manager.cpp" ]
     defines = [ "MMS_USE_CLOUD_CONFIG" ]
-  } else {
-    sources += [ "${mms_frameworks_native_path}/model_manager/src/local_config_manager.cpp" ]
   }
   include_dirs = [
     "${mms_common_path}/include",
     "${mms_frameworks_native_path}/model_manager/include",
+    "${mms_frameworks_native_path}/model_utils/include",
     "${mms_interfaces_path}/innerkits",
     "${mms_utils_path}/include",
   ]
@@ -212,11 +216,13 @@ ohos_unittest("MMSModelStatusManagerTest") {
     "safwk:system_ability_fwk",
     "samgr:samgr_proxy",
     "ability_runtime:wantagent_innerkits",
-    "curl:curl_shared",
     "ffrt:libffrt",
     "time_service:time_client",
     "wifi:wifi_sdk",
   ]
+  if (use_cloud_config) {
+    external_deps += [ "curl:curl_shared" ]
+  }
 }
 
 ohos_unittest("MmsModelConfigManagerTest") {
@@ -233,19 +239,24 @@ ohos_unittest("MmsModelConfigManagerTest") {
   sources = [
     "mms_model_config_manager_test.cpp",
     "${mms_frameworks_native_path}/model_manager/src/model_status_manager.cpp",
-    "${mms_frameworks_native_path}/model_manager/src/model_version_utils.cpp",
-    "${mms_frameworks_native_path}/model_manager/src/preference_manager.cpp",
+    "${mms_frameworks_native_path}/model_utils/src/model_version_utils.cpp",
+    "${mms_frameworks_native_path}/model_utils/src/preference_manager.cpp",
     "${mms_utils_path}/src/file_utils.cpp",
+    "${mms_frameworks_native_path}/model_manager/src/model_config_manager.cpp",
+    "${mms_frameworks_native_path}/model_manager/src/local_config_manager.cpp",
   ]
   if (use_cloud_config) {
-    sources += [ "${mms_frameworks_native_path}/model_manager/src/cloud_config_manager.cpp" ]
+    sources += [
+      "${mms_frameworks_native_path}/download_adapter/src/http_download_adapter.cpp",
+      "${mms_frameworks_native_path}/model_manager/src/cloud_config_manager.cpp",
+    ]
     defines = [ "MMS_USE_CLOUD_CONFIG" ]
-  } else {
-    sources += [ "${mms_frameworks_native_path}/model_manager/src/local_config_manager.cpp" ]
   }
   include_dirs = [
     "${mms_common_path}/include",
     "${mms_frameworks_native_path}/model_manager/include",
+    "${mms_frameworks_native_path}/model_utils/include",
+    "${mms_frameworks_native_path}/download_adapter/include",
     "${mms_interfaces_path}/innerkits",
     "${mms_utils_path}/include",
   ]
@@ -265,9 +276,56 @@ ohos_unittest("MmsModelConfigManagerTest") {
     "safwk:system_ability_fwk",
     "samgr:samgr_proxy",
     "ability_runtime:wantagent_innerkits",
-    "curl:curl_shared",
     "ffrt:libffrt",
     "time_service:time_client",
+    "wifi:wifi_sdk",
+  ]
+  if (use_cloud_config) {
+    external_deps += [ "curl:curl_shared" ]
+  }
+}
+
+ohos_unittest("LocalModelConfigManagerTest") {
+  module_out_path = module_output_path
+  cflags_cc = ["-Wno-unused-variable", "-Dprivate=public"]
+  sanitize = {
+    ubsan = true
+    boundary_sanitize = true
+    cfi = true
+    cfi_cross_dso = true
+    debug = false
+  }
+
+  sources = [
+    "local_model_config_manager_test.cpp",
+    "${mms_frameworks_native_path}/model_utils/src/model_version_utils.cpp",
+    "${mms_frameworks_native_path}/model_utils/src/preference_manager.cpp",
+    "${mms_utils_path}/src/file_utils.cpp",
+    "${mms_frameworks_native_path}/model_manager/src/local_config_manager.cpp",
+  ]
+  include_dirs = [
+    "${mms_common_path}/include",
+    "${mms_frameworks_native_path}/model_manager/include",
+    "${mms_frameworks_native_path}/model_utils/include",
+    "${mms_interfaces_path}/innerkits",
+    "${mms_utils_path}/include",
+  ]
+
+  deps = [
+    "${mms_utils_path}:mms_utils",
+  ]
+  external_deps = [
+    "ipc:ipc_core",
+    "bounds_checking_function:libsec_static",
+    "cJSON:cjson",
+    "c_utils:utils",
+    "googletest:gtest_main",
+    "hilog:libhilog",
+    "preferences:native_preferences",
+    "init:libbegetutil",
+    "safwk:system_ability_fwk",
+    "samgr:samgr_proxy",
+    "ffrt:libffrt",
     "wifi:wifi_sdk",
   ]
 }
@@ -285,12 +343,13 @@ ohos_unittest("MMSModelXmlParserTest") {
 
   sources = [
     "model_xml_parser_test.cpp",
-    "${mms_frameworks_native_path}/model_manager/src/model_xml_parser.cpp",
+    "${mms_frameworks_native_path}/model_utils/src/model_xml_parser.cpp",
     "${mms_utils_path}/src/file_utils.cpp",
   ]
   include_dirs = [
     "${mms_common_path}/include",
     "${mms_frameworks_native_path}/model_manager/include",
+    "${mms_frameworks_native_path}/model_utils/include",
     "${mms_utils_path}/include",
   ]
 
@@ -347,7 +406,6 @@ ohos_unittest("MmsEventSubscriberTest") {
     "ability_runtime:wantagent_innerkits",
     "os_account:os_account_innerkits",
     "time_service:time_client",
-    "power_manager:powermgr_client",
     "wifi:wifi_sdk",
   ]
 }
@@ -443,20 +501,22 @@ ohos_unittest("ModelDownloadManagerTest") {
   sources = [
     "model_download_manager_test.cpp",
     "${mms_frameworks_native_path}/model_manager/src/model_download_manager.cpp",
-    "${mms_frameworks_native_path}/model_manager/src/http_downloader.cpp",
-    "${mms_frameworks_native_path}/model_manager/src/model_version_utils.cpp",
+    "${mms_frameworks_native_path}/model_utils/src/model_version_utils.cpp",
     "${mms_frameworks_native_path}/model_manager/src/model_status_manager.cpp",
-    "${mms_frameworks_native_path}/model_manager/src/model_xml_parser.cpp",
-    "${mms_frameworks_native_path}/model_manager/src/preference_manager.cpp",
+    "${mms_frameworks_native_path}/model_utils/src/model_xml_parser.cpp",
+    "${mms_frameworks_native_path}/model_utils/src/preference_manager.cpp",
     "${mms_utils_path}/src/file_utils.cpp",
     "${mms_utils_path}/src/mms_sha256_hasher.cpp",
     "${mms_utils_path}/src/mms_zip_extractor.cpp",
+    "${mms_frameworks_native_path}/model_manager/src/model_config_manager.cpp",
+    "${mms_frameworks_native_path}/model_manager/src/local_config_manager.cpp",
   ]
   if (use_cloud_config) {
-    sources += [ "${mms_frameworks_native_path}/model_manager/src/cloud_config_manager.cpp" ]
+    sources += [
+      "${mms_frameworks_native_path}/download_adapter/src/http_download_adapter.cpp",
+      "${mms_frameworks_native_path}/model_manager/src/cloud_config_manager.cpp",
+    ]
     defines = [ "MMS_USE_CLOUD_CONFIG" ]
-  } else {
-    sources += [ "${mms_frameworks_native_path}/model_manager/src/local_config_manager.cpp" ]
   }
   include_dirs = [
     "${mms_common_path}/include",
@@ -464,6 +524,8 @@ ohos_unittest("ModelDownloadManagerTest") {
     "${mms_interfaces_path}/adapter",
     "${mms_framework_path}/common/include",
     "${mms_frameworks_native_path}/model_manager/include",
+    "${mms_frameworks_native_path}/model_utils/include",
+    "${mms_frameworks_native_path}/download_adapter/include",
     "${mms_utils_path}/include",
   ]
 
@@ -490,13 +552,15 @@ ohos_unittest("ModelDownloadManagerTest") {
     "safwk:system_ability_fwk",
     "samgr:samgr_proxy",
     "wifi:wifi_sdk",
-    "curl:curl_shared",
     "ability_runtime:wantagent_innerkits",
     "time_service:time_client",
     "zlib:shared_libz",
     "libxml2:libxml2",
     "openssl:libcrypto_shared",
   ]
+  if (use_cloud_config) {
+    external_deps += [ "curl:curl_shared" ]
+  }
 }
 
 ohos_unittest("ModelDownloadManagerMockTest") {
@@ -518,17 +582,17 @@ ohos_unittest("ModelDownloadManagerMockTest") {
     "model_download_manager_mock_test.cpp",
     "mock/model_download_manager_mock.cpp",
     "${mms_frameworks_native_path}/model_manager/src/model_download_manager.cpp",
-    "${mms_frameworks_native_path}/model_manager/src/http_downloader.cpp",
-    "${mms_frameworks_native_path}/model_manager/src/model_version_utils.cpp",
-    "${mms_frameworks_native_path}/model_manager/src/preference_manager.cpp",
+    "${mms_frameworks_native_path}/model_utils/src/model_version_utils.cpp",
+    "${mms_frameworks_native_path}/model_utils/src/preference_manager.cpp",
     "${mms_utils_path}/src/file_utils.cpp",
     "${mms_utils_path}/src/mms_sha256_hasher.cpp",
     "${mms_utils_path}/src/mms_zip_extractor.cpp",
   ]
-  # ModelConfigManager/ModelStatusManager/ModelXmlParser are supplied by the mock.
   if (use_cloud_config) {
+    sources += [ "${mms_frameworks_native_path}/download_adapter/src/http_download_adapter.cpp" ]
     defines = [ "MMS_USE_CLOUD_CONFIG" ]
   }
+  # ModelConfigManager/ModelStatusManager/ModelXmlParser are supplied by the mock.
 
   include_dirs = [
     "${mms_common_path}/include",
@@ -536,6 +600,8 @@ ohos_unittest("ModelDownloadManagerMockTest") {
     "${mms_interfaces_path}/adapter",
     "${mms_framework_path}/common/include",
     "${mms_frameworks_native_path}/model_manager/include",
+    "${mms_frameworks_native_path}/model_utils/include",
+    "${mms_frameworks_native_path}/download_adapter/include",
     "${mms_utils_path}/include",
     "${mms_service_path}/include",
     "${mms_client_path}/include",
@@ -565,14 +631,15 @@ ohos_unittest("ModelDownloadManagerMockTest") {
     "safwk:system_ability_fwk",
     "samgr:samgr_proxy",
     "wifi:wifi_sdk",
-    "curl:curl_shared",
     "time_service:time_client",
     "zlib:shared_libz",
     "libxml2:libxml2",
     "openssl:libcrypto_shared",
     "ability_runtime:wantagent_innerkits",
-    "power_manager:powermgr_client",
   ]
+  if (use_cloud_config) {
+    external_deps += [ "curl:curl_shared" ]
+  }
 }
 
 ohos_unittest("ModelFileManagerTest") {
@@ -595,14 +662,11 @@ ohos_unittest("ModelFileManagerTest") {
     "mock/model_download_manager_stub.cpp",
     "mock/model_auth_manager_stub.cpp",
     "${mms_frameworks_native_path}/model_manager/src/model_file_manager.cpp",
-    "${mms_frameworks_native_path}/model_manager/src/model_version_utils.cpp",
-    "${mms_frameworks_native_path}/model_manager/src/preference_manager.cpp",
+    "${mms_frameworks_native_path}/model_utils/src/model_version_utils.cpp",
+    "${mms_frameworks_native_path}/model_utils/src/preference_manager.cpp",
     "${mms_utils_path}/src/file_utils.cpp",
   ]
   # ModelConfigManager/ModelStatusManager/ModelXmlParser are supplied by the mock.
-  if (use_cloud_config) {
-    defines = [ "MMS_USE_CLOUD_CONFIG" ]
-  }
 
   include_dirs = [
     "${mms_common_path}/include",
@@ -610,6 +674,7 @@ ohos_unittest("ModelFileManagerTest") {
     "${mms_interfaces_path}/adapter",
     "${mms_framework_path}/common/include",
     "${mms_frameworks_native_path}/model_manager/include",
+    "${mms_frameworks_native_path}/model_utils/include",
     "${mms_frameworks_native_path}/model_auth_manager/include",
     "${mms_utils_path}/include",
     "${mms_service_path}/include",
@@ -641,7 +706,6 @@ ohos_unittest("ModelFileManagerTest") {
     "common_event_service:cesfwk_innerkits",
     "ability_runtime:wantagent_innerkits",
     "time_service:time_client",
-    "power_manager:powermgr_client",
     "zlib:shared_libz",
     "samgr:samgr_proxy",
     "safwk:system_ability_fwk",
@@ -672,14 +736,11 @@ ohos_unittest("ModelFileManagerMockTest") {
     "mock/model_download_manager_stub.cpp",
     "mock/model_auth_manager_stub.cpp",
     "${mms_frameworks_native_path}/model_manager/src/model_file_manager.cpp",
-    "${mms_frameworks_native_path}/model_manager/src/model_version_utils.cpp",
-    "${mms_frameworks_native_path}/model_manager/src/preference_manager.cpp",
+    "${mms_frameworks_native_path}/model_utils/src/model_version_utils.cpp",
+    "${mms_frameworks_native_path}/model_utils/src/preference_manager.cpp",
     "${mms_utils_path}/src/file_utils.cpp",
   ]
   # ModelConfigManager/ModelStatusManager/ModelXmlParser are supplied by the mock.
-  if (use_cloud_config) {
-    defines = [ "MMS_USE_CLOUD_CONFIG" ]
-  }
 
   include_dirs = [
     "${mms_common_path}/include",
@@ -687,6 +748,7 @@ ohos_unittest("ModelFileManagerMockTest") {
     "${mms_interfaces_path}/adapter",
     "${mms_framework_path}/common/include",
     "${mms_frameworks_native_path}/model_manager/include",
+    "${mms_frameworks_native_path}/model_utils/include",
     "${mms_frameworks_native_path}/model_auth_manager/include",
     "${mms_utils_path}/include",
     "${mms_service_path}/include",
@@ -718,7 +780,6 @@ ohos_unittest("ModelFileManagerMockTest") {
     "common_event_service:cesfwk_innerkits",
     "ability_runtime:wantagent_innerkits",
     "time_service:time_client",
-    "power_manager:powermgr_client",
     "zlib:shared_libz",
     "samgr:samgr_proxy",
     "safwk:system_ability_fwk",
