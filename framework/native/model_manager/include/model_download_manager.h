@@ -117,7 +117,6 @@ private:
     void ScheduleOldMinorCleanup(const std::string &modelDir, const ModelVersion &installedVersion);
 #endif
     int32_t GetAdapterUpdateInfo(const ModelConfig &modelConfig, ModelDownloadInfo &info);
-    uint32_t SaturatingPackageSizeMb(uint64_t packageSize, bool &saturated);
     void UpdateDownloadConfig(const ModelConfig &config);
     int32_t FindDownloadConfig(const std::string &modelName, ModelConfig &config);
     void ProcessWifiConnected();

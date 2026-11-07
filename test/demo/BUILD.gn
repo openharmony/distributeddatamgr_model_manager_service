@@ -46,13 +46,13 @@ ohos_unittest("mms_download_demo") {
 
   deps = [
     "${mms_client_path}:mms_client",
-    "//third_party/mindspore/mindspore-src/source/mindspore-lite:mindspore_ndk",
   ]
 
   external_deps = [
     "hilog:libhilog",
     "ipc:ipc_core",
     "c_utils:utils",
+    "mindspore:mindspore_ndk",
   ]
 }
 

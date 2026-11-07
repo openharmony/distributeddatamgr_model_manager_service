@@ -18,6 +18,7 @@
 #include <fstream>
 #include <sstream>
 #include <system_error>
+#include <cinttypes>
 
 #include "common.h"
 #include "common_utils.h"
@@ -406,7 +407,7 @@ bool ModelFileManager::CheckCloudRomUpdateNeeded(const ModelConfig &modelConfig,
     }
 
     // 其他CloudROM状态均需要更新
-    MMS_LOGI("HOTA Model need update, new version: %{public}s, modelStatus: %{public}d, modelSize: %{public}d",
+    MMS_LOGI("HOTA Model need update, new version: %{public}s, modelStatus: %{public}d, modelSize: %{public}" PRIu64,
         info.GetVersion().c_str(), info.GetStatus(), info.GetModelSize());
     modelNewVersions_[info.GetName()] = info.GetVersion();
     return true;

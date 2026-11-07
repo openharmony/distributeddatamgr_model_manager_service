@@ -33,7 +33,7 @@ public:
     }
 
     MOCK_METHOD(int32_t, RequestAuthViaDialog,
-        (const ModelDownloadInfo &info, int32_t callerPid, uint32_t modelSize, uint32_t callerTokenId), ());
+        (const ModelDownloadInfo &info, int32_t callerPid, uint64_t modelSize, uint32_t callerTokenId), ());
     MOCK_METHOD(int32_t, HandleAuthResult,
         (const std::string &reqKey, int32_t authResult), ());
     MOCK_METHOD(bool, IsAuthorized, (const std::string &modelName, int32_t userId), (const));

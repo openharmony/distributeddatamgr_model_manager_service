@@ -114,7 +114,7 @@ public:
 //   * descriptor absent  -> LocalModelConfigManager (ROM/OTA preinstalled).
 // Preinstall of the descriptor is gated by the component feature
 // model_manager_service_enable_cloud_config. Download is routed independently
-// by whether libdcas_adapter.z.so is loaded.
+// by whether libmms_extend.z.so is loaded.
 class ModelConfigManager {
 public:
     static ModelConfigManager &GetInstance();

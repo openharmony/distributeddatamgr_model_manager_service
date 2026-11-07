@@ -90,7 +90,7 @@ private:
 
     std::map<std::string, sptr<IModelStatusCallback>> callbacks_;
     std::map<std::string, std::string> modelNewVersions_;
-    std::map<std::string, uint32_t> modelSizes_;
+    std::map<std::string, uint64_t> modelSizes_;
     std::recursive_mutex mutex_;
 };
 }  // namespace ModelManagerService

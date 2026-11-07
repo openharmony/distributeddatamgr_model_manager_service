@@ -52,8 +52,6 @@ constexpr int32_t MAJOR_VERSION = 3;
 constexpr int32_t MINOR_VERSION = 7;
 const std::string EXECUTE_NEXT_DOWNLOAD = "ExecuteNextDownload";
 const std::string CLEANUP_OLD_FILES = "CleanUpOldFiles";
-constexpr int32_t KB_SIZE = 1024;
-constexpr int32_t MB_SIZE = KB_SIZE * KB_SIZE;
 
 std::optional<int> TryParseInt(const std::string &str)
 {
@@ -69,8 +67,9 @@ std::optional<int> TryParseInt(const std::string &str)
 // Whether the configured network precondition is met for a download.
 // HTTPS cloud downloads are explicitly requested and are gated solely by a
 // real Wi-Fi connection (the user-facing "auto download on Wi-Fi" switch only
-// governs automatic background downloads). The PLUGIN/ROM adapter paths keep
-// the stricter CheckWlanState behavior.
+// governs automatic background downloads). The PLUGIN/ROM adapter paths only
+// reach this check when the model is restricted to Wi-Fi, where they keep the
+// stricter CheckWlanState behavior.
 bool IsNetworkReady(const ModelConfig &config)
 {
     if (config.updateType == UpdateType::HTTPS) {
@@ -565,16 +564,6 @@ int32_t ModelDownloadManager::GetModelUpdateInfo(const ModelConfig &modelConfig,
     return GetAdapterUpdateInfo(modelConfig, info);
 }
 
-uint32_t ModelDownloadManager::SaturatingPackageSizeMb(uint64_t packageSize, bool &saturated)
-{
-    uint64_t packageSizeMb = packageSize / MB_SIZE;
-    saturated = packageSizeMb > UINT32_MAX;
-    if (saturated) {
-        return UINT32_MAX;
-    }
-    return static_cast<uint32_t>(packageSizeMb);
-}
-
 int32_t ModelDownloadManager::GetAdapterUpdateInfo(const ModelConfig &modelConfig, ModelDownloadInfo &info)
 {
     if (downloadAdapter_ == nullptr) {
@@ -595,13 +584,8 @@ int32_t ModelDownloadManager::GetAdapterUpdateInfo(const ModelConfig &modelConfi
     info.SetVersion(first.pluginVersionCode);
     info.SetPath(FileUtils::NormalizePath(modelConfig.otaPath + "/" + first.pluginVersionCode));
     info.SetStatus(ModelStatus::NEED_UPDATE);
-    bool saturated = false;
-    uint32_t sizeMb = SaturatingPackageSizeMb(first.pluginPackageSize, saturated);
-    if (saturated) {
-        MMS_LOGW("Model size exceeds uint32_t range: %{public}" PRIu64 " MB",
-            first.pluginPackageSize / MB_SIZE);
-    }
-    info.SetModelSize(sizeMb);
+    // Keep the package size in raw bytes; it may exceed the uint32_t range.
+    info.SetModelSize(first.pluginPackageSize);
     return static_cast<int32_t>(MMSError::E_OK);
 }
 
@@ -902,9 +886,10 @@ int32_t ModelDownloadManager::ExecuteDownloadModel(const ModelConfig &config)
         return MMSTimer::GetInstance().StartTimer(config.modelName, SHORT_TIME, task);
     }
 
-    // Network gating shared by all paths: PLUGIN and HTTPS always require
-    // Wi-Fi; CLOUD_ROM only requires it when restricted to Wi-Fi.
-    if (config.updateType == UpdateType::PLUGIN || config.updateType == UpdateType::HTTPS ||
+    // Network gating shared by all paths: HTTPS downloads always require a
+    // real Wi-Fi connection; CLOUD_ROM/PLUGIN only require it when the model
+    // is restricted to Wi-Fi by its network config.
+    if (config.updateType == UpdateType::HTTPS ||
         config.network == NetworkType::NETWORK_ONLY_WIFI) {
         if (!IsNetworkReady(config)) {
             MMS_LOGE("Network not available for model: %{public}s", config.modelName.c_str());

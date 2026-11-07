@@ -28,7 +28,7 @@ namespace OHOS {
 namespace ModelManagerService {
 
 // Built-in download adapter backed by libcurl. It is used only when no vendor
-// download adapter SO (libdcas_adapter.z.so) is present, so that an HTTPS model
+// download adapter SO (libmms_extend.z.so) is present, so that an HTTPS model
 // package can be fetched from a real cloud address via the built-in path.
 //
 // It implements the IModelDownloadAdapter download lifecycle only. HTTPS

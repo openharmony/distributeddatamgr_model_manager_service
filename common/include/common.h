@@ -16,8 +16,8 @@
 #ifndef MMS_COMMON_H
 #define MMS_COMMON_H
 
-#ifndef MMS_CLOSED_SOURCE_ENABLED
-#define MMS_CLOSED_SOURCE_ENABLED 1
+#ifndef MMS_SERVICE_ENABLED
+#define MMS_SERVICE_ENABLED 1
 #endif
 
 namespace OHOS {
