@@ -65,6 +65,8 @@ Build the test cases (unit tests + fuzz tests):
 ./build.sh --product-name wukong100 -ccache --build-target model_manager_service_test
 ```
 
+> `wukong100` is the OpenHarmony standard-system product name used by default in this repo; it is not a hard requirement. When building for another standard-system product (such as `rk3568`), replace `--product-name` with the corresponding product name.
+
 The service downloads models over built-in HTTPS and reads its server address from the cloud descriptor shipped in the image; no separate download component is required.
 
 ## Available Interfaces
@@ -83,6 +85,85 @@ MMS exposes its capabilities to system services through the `MMSClient` singleto
 | `UnregisterStatusCallback(const ModelDownloadInfo &info)` | `info.name` | Removes the status callback registered by this caller for the model; the service also drops the callback reference it holds. |
 
 > `ModelDownloadInfo` has 8 fields: `name / path / version / status / isEnabled / progress / modelSize / extParam`. Callers only need to fill the fields listed under "Required fields"; the rest are resolved or filled by the service and need not be preset.
+
+### `ModelDownloadInfo` Fields
+
+| Field | Type | Description |
+| --- | --- | --- |
+| `name` | `std::string` | Model name; the unique identifier across the whole flow; non-empty. |
+| `path` | `std::string` | Absolute path of the installed model; empty when not installed. |
+| `version` | `std::string` | Version, three segments `v<major>.<minor>.<patch>`; `v0.0.0` when never installed. |
+| `status` | `ModelStatus` | Deployment/runtime status; see the enum below. |
+| `isEnabled` | `bool` | Whether the model entry is enabled (maps to `enable` in the list). |
+| `progress` | `uint8_t` | Download progress percentage, 0–100. |
+| `modelSize` | `uint64_t` | Package size in **bytes** (raw byte count, not KB/MB). |
+| `extParam` | `std::string` | Vendor extension parameter, passed through as a string (may be JSON) and interpreted by the adapter. |
+
+### `ModelStatus` Enum
+
+Deployment status (download/install flow):
+
+| Value | Meaning |
+| --- | --- |
+| `UNKNOWN` (0) | Unknown/initial. |
+| `READY` | Ready. |
+| `UNDOWNLOADED` | Not downloaded. |
+| `DOWNLOADING` | Downloading. |
+| `DOWNLOAD_FAILED` | Download failed. |
+| `DOWNLOAD_PAUSED` | Download paused. |
+| `NEED_UPDATE` | An update is available. |
+| `COPYING` | Copying/transferring. |
+| `COPY_FAILED` | Copy failed. |
+| `INSTALLING` | Installing. |
+| `INSTALL_FAILED` | Install failed. |
+| `WAITING_AUTH` | Waiting for user authorization. |
+
+Runtime status (model load/inference flow, starts at 100 to avoid clashing with deployment status):
+
+| Value | Meaning |
+| --- | --- |
+| `UNLOADED` (100) | Unloaded. |
+| `LOADING` | Loading. |
+| `LOADED` | Loaded. |
+| `RUNNING` | Running/inferring. |
+| `UNLOADING` | Unloading. |
+
+> These enums are defined in `interfaces/innerkits/model_download_info.h`.
+
+### Common Error Codes
+
+Error codes are `int32_t` and use a segmented scheme: `MMS_ERR_OFFSET(0x01AE0000) + layer offset + sequence`. Layer offsets are divided on a 12-bit boundary:
+
+| Layer | Offset | Segment base |
+| --- | --- | --- |
+| COMMON | `0x0000` | 28180480 |
+| SERVICE | `0x1000` | 28184576 |
+| SCHEDULE | `0x2000` | 28188672 |
+| MANAGE | `0x3000` | 28192768 |
+| ADAPTER | `0x4000` | 28196864 |
+
+Frequently used error codes:
+
+| Code | Name | Meaning |
+| --- | --- | --- |
+| 0 | `E_OK` | Success. |
+| 1 | `E_FAULT` | Generic failure. |
+| 28180480 | `E_NULL_POINTER` | Null pointer. |
+| 28180481 | `E_INVALID_PARAM` | Invalid parameter. |
+| 28180483 | `E_INIT_FAILED` | Initialization failed. |
+| 28180484 | `E_NOT_INIT` | Service not initialized. |
+| 28180490 | `E_MODEL_NOT_SUPPORT` | Model not supported. |
+| 28180496 | `E_MODEL_NOT_FOUND` | Model not found (`GetInstallInfo` returns this "not installed" semantics when the model is not installed). |
+| 28180499 | `E_WLAN_UNAVAILABLE` | WLAN unavailable. |
+| 28180502 | `E_NO_PERMISSION` | No permission. |
+| 28180508 | `E_HASH_MISMATCH` | SHA-256 mismatch. |
+| 28184576 | `SERVICE_E_IPC_WRITE_FAILED` | IPC write failed (start of SERVICE segment). |
+| 28184580 | `SERVICE_E_IPC_RESPOND_FAILED` | IPC respond failed. |
+| 28192768 | `MANAGE_E_INVALID_MODEL_TYPE` | Invalid model type (start of MANAGE segment). |
+| 28192770 | `MANAGE_E_MODEL_CONFIG_EMPTY` | Model config empty. |
+| 28192883 | `MANAGE_E_MODEL_INSTALL_FAILED` | Model install failed. |
+
+> Codes 1–12 are consecutive sequence numbers within the COMMON segment; the full list is in `common/include/mms_error_code.h`. On an IPC transport failure, low-level IPC codes may also be returned, e.g. `5` (`ERR_INVALID_DATA`, data/serialization error).
 
 ## Permission and Authorization
 
@@ -236,6 +317,57 @@ In other words: **within the same major, a newer minor/patch version is compatib
   - When a fetch fails, the current local list is used for this check.
 - The installed version and the last-fetch timestamp are kept in device preferences and preserved across refreshes.
 - A model removed from the support list is retained locally and simply no longer receives updates.
+
+### HTTP Transport Conventions
+
+Beyond the directory layout above, the server must meet the following transport-level requirements (matching the built-in HTTPS adapter):
+
+- **HTTPS is required.** The certificate must be issued by a CA trusted by the device. For a self-signed certificate, provision the corresponding root CA on the device first, otherwise the TLS handshake fails.
+- **Package download must support `Range` requests**: on resume the client sends `Range: bytes=<start>-`; the server returns `200` for full content and `206` for partial content. If the server ignores `Range` and returns a full `200` for a resume request, the client discards existing bytes and restarts from scratch (functional, but resume is lost).
+- Redirects are allowed: the client follows up to 5 redirects (`3xx` + `Location`).
+- A `4xx/5xx` status code is treated as a failed request.
+- The list and version descriptor are parsed as JSON (UTF-8). The client does not strictly validate `Content-Type`, but it is recommended to serve the list as `application/json` and the package as `application/zip`.
+
+## Vendor Download Adapter
+
+The service uses the built-in HTTPS download channel by default. To use a private protocol/download channel, a device vendor can plug in an **optional extension adapter SO**. Enablement is determined solely by the SO's presence: it is loaded when present; when absent the service runs normally with built-in HTTPS only. **There is no extra JSON switch field.**
+
+### 1. SO Name and Location
+
+- Fixed file name: `libmms_extend.z.so` (the service calls `dlopen` with this exact name at startup; it cannot be customized).
+- Place it in the device's dynamic-library search path (a system library directory such as `/system/lib64/`) so it can be `dlopen`ed directly.
+- The built-in HTTPS adapter is compiled directly into the service and does not go through this SO. When the SO is missing, the log prints "Adapter SO not found, built-in HTTP download only", which is expected.
+
+### 2. Factory Symbols to Export
+
+The SO creates/destroys adapter objects through C-style factory symbols; their signatures must match the loader side (ABI contract):
+
+| Symbol | Signature | Required |
+| --- | --- | --- |
+| `CreateModelDownloadAdapter` | `IModelDownloadAdapter*()` | Required when providing a download adapter |
+| `DestroyModelDownloadAdapter` | `void(IModelDownloadAdapter*)` | Recommended, for release |
+| `CreateModelRuntimeAdapter` | `IModelRuntimeAdapter*()` | Can be omitted for a download-only adapter |
+| `DestroyModelRuntimeAdapter` | `void(IModelRuntimeAdapter*)` | Paired with the create symbol |
+
+Factory symbols must be exported with `extern "C"` to avoid C++ name mangling. A missing symbol only produces a warning and does not affect other capabilities.
+
+### 3. Implement the Download Adapter Interface
+
+A download adapter must implement all pure virtual methods in `interfaces/adapter/i_model_download_adapter.h`:
+
+- `CheckModelInfo`: queries available versions and fills `ModelVersionInfo` (including `pluginVersionCode`, `pluginChecksum`, `pluginPackageSize`, etc.).
+- `Download`: performs the download and reports progress and `ModelUpgradeStatus` via `ModelDownloadCallback`.
+- `Pause` / `Cancel` / `Delete`: pause, cancel, and delete the download.
+- `Install`: installs the provided packages (as fds).
+- `GetUpdateInfo`: fills `ModelDownloadInfo`.
+- `RegisterAutoUpgrade` / `RegisterDownloadCallback`: auto-upgrade registration and callback registration.
+- `GetAuthAppName`: returns the application name hosting the authorization dialog.
+
+> To also take over model load/inference, implement `interfaces/adapter/i_model_runtime_adapter.h` (`LoadModelInstance` / `RunModelInstance` / `UnloadModelInstance`, etc.) and export `CreateModelRuntimeAdapter`.
+
+### 4. About `libmms_adapter_interface.z.so`
+
+`libmms_adapter_interface.z.so` is an **interface/IPC support library** produced by this repo (IDL-generated stubs/proxies, etc.). It is neither the default download implementation nor the object vendors should replace. Vendor extensions should provide a separate `libmms_extend.z.so` and link/include the interface headers above; do not modify the interface library.
 
 ## Usage
 

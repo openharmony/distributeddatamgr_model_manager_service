@@ -65,6 +65,8 @@
 ./build.sh --product-name wukong100 -ccache --build-target model_manager_service_test
 ```
 
+> `wukong100` 是本仓默认使用的 OpenHarmony 标准系统产品名，并非强制只能在该产品上编译。在其他标准系统产品（如 `rk3568`）上编译时，把 `--product-name` 替换为对应产品名即可。
+
 服务通过内置 HTTPS 下载模型，服务器地址来自随镜像下发的云端描述文件，无需额外的下载组件。
 
 ## 接口说明
@@ -83,6 +85,85 @@
 | `UnregisterStatusCallback(const ModelDownloadInfo &info)` | `info.name` | 移除该模型在当前调用方名下注册的状态回调；服务端同步删除其持有的回调引用。 |
 
 > `ModelDownloadInfo` 含 `name / path / version / status / isEnabled / progress / modelSize / extParam` 共 8 个字段。调用上述接口时调用方只需按“必填字段”列填写，其余字段由服务端解析或回填，不必预置。
+
+### `ModelDownloadInfo` 字段
+
+| 字段 | 类型 | 说明 |
+| --- | --- | --- |
+| `name` | `std::string` | 模型名称，全链路唯一标识，非空。 |
+| `path` | `std::string` | 已安装模型的绝对路径；未安装时为空。 |
+| `version` | `std::string` | 版本号，三段 `v<major>.<minor>.<patch>`；从未安装为 `v0.0.0`。 |
+| `status` | `ModelStatus` | 部署/运行状态，枚举见下表。 |
+| `isEnabled` | `bool` | 该模型条目是否启用（对应清单中的 `enable`）。 |
+| `progress` | `uint8_t` | 下载进度百分比，取值 0–100。 |
+| `modelSize` | `uint64_t` | 模型包大小，单位为**字节**（原始字节数，非 KB/MB）。 |
+| `extParam` | `std::string` | 厂商扩展参数，字符串透传（可为 JSON 串），由适配层自行解释。 |
+
+### `ModelStatus` 状态枚举
+
+部署状态（下载/安装链路）：
+
+| 枚举值 | 含义 |
+| --- | --- |
+| `UNKNOWN`（0） | 未知/初始状态。 |
+| `READY` | 就绪可用。 |
+| `UNDOWNLOADED` | 尚未下载。 |
+| `DOWNLOADING` | 下载中。 |
+| `DOWNLOAD_FAILED` | 下载失败。 |
+| `DOWNLOAD_PAUSED` | 下载已暂停。 |
+| `NEED_UPDATE` | 有可用更新。 |
+| `COPYING` | 拷贝/转存中。 |
+| `COPY_FAILED` | 拷贝失败。 |
+| `INSTALLING` | 安装中。 |
+| `INSTALL_FAILED` | 安装失败。 |
+| `WAITING_AUTH` | 等待用户授权。 |
+
+运行时状态（模型加载/推理链路，从 100 开始，避免与部署状态冲突）：
+
+| 枚举值 | 含义 |
+| --- | --- |
+| `UNLOADED`（100） | 已卸载。 |
+| `LOADING` | 加载中。 |
+| `LOADED` | 已加载。 |
+| `RUNNING` | 运行/推理中。 |
+| `UNLOADING` | 卸载中。 |
+
+> 上述枚举定义见 `interfaces/innerkits/model_download_info.h`。
+
+### 常见错误码
+
+错误码为 `int32_t`，采用分段编码：`MMS_ERR_OFFSET(0x01AE0000) + 层偏移 + 序号`。层偏移按 12 bit 划分：
+
+| 层 | 偏移 | 段基址 |
+| --- | --- | --- |
+| COMMON | `0x0000` | 28180480 |
+| SERVICE | `0x1000` | 28184576 |
+| SCHEDULE | `0x2000` | 28188672 |
+| MANAGE | `0x3000` | 28192768 |
+| ADAPTER | `0x4000` | 28196864 |
+
+常用错误码：
+
+| 错误码 | 名称 | 含义 |
+| --- | --- | --- |
+| 0 | `E_OK` | 成功。 |
+| 1 | `E_FAULT` | 通用失败。 |
+| 28180480 | `E_NULL_POINTER` | 空指针。 |
+| 28180481 | `E_INVALID_PARAM` | 入参非法。 |
+| 28180483 | `E_INIT_FAILED` | 初始化失败。 |
+| 28180484 | `E_NOT_INIT` | 服务尚未初始化。 |
+| 28180490 | `E_MODEL_NOT_SUPPORT` | 模型不被支持。 |
+| 28180496 | `E_MODEL_NOT_FOUND` | 模型未找到（未安装时 `GetInstallInfo` 返回此类“未安装”语义）。 |
+| 28180499 | `E_WLAN_UNAVAILABLE` | WLAN 不可用。 |
+| 28180502 | `E_NO_PERMISSION` | 无调用权限。 |
+| 28180508 | `E_HASH_MISMATCH` | SHA-256 校验不匹配。 |
+| 28184576 | `SERVICE_E_IPC_WRITE_FAILED` | IPC 写失败（SERVICE 段起始）。 |
+| 28184580 | `SERVICE_E_IPC_RESPOND_FAILED` | IPC 响应失败。 |
+| 28192768 | `MANAGE_E_INVALID_MODEL_TYPE` | 模型类型无效（MANAGE 段起始）。 |
+| 28192770 | `MANAGE_E_MODEL_CONFIG_EMPTY` | 模型配置为空。 |
+| 28192883 | `MANAGE_E_MODEL_INSTALL_FAILED` | 模型安装失败。 |
+
+> 错误码 1–12 为 COMMON 段内的连续序号；完整列表见 `common/include/mms_error_code.h`。此外，调用 IPC 传输失败时还可能返回底层 IPC 错误码，例如 `5`（`ERR_INVALID_DATA`，数据/序列化异常）。
 
 ## 权限与授权
 
@@ -236,6 +317,57 @@ model_server/
   - 拉取失败时使用当前本地清单继续本次判断。
 - 已安装版本与上次拉取时间戳保存在设备 Preference 中，刷新时予以保留。
 - 从支持清单中移除的模型在本地保留，不再收到更新。
+
+### HTTP 传输约定
+
+除上述目录结构外，服务端在传输层还需满足以下要求（与内置 HTTPS 适配实现相对应）：
+
+- 必须使用 **HTTPS**。证书需由设备信任的 CA 签发；使用自签名证书时，须先在设备侧预置对应根 CA，否则 TLS 握手会失败。
+- **模型包下载需支持 `Range` 请求**：客户端断点续传时会带 `Range: bytes=<start>-`，服务端对完整内容返回 `200`、对部分内容返回 `206`。若服务端忽略 `Range` 而对续传请求返回完整 `200`，客户端会丢弃已有分片并从头重下（功能可用但失去续传意义）。
+- 允许重定向：客户端会自动跟随最多 5 次重定向（`3xx` + `Location`）。
+- 返回 `4xx/5xx` 状态码即视为本次请求失败。
+- 清单与版本描述文件均按 JSON（UTF-8）解析；服务端不强制校验 `Content-Type`，但建议清单返回 `application/json`、模型包返回 `application/zip`。
+
+## 厂商适配下载实现
+
+服务默认使用内置 HTTPS 下载通道。设备厂商如需使用私有协议/私有下载通道，可通过一个**可选的扩展适配 SO** 接入。是否启用完全由该 SO 是否存在决定：存在则加载，不存在时服务正常运行、仅使用内置 HTTPS。**没有额外的 JSON 开关字段。**
+
+### 1. SO 名称与放置位置
+
+- 固定文件名：`libmms_extend.z.so`（服务启动时按此名字 `dlopen`，名字不可自定义）。
+- 放置到设备的动态库搜索路径（系统库目录，如 `/system/lib64/`），使其可被直接 `dlopen` 到。
+- 内置 HTTPS 适配直接编译进服务、不经过该 SO；该 SO 缺失时日志会提示 “Adapter SO not found, built-in HTTP download only”，属正常现象。
+
+### 2. 需要导出的工厂符号
+
+SO 通过 C 风格工厂符号创建/销毁适配对象，符号签名须与加载侧一致（ABI 契约）：
+
+| 符号 | 签名 | 是否必选 |
+| --- | --- | --- |
+| `CreateModelDownloadAdapter` | `IModelDownloadAdapter*()` | 提供下载适配时必选 |
+| `DestroyModelDownloadAdapter` | `void(IModelDownloadAdapter*)` | 建议导出，用于释放 |
+| `CreateModelRuntimeAdapter` | `IModelRuntimeAdapter*()` | 仅做下载适配时可不导出 |
+| `DestroyModelRuntimeAdapter` | `void(IModelRuntimeAdapter*)` | 与创建符号配对 |
+
+工厂符号需以 `extern "C"` 导出，避免 C++ 名字改编；缺失的符号只产生告警、不影响其它能力。
+
+### 3. 实现下载适配接口
+
+下载适配需实现 `interfaces/adapter/i_model_download_adapter.h` 中的全部纯虚方法：
+
+- `CheckModelInfo`：查询可用版本，回填 `ModelVersionInfo`（含 `pluginVersionCode`、`pluginChecksum`、`pluginPackageSize` 等）。
+- `Download`：执行下载，通过 `ModelDownloadCallback` 上报进度与 `ModelUpgradeStatus` 状态。
+- `Pause` / `Cancel` / `Delete`：暂停、取消、删除下载。
+- `Install`：安装传入的包（fd 形式）。
+- `GetUpdateInfo`：回填 `ModelDownloadInfo`。
+- `RegisterAutoUpgrade` / `RegisterDownloadCallback`：自动升级登记、回调登记。
+- `GetAuthAppName`：返回授权弹窗所属应用名。
+
+> 如需同时接管模型加载/推理，可另实现 `interfaces/adapter/i_model_runtime_adapter.h`（`LoadModelInstance` / `RunModelInstance` / `UnloadModelInstance` 等）并导出 `CreateModelRuntimeAdapter`。
+
+### 4. 关于 `libmms_adapter_interface.z.so`
+
+`libmms_adapter_interface.z.so` 是本仓产出的**接口/IPC 支撑库**（由 IDL 生成的 stub/proxy 等构成），不是默认下载实现，也不是厂商要替换的对象。厂商扩展应提供独立的 `libmms_extend.z.so`，并链接/包含上述接口头文件，不要改动该接口库。
 
 ## 使用说明
 
