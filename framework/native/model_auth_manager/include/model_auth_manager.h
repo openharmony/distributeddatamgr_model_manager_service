@@ -56,7 +56,7 @@ public:
 
     static bool IsMmsDialogHap();
     static std::string MakeAuthKey(const std::string &modelName, int32_t userId);
-    int32_t RequestAuthViaDialog(const ModelDownloadInfo &info, int32_t callerPid, uint32_t modelSize,
+    int32_t RequestAuthViaDialog(const ModelDownloadInfo &info, int32_t callerPid, uint64_t modelSize,
                                  uint32_t callerTokenId);
     int32_t HandleAuthResult(const std::string &reqKey, int32_t authResult);
     int32_t HandleDialogDisconnected(const std::string &reqKey);

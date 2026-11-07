@@ -121,7 +121,7 @@ public:
         return progress_;
     }
 
-    uint32_t GetModelSize() const
+    uint64_t GetModelSize() const
     {
         return modelSize_;
     }
@@ -161,7 +161,7 @@ public:
         return *this;
     }
 
-    ModelDownloadInfo &SetModelSize(uint32_t modelSize)
+    ModelDownloadInfo &SetModelSize(uint64_t modelSize)
     {
         modelSize_ = modelSize;
         return *this;
@@ -177,7 +177,7 @@ public:
     {
         return parcel.WriteInt32(static_cast<int32_t>(status_)) && parcel.WriteString(name_) &&
                parcel.WriteString(path_) && parcel.WriteString(version_) && parcel.WriteBool(isEnabled_) &&
-               parcel.WriteUint8(progress_) && parcel.WriteUint32(modelSize_) &&
+               parcel.WriteUint8(progress_) && parcel.WriteUint64(modelSize_) &&
                parcel.WriteString(extParam_);
     }
 
@@ -213,7 +213,7 @@ public:
             return false;
         }
 
-        if (!parcel.ReadUint32(modelSize_)) {
+        if (!parcel.ReadUint64(modelSize_)) {
             MMS_LOGE("Read modelSize from parcel failed");
             return false;
         }
@@ -232,7 +232,7 @@ private:
     ModelStatus status_;
     bool isEnabled_;
     uint8_t progress_;
-    uint32_t modelSize_;
+    uint64_t modelSize_;
     std::string extParam_;
 };
 

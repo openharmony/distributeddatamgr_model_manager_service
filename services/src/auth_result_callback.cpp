@@ -15,26 +15,18 @@
 
 #include "auth_result_callback.h"
 
-#include "accesstoken_kit.h"
 #include "common.h"
 #include "mms_logger.h"
-#include "ipc_skeleton.h"
 #include "model_auth_manager.h"
 
 namespace OHOS {
 namespace ModelManagerService {
-using namespace Security::AccessToken;
 
 int32_t AuthResultCallback::NotifyAuthResult(const std::string &modelName,
     int32_t authResult)
 {
     MMS_LOGI("AuthResultCallback::NotifyAuthResult modelName=%{public}s, authResult=%{public}d",
         modelName.c_str(), authResult);
-    auto tokenId = IPCSkeleton::GetCallingTokenID();
-    int32_t permRet = Security::AccessToken::AccessTokenKit::VerifyAccessToken(tokenId, PERMISSION_MMS_AUTH_MODEL);
-    MMS_CHECK_RETURN_LOGE(permRet == Security::AccessToken::PermissionState::PERMISSION_GRANTED,
-        static_cast<int32_t>(MMSError::E_NO_PERMISSION), "permission denied, perm=%{public}s",
-        PERMISSION_MMS_AUTH_MODEL.c_str());
     MMS_CHECK_RETURN_LOGE(ModelAuthManager::GetInstance().IsMmsDialogHap(),
         static_cast<int32_t>(MMSError::E_INVALID_PARAM), "Not Dcas dialog hap");
 

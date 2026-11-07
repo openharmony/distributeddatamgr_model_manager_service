@@ -61,7 +61,7 @@ bool ModelAuthManager::IsMmsDialogHap()
     return true;
 }
 
-int32_t ModelAuthManager::RequestAuthViaDialog(const ModelDownloadInfo &info, int32_t callerPid, uint32_t modelSize,
+int32_t ModelAuthManager::RequestAuthViaDialog(const ModelDownloadInfo &info, int32_t callerPid, uint64_t modelSize,
     uint32_t callerTokenId)
 {
     std::string modelName = info.GetName();

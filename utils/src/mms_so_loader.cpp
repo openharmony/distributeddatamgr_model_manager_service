@@ -21,7 +21,7 @@
 namespace OHOS {
 namespace ModelManagerService {
 
-static const std::string ADAPTER_SO_PATH = "libdcas_adapter.z.so";
+static const std::string ADAPTER_SO_PATH = "libmms_extend.z.so";
 
 // Factory function types (used in UnloadAdapters)
 using DestroyDownloadAdapterFunc = void (*)(IModelDownloadAdapter*);

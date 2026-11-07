@@ -15,7 +15,6 @@
 
 #include "mms_client.h"
 
-#include "common_utils.h"
 #include "mms_error_code.h"
 #include "mms_logger.h"
 #include "mms_manager.h"
@@ -31,7 +30,6 @@ namespace {
 MMSClient::MMSClient()
 {
     mmsModelCallback_ = sptr<MmsModelStatusCallback>::MakeSptr();
-    CommonUtils::InitDataValue();
 }
 
 MMSClient::~MMSClient()
