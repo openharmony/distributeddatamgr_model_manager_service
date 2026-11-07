@@ -184,22 +184,20 @@ HWTEST_F(MMSManagerTest,
     EXPECT_EQ(manager.mmsProxy_, nullptr);
 }
 
-HWTEST_F(MMSManagerTest, MMSManager_CommEventCallback_ScreenOff, TestSize.Level1)
+HWTEST_F(MMSManagerTest, MMSManager_CommEventCallback_WifiConnected, TestSize.Level1)
 {
     MMSManager& manager = MMSManager::GetInstance();
     manager.mmsProxy_ = nullptr;
     manager.downloadInfo_.clear();
-    manager.CommEventCallback(MmsCommonEvent::EVENT_SCREEN_OFF);
-    EXPECT_FALSE(manager.isScreenOn_.load());
+    EXPECT_NO_FATAL_FAILURE(manager.CommEventCallback(MmsCommonEvent::EVENT_WIFI_CONNECTED));
 }
 
-HWTEST_F(MMSManagerTest, MMSManager_CommEventCallback_ScreenOn, TestSize.Level1)
+HWTEST_F(MMSManagerTest, MMSManager_CommEventCallback_WifiDisconnected, TestSize.Level1)
 {
     MMSManager& manager = MMSManager::GetInstance();
     manager.mmsProxy_ = nullptr;
     manager.downloadInfo_.clear();
-    manager.CommEventCallback(MmsCommonEvent::EVENT_SCREEN_ON);
-    EXPECT_TRUE(manager.isScreenOn_.load());
+    EXPECT_NO_FATAL_FAILURE(manager.CommEventCallback(MmsCommonEvent::EVENT_WIFI_DISCONNECTED));
 }
 
 HWTEST_F(MMSManagerTest, MMSManager_CommEventCallback_UnknownEvent, TestSize.Level1)
@@ -207,53 +205,27 @@ HWTEST_F(MMSManagerTest, MMSManager_CommEventCallback_UnknownEvent, TestSize.Lev
     MMSManager& manager = MMSManager::GetInstance();
     manager.mmsProxy_ = nullptr;
     manager.downloadInfo_.clear();
-    manager.isScreenOn_.store(true);
     manager.CommEventCallback(static_cast<MmsCommonEvent>(999));
-    EXPECT_TRUE(manager.isScreenOn_.load());
 }
 
-HWTEST_F(MMSManagerTest, MMSManager_ProcessDownLoadWithScreen_ProxyNotNull, TestSize.Level1)
-{
-    MMSManager& manager = MMSManager::GetInstance();
-    manager.mmsProxy_ = nullptr;
-    manager.downloadInfo_.clear();
-    ModelDownloadInfo modelInfo = CreateModelDownloadInfo("test_model");
-    manager.SetModelIsTriggerDownload(modelInfo, true);
-    manager.ProcessDownLoadWithScreen(true);
-    EXPECT_TRUE(manager.isScreenOn_.load());
-}
-
-HWTEST_F(MMSManagerTest, MMSManager_ProcessDownLoadWithScreen_ProxyNull_NoDownload, TestSize.Level1)
+HWTEST_F(MMSManagerTest, MMSManager_ResumeTriggerDownloads_NoDownload, TestSize.Level1)
 {
     MMSManager& manager = MMSManager::GetInstance();
     manager.mmsProxy_ = nullptr;
     manager.downloadInfo_.clear();
     ModelDownloadInfo modelInfo = CreateModelDownloadInfo("test_model");
     manager.SetModelIsTriggerDownload(modelInfo, false);
-    manager.ProcessDownLoadWithScreen(true);
-    EXPECT_TRUE(manager.isScreenOn_.load());
+    manager.ResumeTriggerDownloads("test");
 }
 
-HWTEST_F(MMSManagerTest, MMSManager_ProcessDownLoadWithScreen_ScreenOnOnly_NotScreenOn, TestSize.Level1)
+HWTEST_F(MMSManagerTest, MMSManager_ResumeTriggerDownloads_TriggerDownload, TestSize.Level1)
 {
     MMSManager& manager = MMSManager::GetInstance();
     manager.mmsProxy_ = nullptr;
     manager.downloadInfo_.clear();
-    ModelDownloadInfo modelInfo = CreateModelDownloadInfo("test_model_screen_on");
+    ModelDownloadInfo modelInfo = CreateModelDownloadInfo("test_model_triggered");
     manager.SetModelIsTriggerDownload(modelInfo, true);
-    manager.ProcessDownLoadWithScreen(false);
-    EXPECT_FALSE(manager.isScreenOn_.load());
-}
-
-HWTEST_F(MMSManagerTest, MMSManager_ProcessDownLoadWithScreen_ScreenOffOnly_IsScreenOn, TestSize.Level1)
-{
-    MMSManager& manager = MMSManager::GetInstance();
-    manager.mmsProxy_ = nullptr;
-    manager.downloadInfo_.clear();
-    ModelDownloadInfo modelInfo = CreateModelDownloadInfo("test_model_screen_off");
-    manager.SetModelIsTriggerDownload(modelInfo, true);
-    manager.ProcessDownLoadWithScreen(true);
-    EXPECT_TRUE(manager.isScreenOn_.load());
+    manager.ResumeTriggerDownloads("test");
 }
 
 HWTEST_F(MMSManagerTest, MMSManager_ResumeDownloadingTask_NoDownload, TestSize.Level1)
@@ -279,35 +251,20 @@ HWTEST_F(MMSManagerTest, MMSManager_ResumeDownloadingTask_OverMaxResumeCount, Te
     if (it != manager.downloadInfo_.end()) {
         it->second.resumeCount = 10;
     }
-    manager.isScreenOn_.store(true);
     manager.ResumeDownloadingTask();
     auto it2 = manager.downloadInfo_.find("test_model_max_resume");
     EXPECT_NE(it2, manager.downloadInfo_.end());
 }
 
-HWTEST_F(MMSManagerTest, MMSManager_ResumeDownloadingTask_ScreenOnOnly_NotScreenOn, TestSize.Level1)
+HWTEST_F(MMSManagerTest, MMSManager_ResumeDownloadingTask_UserIdMismatch, TestSize.Level1)
 {
     MMSManager& manager = MMSManager::GetInstance();
     manager.mmsProxy_ = nullptr;
     manager.downloadInfo_.clear();
-    ModelDownloadInfo modelInfo = CreateModelDownloadInfo("test_model_resume_screen_on");
+    ModelDownloadInfo modelInfo = CreateModelDownloadInfo("test_model_resume_user");
     manager.SetModelIsTriggerDownload(modelInfo, true);
-    manager.isScreenOn_.store(false);
     manager.ResumeDownloadingTask();
-    auto it = manager.downloadInfo_.find("test_model_resume_screen_on");
-    EXPECT_NE(it, manager.downloadInfo_.end());
-}
-
-HWTEST_F(MMSManagerTest, MMSManager_ResumeDownloadingTask_ScreenOffOnly_IsScreenOn, TestSize.Level1)
-{
-    MMSManager& manager = MMSManager::GetInstance();
-    manager.mmsProxy_ = nullptr;
-    manager.downloadInfo_.clear();
-    ModelDownloadInfo modelInfo = CreateModelDownloadInfo("test_model_resume_screen_off");
-    manager.SetModelIsTriggerDownload(modelInfo, true);
-    manager.isScreenOn_.store(true);
-    manager.ResumeDownloadingTask();
-    auto it = manager.downloadInfo_.find("test_model_resume_screen_off");
+    auto it = manager.downloadInfo_.find("test_model_resume_user");
     EXPECT_NE(it, manager.downloadInfo_.end());
 }
 
@@ -318,7 +275,6 @@ HWTEST_F(MMSManagerTest, MMSManager_ResumeDownloadingTask_TriggerDownload, TestS
     manager.downloadInfo_.clear();
     ModelDownloadInfo modelInfo = CreateModelDownloadInfo("test_model_trigger");
     manager.SetModelIsTriggerDownload(modelInfo, true);
-    manager.isScreenOn_.store(true);
     manager.ResumeDownloadingTask();
     auto it = manager.downloadInfo_.find("test_model_trigger");
     EXPECT_NE(it, manager.downloadInfo_.end());

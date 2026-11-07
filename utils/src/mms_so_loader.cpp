@@ -85,17 +85,17 @@ int32_t MmsSoLoader::LoadAdapters()
 {
     if (adaptersLoaded_) {
         MMS_LOGI("Adapters already loaded");
-        return 0;
+        return static_cast<int32_t>(MMSError::E_OK);
     }
 
-    // Load merged adapter SO. It is optional: if the adapter is
-    // absent, the service can still start and serve models configured with a
-    // real cloud downloadUrl via the built-in HTTP downloader.
+    // Load merged adapter SO. It is optional: if the adapter is absent, the
+    // service can still start and serve models configured with a real cloud
+    // downloadUrl via the built-in HTTP downloader.
     adapterHandle_ = LoadSo(ADAPTER_SO_PATH);
     if (adapterHandle_ == nullptr) {
         MMS_LOGW("Adapter SO not found, built-in HTTP download only");
         adaptersLoaded_ = true;
-        return 0;
+        return static_cast<int32_t>(MMSError::E_OK);
     }
 
     // Create download adapter (optional — absence only warns)
@@ -111,7 +111,7 @@ int32_t MmsSoLoader::LoadAdapters()
 
     adaptersLoaded_ = true;
     MMS_LOGI("All adapters loaded successfully");
-    return 0;
+    return static_cast<int32_t>(MMSError::E_OK);
 }
 
 void MmsSoLoader::UnloadAdapters()

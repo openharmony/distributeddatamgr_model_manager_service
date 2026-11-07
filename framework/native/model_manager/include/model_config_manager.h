@@ -17,6 +17,7 @@
 #define MODEL_CONFIG_MANAGER_H
 
 #include <map>
+#include <memory>
 #include <mutex>
 #include <cJSON.h>
 #include "model_download_info.h"
@@ -24,6 +25,14 @@
 
 namespace OHOS {
 namespace ModelManagerService {
+
+// Routing criterion for configuration management: when the cloud server
+// descriptor (MMS_CLOUD_SERVER_CONFIG_PATH) exists the service uses the built-in
+// CloudConfigManager HTTPS config, otherwise it falls back to
+// LocalModelConfigManager. Whether this descriptor is preinstalled is
+// controlled at build time by the component feature
+// model_manager_service_enable_cloud_config. Download routing is independent
+// (by vendor adapter SO).
 
 enum class ConfigFileStatus {
     NOEXIST = 0,
@@ -39,7 +48,7 @@ enum class NetworkType {
 enum class UpdateType {
     PLUGIN = 0,
     CLOUD_ROM = 1,
-    // Models downloaded directly over HTTPS through the built-in downloader.
+    // Models downloaded directly over HTTPS through the built-in adapter.
     HTTPS = 2,
 };
 
@@ -53,8 +62,9 @@ struct ModelConfig {
     std::string serviceName;
     std::string cloudVersion;
     std::string downloadPath = "";
-    // When downloadUrl is set, the model package is fetched directly over
-    // HTTP(S) by the built-in downloader instead of the download adapter.
+    // Direct HTTP(S) URL. When set, the built-in adapter can fetch the
+    // package directly; the actual download path is selected at runtime by
+    // whether the vendor adapter SO is present.
     std::string downloadUrl = "";
     std::string versionUrl = "";
     // Runtime-only staging path of the downloaded ZIP package. Not
@@ -79,10 +89,32 @@ struct ModelConfig {
     std::string hash;  // runtime checksum used for ZIP verification
 };
 
-// Shared configuration-manager interface. Exactly one implementation is
-// compiled: local_config_manager.cpp (ROM/OTA preinstalled list) or
-// cloud_config_manager.cpp (HTTPS support/install list), selected by the
-// MMS_USE_CLOUD_CONFIG build flag. Callers always use this interface.
+// Framework-internal configuration-manager interface. It is not part of the
+// vendor adapter boundary: the built-in implementations are CloudConfigManager
+// (HTTPS config) and LocalModelConfigManager (ROM/OTA preinstalled). Selection
+// happens at runtime.
+class IModelConfigManager {
+public:
+    virtual ~IModelConfigManager() = default;
+
+    virtual int32_t InitModelConfig() = 0;
+    virtual int32_t GetInstallModelConfig(const std::string &modelName, ModelConfig &modelConfig) = 0;
+    virtual std::string GetInstalledModelPath(const std::string &modelName, const std::string &modelFile,
+        ModelConfig &modelConfig) = 0;
+    virtual bool IsModelSupported(const std::string &modelName, ModelConfig &romConfig) = 0;
+    virtual int32_t FlushModelConfig(const std::vector<ModelConfig> &modelConfigs, bool isAdd) = 0;
+    virtual void GetAllModelConfig(std::vector<ModelConfig> &modelConfigs) = 0;
+    virtual int32_t GetModelConfig(const std::string &modelName, ModelConfig &modelConfig) = 0;
+};
+
+// Stable facade used by all callers. The config backend is selected once at
+// runtime in InitModelConfig by whether the cloud server descriptor
+// /system/etc/cloud_config/mms_cloud_server.json exists:
+//   * descriptor present -> built-in HTTPS CloudConfigManager;
+//   * descriptor absent  -> LocalModelConfigManager (ROM/OTA preinstalled).
+// Preinstall of the descriptor is gated by the component feature
+// model_manager_service_enable_cloud_config. Download is routed independently
+// by whether libdcas_adapter.z.so is loaded.
 class ModelConfigManager {
 public:
     static ModelConfigManager &GetInstance();
@@ -97,74 +129,15 @@ public:
     int32_t GetModelConfig(const std::string &modelName, ModelConfig &modelConfig);
 
 private:
-    ModelConfigManager() = default;
+    ModelConfigManager();
     ~ModelConfigManager() = default;
     ModelConfigManager &operator=(const ModelConfigManager &) = delete;
-    ModelConfigManager(ModelConfigManager &&) = delete;
-    ModelConfigManager &operator=(ModelConfigManager &&) = delete;
+    ModelConfigManager(const ModelConfigManager &) = delete;
 
-    friend class CloudConfigManager;
-
-#ifdef MMS_USE_CLOUD_CONFIG
-    // ---- HTTPS configuration implementation ----
-    std::map<std::string, ModelConfig> installModelConfigs_;
-    std::string serverBaseUrl_;
     std::mutex mutex_;
-
-    int32_t LoadInstallModelsFile();
-    int32_t WriteInstallModelsFile();
-    int32_t ReplaceInstallModels(const std::vector<ModelConfig> &models);
-    int32_t ReadServerBaseUrl();
-    void FillRuntimeModelConfig(ModelConfig &config) const;
-    std::string GetInstallVersionPrefKey(const std::string &modelName) const;
-    std::string ReadInstallVersion(const std::string &modelName) const;
-    int32_t WriteInstallVersion(const std::string &modelName, const std::string &version);
-#else
-    // ---- ROM/OTA preinstalled configuration implementation ----
-    int32_t ParseModelListJsonFile(const std::string &path, std::map<std::string, ModelConfig> &configs);
-    int32_t HandleOtaConfigFile();
-    int32_t ReadAndParseJsonFile(const std::string &filePath, cJSON *&rootJson);
-    int32_t ParseModelParameters(const cJSON *paramJson, ModelParamMap &params);
-    int32_t ParseSingleModel(const cJSON *modelItemJson, ModelConfig &modelConfig);
-    bool ValidateRequiredFields(const cJSON *modelName, const cJSON *otaPath, const cJSON *romPath,
-        const cJSON *modelFiles, const cJSON *modelVersionCode, const cJSON *modelEnable,
-        const cJSON *serviceName, const cJSON *usingServices, const cJSON *cloudVersion,
-        const cJSON *romInstall, const cJSON *modelType);
-    void AssignModelFields(const cJSON *modelName, const cJSON *otaPath, const cJSON *romPath,
-        const cJSON *modelVersionCode, const cJSON *modelEnable, const cJSON *serviceName,
-        const cJSON *cloudVersion, const cJSON *romInstall, const cJSON *modelType,
-        const cJSON *updateType, const cJSON *idleDownload, ModelConfig &modelConfig);
-    int32_t ParseModelList(const cJSON *rootJson, std::map<std::string, ModelConfig> &configs);
-    std::string ConvertCJSONValueToString(const cJSON *item);
-    void ParseStringArray(const cJSON *arrayItem, std::vector<std::string> &targetVector);
-    bool CheckConfigFileStatus(const std::string &path, const std::string &perfName);
-
-    int32_t BackupCurrentConfig();
-    bool RestoreConfigFromBackup();
-    cJSON *ConvertModelConfigsToJson();
-    int32_t WriteJsonConfigFile(const cJSON *rootJson);
-    int32_t CleanupBackupFile();
-    void UpdateModelConfigsInternal(const std::vector<ModelConfig> &modelConfigs, bool isAdd);
-
-    cJSON *CreateJsonStringArray(const std::vector<std::string> &stringArray);
-    cJSON *CreateModelJson(const ModelConfig &modelConfig);
-    int32_t AddModelFieldsToJson(cJSON *modelJson, const ModelConfig &modelConfig);
-    // Field-group helpers used by AddModelFieldsToJson; each returns false on
-    // cJSON allocation/add failure.
-    bool AddBaseFieldsToJson(cJSON *modelJson, const ModelConfig &modelConfig);
-    bool AddServiceFieldsToJson(cJSON *modelJson, const ModelConfig &modelConfig);
-    bool AddDescriptorFieldsToJson(cJSON *modelJson, const ModelConfig &modelConfig);
-    bool AddOptionalUrlsToJson(cJSON *modelJson, const ModelConfig &modelConfig);
-    bool CreateOtaJsonConfig();
-    AdapterFrameworkType ConvertModelType(const std::string &modelType) const;
-    std::string ConvertModelTypeToStr(AdapterFrameworkType modelType) const;
-    NetworkType ConvertIdleDownloadToNetworkType(int32_t idleDownload) const;
-
-    std::map<std::string, ModelConfig> otaModelConfigs_;
-    std::map<std::string, ModelConfig> romModelConfigs_;
-    std::mutex mutex_;
-    std::string cloudRomRootPath_;
-#endif
+    // Non-owning: points at the selected config backend, either
+    // CloudConfigManager (built-in HTTPS) or LocalModelConfigManager.
+    IModelConfigManager *active_ = nullptr;
 };
 
 }  // namespace ModelManagerService

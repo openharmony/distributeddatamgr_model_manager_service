@@ -281,7 +281,15 @@ int32_t ModelFileManager::GetInstallModelInfo(const std::string &modelName, Mode
     if (modelConfig.romInstall) {
         path = modelConfig.romPath;
     } else {
-        if (modelConfig.updateType == UpdateType::PLUGIN || modelConfig.updateType == UpdateType::HTTPS) {
+        if (modelConfig.updateType == UpdateType::HTTPS) {
+            // HTTPS only: report the install directory whose version uses
+            // underscores (v<major>_<minor>_<patch>), matching extraction.
+            ModelVersion version = ParseModelVersion(modelConfig.modelVersionCode);
+            std::string versionDir = version.valid
+                ? FormatModelVersionDir(version.major, version.minor, version.patch)
+                : modelConfig.modelVersionCode;
+            path = FileUtils::NormalizePath(modelConfig.otaPath + "/" + versionDir + "/");
+        } else if (modelConfig.updateType == UpdateType::PLUGIN) {
             path = FileUtils::NormalizePath(modelConfig.otaPath + "/" + modelConfig.modelVersionCode + "/");
         } else {
             int32_t ret = GetCloudRomDownloadPath(modelConfig.modelName, path);
@@ -427,7 +435,7 @@ int32_t ModelFileManager::DownloadModelInner(const ModelDownloadInfo &info, bool
         return static_cast<int32_t>(MMSError::E_OK);
     }
 
-    bool isHttpDownload = !romConfig.downloadUrl.empty();
+    bool isHttpDownload = !ModelDownloadManager::GetInstance().HasDownloadAdapter();
     ModelDownloadInfo modelInfo(info.GetName());
     if (isHttpDownload) {
         FillInstalledBaseline(romConfig, info.GetName());
@@ -517,7 +525,7 @@ int32_t ModelFileManager::PrepareHttpsTarget(ModelConfig &romConfig, const std::
         MMS_LOGE("No downloadable version for model: %{public}s", modelName.c_str());
         return static_cast<int32_t>(MMSError::MANAGE_E_MODEL_NO_NEW_VERSION);
     }
-    std::string targetVersion = FormatModelVersion(target.major, target.minor);
+    std::string targetVersion = FormatModelVersion(target.major, target.minor, target.patch);
     romConfig.modelVersionCode = targetVersion;
     modelNewVersions_[modelName] = targetVersion;
     return static_cast<int32_t>(MMSError::E_OK);
@@ -540,7 +548,15 @@ int32_t ModelFileManager::EnsureCellularAuth(const ModelDownloadInfo &info, cons
 
 int32_t ModelFileManager::ResolveDownloadPaths(ModelConfig &romConfig, bool isHttpDownload)
 {
-    if (romConfig.updateType == UpdateType::PLUGIN || romConfig.updateType == UpdateType::HTTPS) {
+    if (romConfig.updateType == UpdateType::HTTPS) {
+        // HTTPS only: the extraction directory uses underscores.
+        ModelVersion version = ParseModelVersion(romConfig.modelVersionCode);
+        std::string versionDir = version.valid
+            ? FormatModelVersionDir(version.major, version.minor, version.patch)
+            : romConfig.modelVersionCode;
+        romConfig.downloadPath =
+            FileUtils::NormalizePath(romConfig.otaPath + "/" + versionDir + "/");
+    } else if (romConfig.updateType == UpdateType::PLUGIN) {
         romConfig.downloadPath =
             FileUtils::NormalizePath(romConfig.otaPath + "/" + romConfig.modelVersionCode + "/");
     } else {
@@ -623,12 +639,13 @@ int32_t ModelFileManager::Resume(const ModelDownloadInfo &info)
     }
     romConfig.modelVersionCode = modelNewVersions_[info.GetName()];
 
-    ret = ResolveDownloadPaths(romConfig, !romConfig.downloadUrl.empty());
+    bool isHttpDownload = !ModelDownloadManager::GetInstance().HasDownloadAdapter();
+    ret = ResolveDownloadPaths(romConfig, isHttpDownload);
     MMS_CHECK_RETURN_LOGE(ret == static_cast<int32_t>(MMSError::E_OK), ret, "Resolve download paths failed");
     if (romConfig.updateType == UpdateType::HTTPS) {
         RetargetHttpsResume(romConfig);
     }
-    if (!romConfig.downloadUrl.empty()) {
+    if (isHttpDownload) {
         PrepareHttpResume(romConfig, info.GetName());
     }
     ret = ModelDownloadManager::GetInstance().Resume(romConfig);
@@ -649,9 +666,10 @@ void ModelFileManager::RetargetHttpsResume(ModelConfig &romConfig)
         target = GetLatestVersion(romConfig.supportVersions);
     }
     if (target.valid) {
-        romConfig.modelVersionCode = FormatModelVersion(target.major, target.minor);
-        romConfig.downloadPath =
-            FileUtils::NormalizePath(romConfig.otaPath + "/" + romConfig.modelVersionCode + "/");
+        romConfig.modelVersionCode = FormatModelVersion(target.major, target.minor, target.patch);
+        romConfig.downloadPath = FileUtils::NormalizePath(
+            romConfig.otaPath + "/" +
+            FormatModelVersionDir(target.major, target.minor, target.patch) + "/");
     }
 }
 

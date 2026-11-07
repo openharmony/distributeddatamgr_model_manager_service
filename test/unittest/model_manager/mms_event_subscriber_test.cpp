@@ -58,34 +58,6 @@ HWTEST_F(MmsEventSubscriberTest, GetInstanceSingleton001, TestSize.Level1)
 }
 
 /**
- * @tc.name: IsScreenOnDefaultFalse001
- * @tc.desc: Verify IsScreenOn returns false by default after cleanup.
- * @tc.type: FUNC
- * @tc.require:
- */
-HWTEST_F(MmsEventSubscriberTest, IsScreenOnDefaultFalse001, TestSize.Level1)
-{
-    MmsCommonEventManager::GetInstance().UnSubscribe();
-    MmsCommonEventManager::GetInstance().UnRegisterAllEvent();
-    EXPECT_FALSE(MmsCommonEventManager::GetInstance().IsScreenOn());
-}
-
-/**
- * @tc.name: IsScreenOnAfterSettingTrue001
- * @tc.desc: Verify IsScreenOn returns true after setting screen state to on.
- * @tc.type: FUNC
- * @tc.require:
- */
-HWTEST_F(MmsEventSubscriberTest, IsScreenOnAfterSettingTrue001, TestSize.Level1)
-{
-    MmsCommonEventManager::GetInstance().UnSubscribe();
-    MmsCommonEventManager::GetInstance().UnRegisterAllEvent();
-    MmsCommonEventManager::GetInstance().isScreenOn_.store(true);
-    EXPECT_TRUE(MmsCommonEventManager::GetInstance().IsScreenOn());
-    MmsCommonEventManager::GetInstance().isScreenOn_.store(false);
-}
-
-/**
  * @tc.name: RegisterEventWithNullCallback001
  * @tc.desc: Verify RegisterEvent handles null callback gracefully.
  * @tc.type: FUNC
@@ -95,9 +67,9 @@ HWTEST_F(MmsEventSubscriberTest, RegisterEventWithNullCallback001, TestSize.Leve
 {
     MmsCommonEventManager::GetInstance().UnSubscribe();
     MmsCommonEventManager::GetInstance().UnRegisterAllEvent();
-    MmsCommonEventManager::GetInstance().RegisterEvent(MmsCommonEvent::EVENT_SCREEN_OFF, nullptr);
+    MmsCommonEventManager::GetInstance().RegisterEvent(MmsCommonEvent::EVENT_WIFI_CONNECTED, nullptr);
     std::lock_guard<std::mutex> lock(MmsCommonEventManager::GetInstance().callbackMutex_);
-    auto it = MmsCommonEventManager::GetInstance().eventCallbacks_.find(MmsCommonEvent::EVENT_SCREEN_OFF);
+    auto it = MmsCommonEventManager::GetInstance().eventCallbacks_.find(MmsCommonEvent::EVENT_WIFI_CONNECTED);
     EXPECT_TRUE(it == MmsCommonEventManager::GetInstance().eventCallbacks_.end() || it->second.empty());
 }
 
@@ -115,7 +87,7 @@ HWTEST_F(MmsEventSubscriberTest, RegisterEventSuccess001, TestSize.Level1)
     auto callback = [&called](MmsCommonEvent event) {
         called = true;
     };
-    MmsCommonEventManager::GetInstance().RegisterEvent(MmsCommonEvent::EVENT_SCREEN_OFF, callback);
+    MmsCommonEventManager::GetInstance().RegisterEvent(MmsCommonEvent::EVENT_WIFI_CONNECTED, callback);
     EXPECT_TRUE(MmsCommonEventManager::GetInstance().instance_ == nullptr);
 }
 
@@ -133,49 +105,10 @@ HWTEST_F(MmsEventSubscriberTest, UnRegisterAllEvent001, TestSize.Level1)
     auto callback = [&called](MmsCommonEvent event) {
         called = true;
     };
-    MmsCommonEventManager::GetInstance().RegisterEvent(MmsCommonEvent::EVENT_SCREEN_OFF, callback);
+    MmsCommonEventManager::GetInstance().RegisterEvent(MmsCommonEvent::EVENT_WIFI_CONNECTED, callback);
     MmsCommonEventManager::GetInstance().UnRegisterAllEvent();
     std::lock_guard<std::mutex> lock(MmsCommonEventManager::GetInstance().callbackMutex_);
     EXPECT_TRUE(MmsCommonEventManager::GetInstance().eventCallbacks_.empty());
-}
-
-/**
- * @tc.name: OnReceiveEventInnerScreenOff001
- * @tc.desc: Verify OnReceiveEventInner handles screen off event correctly.
- * @tc.type: FUNC
- * @tc.require:
- */
-HWTEST_F(MmsEventSubscriberTest, OnReceiveEventInnerScreenOff001, TestSize.Level1)
-{
-    MmsCommonEventManager::GetInstance().UnSubscribe();
-    MmsCommonEventManager::GetInstance().UnRegisterAllEvent();
-    std::atomic<bool> called{false};
-    auto callback = [&called](MmsCommonEvent event) {
-        called = true;
-    };
-    MmsCommonEventManager::GetInstance().RegisterEvent(MmsCommonEvent::EVENT_SCREEN_OFF, callback);
-    MmsCommonEventManager::GetInstance().OnReceiveEventInner(MmsCommonEvent::EVENT_SCREEN_OFF);
-    EXPECT_TRUE(MmsCommonEventManager::GetInstance().isScreenOn_.load() == false);
-}
-
-/**
- * @tc.name: OnReceiveEventInnerScreenOn001
- * @tc.desc: Verify OnReceiveEventInner handles screen on event correctly.
- * @tc.type: FUNC
- * @tc.require:
- */
-HWTEST_F(MmsEventSubscriberTest, OnReceiveEventInnerScreenOn001, TestSize.Level1)
-{
-    MmsCommonEventManager::GetInstance().UnSubscribe();
-    MmsCommonEventManager::GetInstance().UnRegisterAllEvent();
-    std::atomic<bool> called{false};
-    auto callback = [&called](MmsCommonEvent event) {
-        called = true;
-    };
-    MmsCommonEventManager::GetInstance().RegisterEvent(MmsCommonEvent::EVENT_SCREEN_ON, callback);
-    MmsCommonEventManager::GetInstance().isScreenOn_.store(false);
-    MmsCommonEventManager::GetInstance().OnReceiveEventInner(MmsCommonEvent::EVENT_SCREEN_ON);
-    EXPECT_TRUE(MmsCommonEventManager::GetInstance().isScreenOn_.load() == true);
 }
 
 /**
@@ -233,9 +166,8 @@ HWTEST_F(MmsEventSubscriberTest, OnReceiveEventInnerNoCallback001, TestSize.Leve
 {
     MmsCommonEventManager::GetInstance().UnSubscribe();
     MmsCommonEventManager::GetInstance().UnRegisterAllEvent();
-    MmsCommonEventManager::GetInstance().isScreenOn_.store(true);
-    MmsCommonEventManager::GetInstance().OnReceiveEventInner(MmsCommonEvent::EVENT_SCREEN_OFF);
-    EXPECT_FALSE(MmsCommonEventManager::GetInstance().IsScreenOn());
+    EXPECT_NO_FATAL_FAILURE(
+        MmsCommonEventManager::GetInstance().OnReceiveEventInner(MmsCommonEvent::EVENT_WIFI_CONNECTED));
 }
 
 /**
@@ -279,55 +211,9 @@ HWTEST_F(MmsEventSubscriberTest, DestructorWithNullInstance001, TestSize.Level1)
     auto callback = [&called](MmsCommonEvent event) {
         called = true;
     };
-    MmsCommonEventManager::GetInstance().RegisterEvent(MmsCommonEvent::EVENT_SCREEN_OFF, callback);
+    MmsCommonEventManager::GetInstance().RegisterEvent(MmsCommonEvent::EVENT_WIFI_CONNECTED, callback);
     MmsCommonEventManager::GetInstance().instance_ = nullptr;
     EXPECT_NO_FATAL_FAILURE(MmsCommonEventManager::GetInstance().UnSubscribe());
-}
-
-/**
- * @tc.name: OnReceiveEventScreenOff001
- * @tc.desc: Verify MmsSubscriber OnReceiveEvent handles screen off event.
- * @tc.type: FUNC
- * @tc.require:
- */
-HWTEST_F(MmsEventSubscriberTest, OnReceiveEventScreenOff001, TestSize.Level1)
-{
-    MmsCommonEventManager::GetInstance().UnSubscribe();
-    MmsCommonEventManager::GetInstance().UnRegisterAllEvent();
-    EventFwk::MatchingSkills matchingSkills;
-    matchingSkills.AddEvent(EventFwk::CommonEventSupport::COMMON_EVENT_SCREEN_OFF);
-    EventFwk::CommonEventSubscribeInfo subscribeInfo(matchingSkills);
-    MmsSubscriber subscriber(subscribeInfo);
-    OHOS::AAFwk::Want want;
-    want.SetAction(EventFwk::CommonEventSupport::COMMON_EVENT_SCREEN_OFF);
-    EventFwk::CommonEventData data;
-    data.SetWant(want);
-    data.SetCode(WIFI_CONNECTED);
-    EXPECT_NO_FATAL_FAILURE(subscriber.OnReceiveEvent(data));
-    MMSTimer::GetInstance().CancelTimer("mms_screen_off_task");
-}
-
-/**
- * @tc.name: OnReceiveEventScreenOn001
- * @tc.desc: Verify MmsSubscriber OnReceiveEvent handles screen on event.
- * @tc.type: FUNC
- * @tc.require:
- */
-HWTEST_F(MmsEventSubscriberTest, OnReceiveEventScreenOn001, TestSize.Level1)
-{
-    MmsCommonEventManager::GetInstance().UnSubscribe();
-    MmsCommonEventManager::GetInstance().UnRegisterAllEvent();
-    EventFwk::MatchingSkills matchingSkills;
-    matchingSkills.AddEvent(EventFwk::CommonEventSupport::COMMON_EVENT_SCREEN_ON);
-    EventFwk::CommonEventSubscribeInfo subscribeInfo(matchingSkills);
-    MmsSubscriber subscriber(subscribeInfo);
-    OHOS::AAFwk::Want want;
-    want.SetAction(EventFwk::CommonEventSupport::COMMON_EVENT_SCREEN_ON);
-    EventFwk::CommonEventData data;
-    data.SetWant(want);
-    data.SetCode(WIFI_CONNECTED);
-    EXPECT_NO_FATAL_FAILURE(subscriber.OnReceiveEvent(data));
-    MMSTimer::GetInstance().CancelTimer("mms_screen_on_task");
 }
 
 /**
@@ -410,7 +296,7 @@ HWTEST_F(MmsEventSubscriberTest, OnReceiveEventUnknownAction001, TestSize.Level1
     MmsCommonEventManager::GetInstance().UnSubscribe();
     MmsCommonEventManager::GetInstance().UnRegisterAllEvent();
     EventFwk::MatchingSkills matchingSkills;
-    matchingSkills.AddEvent(EventFwk::CommonEventSupport::COMMON_EVENT_SCREEN_OFF);
+    matchingSkills.AddEvent(EventFwk::CommonEventSupport::COMMON_EVENT_WIFI_CONN_STATE);
     EventFwk::CommonEventSubscribeInfo subscribeInfo(matchingSkills);
     MmsSubscriber subscriber(subscribeInfo);
     OHOS::AAFwk::Want want;
@@ -432,9 +318,11 @@ HWTEST_F(MmsEventSubscriberTest, OnReceiveEventInnerNullCallbackInMap001, TestSi
     MmsCommonEventManager::GetInstance().UnRegisterAllEvent();
     {
         std::lock_guard<std::mutex> lock(MmsCommonEventManager::GetInstance().callbackMutex_);
-        MmsCommonEventManager::GetInstance().eventCallbacks_[MmsCommonEvent::EVENT_SCREEN_OFF].push_back(nullptr);
+        MmsCommonEventManager::GetInstance().eventCallbacks_[MmsCommonEvent::EVENT_WIFI_CONNECTED]
+            .push_back(nullptr);
     }
-    EXPECT_NO_FATAL_FAILURE(MmsCommonEventManager::GetInstance().OnReceiveEventInner(MmsCommonEvent::EVENT_SCREEN_OFF));
+    EXPECT_NO_FATAL_FAILURE(
+        MmsCommonEventManager::GetInstance().OnReceiveEventInner(MmsCommonEvent::EVENT_WIFI_CONNECTED));
 }
 
 /**
@@ -452,7 +340,7 @@ HWTEST_F(MmsEventSubscriberTest, RegisterEventInstanceNotInit001, TestSize.Level
     auto callback = [&called](MmsCommonEvent event) {
         called = true;
     };
-    MmsCommonEventManager::GetInstance().RegisterEvent(MmsCommonEvent::EVENT_SCREEN_OFF, callback);
+    MmsCommonEventManager::GetInstance().RegisterEvent(MmsCommonEvent::EVENT_WIFI_CONNECTED, callback);
     EXPECT_FALSE(called);
 }
 

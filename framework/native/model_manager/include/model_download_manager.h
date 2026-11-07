@@ -22,12 +22,14 @@
 #include "mms_event_subscriber.h"
 #include "mms_ffrt.h"
 #include "mms_zip_extractor.h"
-#include "http_downloader.h"
 #include "i_model_download_adapter.h"
 #include "model_config_manager.h"
 #include "model_xml_parser.h"
 #include "model_download_info.h"
+#ifdef MMS_USE_CLOUD_CONFIG
+#include "http_download_adapter.h"
 #include "cloud_config_manager.h"
+#endif
 
 namespace OHOS {
 namespace ModelManagerService {
@@ -55,6 +57,9 @@ public:
     void SetDownloadAdapter(IModelDownloadAdapter *adapter);
 
     bool IsDownloading() const { return isDownloading_.load(); }
+    // Runtime sole criterion for download routing: true when the vendor adapter
+    // SO was loaded and set; false means the built-in HTTP adapter is used.
+    bool HasDownloadAdapter() const { return hasVendorAdapter_; }
 
 private:
     ModelDownloadManager();
@@ -74,7 +79,6 @@ private:
     void DownloadCallback(const ModelUpdateCallbackInfo &info);
 
     int32_t CopySingleModelFromOta(const ModelConfig &config);
-    void ProcessScreenEvent(bool isScreenOn);
     void CommEventCallback(const MmsCommonEvent &event);
     bool CheckDownloadParam(const ModelConfig &config);
     void InstallModel(const ModelConfig &config);
@@ -85,8 +89,8 @@ private:
     bool IsSystemVersionCompatible(const std::string &curSystemVer, const std::string &otaSystemVer);
     int32_t VerifyXmlAndInstallModel(const ModelConfig &modelConfig, ModelDownloadInfo &modelInfo,
                                      const std::string &zipPath);
-    void FlushDownloadAndPendingQueue(bool isScreenOn);
-    bool IsPendingTaskReady(const ModelConfig &config, bool isScreenOn, bool wlanState);
+    void FlushDownloadAndPendingQueue();
+    bool IsPendingTaskReady(const ModelConfig &config, bool wlanState);
     void ProcessDownloadOver(int32_t ret, ModelDownloadInfo &modelInfo);
     void ProcessDownloadCancel(const ModelDownloadInfo &modelInfo);
     void ProcessDownloadSuccess(ModelDownloadInfo &modelInfo, const ModelConfig &downloadConfig);
@@ -104,22 +108,16 @@ private:
                                ModelConfig &downloadConfig, int32_t &ret);
     void ProcessNoUpdateStatus(const std::string &modelName);
     int32_t ExecuteDownloadModel(const ModelConfig &config);
-    bool IsHttpDownload(const ModelConfig &config) const;
-    int32_t ExecuteHttpDownload(const ModelConfig &config);
-    // Applies the cloud descriptor to the resolved config (version/url/checksum)
-    // and decides whether the cloud version is a real update.
-    bool ApplyCloudVersion(ModelConfig &config, const ModelVersionInfo &latest);
-    bool IsCloudVersionNewer(const std::string &installed, const std::string &cloud);
-    // HTTPS helpers.
-    int32_t GetHttpsUpdateInfo(const ModelConfig &modelConfig, ModelDownloadInfo &info);
-    int32_t GetHttpUpdateInfo(const ModelConfig &modelConfig, ModelDownloadInfo &info);
-    int32_t GetAdapterUpdateInfo(const ModelConfig &modelConfig, ModelDownloadInfo &info);
-    uint32_t SaturatingPackageSizeMb(uint64_t packageSize, bool &saturated);
-    bool ApplyHttpsVersion(ModelConfig &config, const ModelVersionInfo &latest);
+#ifdef MMS_USE_CLOUD_CONFIG
+    // HTTPS install finalization (no XML check). Invoked after the built-in
+    // adapter has downloaded and the manager extracted the package.
     int32_t FinalizeHttpsInstall(const ModelConfig &modelConfig, ModelDownloadInfo &modelInfo,
                                  const std::string &zipPath);
     int32_t EmitHttpsReady(ModelDownloadInfo &modelInfo);
     void ScheduleOldMinorCleanup(const std::string &modelDir, const ModelVersion &installedVersion);
+#endif
+    int32_t GetAdapterUpdateInfo(const ModelConfig &modelConfig, ModelDownloadInfo &info);
+    uint32_t SaturatingPackageSizeMb(uint64_t packageSize, bool &saturated);
     void UpdateDownloadConfig(const ModelConfig &config);
     int32_t FindDownloadConfig(const std::string &modelName, ModelConfig &config);
     void ProcessWifiConnected();
@@ -139,6 +137,10 @@ private:
     DownloadCallbackFunc downloadCallback_;
     AuthCheckFunc authCheckFunc_;
     std::atomic<bool> isDownloading_ = false;
+    // True only while the vendor SO adapter is active.
+    bool hasVendorAdapter_ = false;
+    // Active download backend. When the vendor SO is loaded it points at that
+    // adapter; otherwise it points at the long-lived built-in HttpDownloadAdapter.
     IModelDownloadAdapter *downloadAdapter_ = nullptr;
 };
 }  // namespace ModelManagerService

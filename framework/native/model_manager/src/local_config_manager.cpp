@@ -13,7 +13,7 @@
  * limitations under the License.
  */
 
-#include "model_config_manager.h"
+#include "local_model_config_manager.h"
 
 #include <algorithm>
 #include <cctype>
@@ -48,8 +48,6 @@ constexpr const char* KEY_ROM_INSTALL = "romInstall";
 constexpr const char* KEY_MODEL_TYPE = "modelType";
 constexpr const char* KEY_UPDATE_TYPE = "updateType";
 constexpr const char* KEY_IDLE_DOWNLOAD = "idleDownload";
-constexpr const char* KEY_DOWNLOAD_URL = "downloadUrl";
-constexpr const char* KEY_VERSION_URL = "versionUrl";
 
 constexpr const char* MMS_MODEL_LIST_PATH = "/system/etc/dcas/dcas_model_list.json";
 constexpr const char* OTA_MODEL_LIST = "model_ota_config.json";
@@ -63,13 +61,13 @@ constexpr const char* MODEL_TYPE_OMC = "OMC";
 constexpr const char* MODEL_TYPE_MSL = "MSL";
 constexpr const char* MODEL_TYPE_UNKNOWN = "UNKNOWN";
 
-ModelConfigManager &ModelConfigManager::GetInstance()
+LocalModelConfigManager &LocalModelConfigManager::GetInstance()
 {
-    static ModelConfigManager instance;
+    static LocalModelConfigManager instance;
     return instance;
 }
 
-int32_t ModelConfigManager::InitModelConfig()
+int32_t LocalModelConfigManager::InitModelConfig()
 {
     std::lock_guard<std::mutex> lock(mutex_);
 
@@ -101,7 +99,7 @@ int32_t ModelConfigManager::InitModelConfig()
     return static_cast<int32_t>(MMSError::E_OK);
 }
 
-int32_t ModelConfigManager::HandleOtaConfigFile()
+int32_t LocalModelConfigManager::HandleOtaConfigFile()
 {
     std::string targetPath = std::string(MMS_SERVICE_BOX_PATH) + OTA_MODEL_LIST;
     std::string backupPath = std::string(MMS_SERVICE_BOX_PATH) + OTA_MODEL_LIST_BACKUP;
@@ -150,7 +148,7 @@ int32_t ModelConfigManager::HandleOtaConfigFile()
 }
 
 // Check config file preference status, only ready file mean last file operation is success
-bool ModelConfigManager::CheckConfigFileStatus(const std::string &path, const std::string &prefName)
+bool LocalModelConfigManager::CheckConfigFileStatus(const std::string &path, const std::string &prefName)
 {
     if (!FileUtils::IsExistPath(path)) {
         MMS_LOGI("Config file is not exist, prefName: %{public}s", prefName.c_str());
@@ -170,7 +168,7 @@ bool ModelConfigManager::CheckConfigFileStatus(const std::string &path, const st
     return true;
 }
 
-bool ModelConfigManager::CreateOtaJsonConfig()
+bool LocalModelConfigManager::CreateOtaJsonConfig()
 {
     cJSON *rootJson = cJSON_CreateObject();
     if (!rootJson) {
@@ -208,7 +206,8 @@ bool ModelConfigManager::CreateOtaJsonConfig()
     return true;
 }
 
-int32_t ModelConfigManager::ParseModelListJsonFile(const std::string &path, std::map<std::string, ModelConfig> &configs)
+int32_t LocalModelConfigManager::ParseModelListJsonFile(const std::string &path,
+    std::map<std::string, ModelConfig> &configs)
 {
     cJSON *rootJson = nullptr;
     int32_t fileCode = ReadAndParseJsonFile(path, rootJson);
@@ -231,7 +230,7 @@ int32_t ModelConfigManager::ParseModelListJsonFile(const std::string &path, std:
     return static_cast<int32_t>(MMSError::E_OK);
 }
 
-int32_t ModelConfigManager::ReadAndParseJsonFile(const std::string &filePath, cJSON *&rootJson)
+int32_t LocalModelConfigManager::ReadAndParseJsonFile(const std::string &filePath, cJSON *&rootJson)
 {
     std::ifstream fileStream(filePath, std::ios::in | std::ios::binary);
     if (!fileStream.is_open()) {
@@ -256,7 +255,7 @@ int32_t ModelConfigManager::ReadAndParseJsonFile(const std::string &filePath, cJ
     return static_cast<int32_t>(MMSError::E_OK);
 }
 
-std::string ModelConfigManager::ConvertCJSONValueToString(const cJSON *item)
+std::string LocalModelConfigManager::ConvertCJSONValueToString(const cJSON *item)
 {
     if (!item) {
         MMS_LOGE("Item is nullptr");
@@ -288,7 +287,7 @@ std::string ModelConfigManager::ConvertCJSONValueToString(const cJSON *item)
     return "";
 }
 
-int32_t ModelConfigManager::ParseModelParameters(const cJSON *paramJson, ModelParamMap &params)
+int32_t LocalModelConfigManager::ParseModelParameters(const cJSON *paramJson, ModelParamMap &params)
 {
     params.clear();
 
@@ -329,7 +328,7 @@ bool IsValidInt(const cJSON *node)
     return node && cJSON_IsNumber(node);
 }
 
-AdapterFrameworkType ModelConfigManager::ConvertModelType(const std::string &modelType) const
+AdapterFrameworkType LocalModelConfigManager::ConvertModelType(const std::string &modelType) const
 {
     if (modelType == MODEL_TYPE_OMC) {
         return AdapterFrameworkType::FRAMEWORK_CANN_OMC;
@@ -343,7 +342,7 @@ AdapterFrameworkType ModelConfigManager::ConvertModelType(const std::string &mod
     return AdapterFrameworkType::FRAMEWORK_UNKNOWN;
 }
 
-NetworkType ModelConfigManager::ConvertIdleDownloadToNetworkType(int32_t idleDownload) const
+NetworkType LocalModelConfigManager::ConvertIdleDownloadToNetworkType(int32_t idleDownload) const
 {
     if (idleDownload == 1) {
         return NetworkType::NETWORK_WIFI_AND_CELLULAR;
@@ -351,7 +350,7 @@ NetworkType ModelConfigManager::ConvertIdleDownloadToNetworkType(int32_t idleDow
     return NetworkType::NETWORK_ONLY_WIFI;
 }
 
-std::string ModelConfigManager::ConvertModelTypeToStr(AdapterFrameworkType modelType) const
+std::string LocalModelConfigManager::ConvertModelTypeToStr(AdapterFrameworkType modelType) const
 {
     if (modelType == AdapterFrameworkType::FRAMEWORK_CANN_OMC) {
         return MODEL_TYPE_OMC;
@@ -365,7 +364,7 @@ std::string ModelConfigManager::ConvertModelTypeToStr(AdapterFrameworkType model
     return MODEL_TYPE_UNKNOWN;
 }
 
-bool ModelConfigManager::ValidateRequiredFields(const cJSON *modelName, const cJSON *otaPath,
+bool LocalModelConfigManager::ValidateRequiredFields(const cJSON *modelName, const cJSON *otaPath,
     const cJSON *romPath, const cJSON *modelFiles, const cJSON *modelVersionCode,
     const cJSON *modelEnable, const cJSON *serviceName, const cJSON *usingServices,
     const cJSON *cloudVersion, const cJSON *romInstall, const cJSON *modelType)
@@ -376,7 +375,7 @@ bool ModelConfigManager::ValidateRequiredFields(const cJSON *modelName, const cJ
            IsValidString(romPath) && IsValidString(modelType);
 }
 
-void ModelConfigManager::AssignModelFields(const cJSON *modelName, const cJSON *otaPath, const cJSON *romPath,
+void LocalModelConfigManager::AssignModelFields(const cJSON *modelName, const cJSON *otaPath, const cJSON *romPath,
     const cJSON *modelVersionCode, const cJSON *modelEnable, const cJSON *serviceName,
     const cJSON *cloudVersion, const cJSON *romInstall, const cJSON *modelType,
     const cJSON *updateType, const cJSON *idleDownload, ModelConfig &modelConfig)
@@ -404,7 +403,7 @@ void ModelConfigManager::AssignModelFields(const cJSON *modelName, const cJSON *
     modelConfig.network = ConvertIdleDownloadToNetworkType(idleDownloadVal);
 }
 
-int32_t ModelConfigManager::ParseSingleModel(const cJSON *modelItemJson, ModelConfig &modelConfig)
+int32_t LocalModelConfigManager::ParseSingleModel(const cJSON *modelItemJson, ModelConfig &modelConfig)
 {
     modelConfig = ModelConfig{};
     if (!modelItemJson || !cJSON_IsObject(modelItemJson)) {
@@ -436,16 +435,6 @@ int32_t ModelConfigManager::ParseSingleModel(const cJSON *modelItemJson, ModelCo
     AssignModelFields(modelName, otaPath, romPath, modelVersionCode, modelEnable, serviceName,
         cloudVersion, romInstall, modelType, updateType, idleDownload, modelConfig);
 
-    // Optional cloud endpoints; absence is allowed (falls back to download adapter).
-    const cJSON *downloadUrl = cJSON_GetObjectItemCaseSensitive(modelItemJson, KEY_DOWNLOAD_URL);
-    if (IsValidString(downloadUrl)) {
-        modelConfig.downloadUrl = downloadUrl->valuestring;
-    }
-    const cJSON *versionUrl = cJSON_GetObjectItemCaseSensitive(modelItemJson, KEY_VERSION_URL);
-    if (IsValidString(versionUrl)) {
-        modelConfig.versionUrl = versionUrl->valuestring;
-    }
-
     ParseStringArray(modelFiles, modelConfig.modelFiles);
     ParseStringArray(usingServices, modelConfig.usingServices);
     if (modelConfig.modelName.empty() || modelConfig.otaPath.empty() || modelConfig.modelFiles.empty()) {
@@ -455,7 +444,7 @@ int32_t ModelConfigManager::ParseSingleModel(const cJSON *modelItemJson, ModelCo
     return static_cast<int32_t>(MMSError::E_OK);
 }
 
-void ModelConfigManager::ParseStringArray(const cJSON *arrayItem, std::vector<std::string> &targetVector)
+void LocalModelConfigManager::ParseStringArray(const cJSON *arrayItem, std::vector<std::string> &targetVector)
 {
     targetVector.clear();
     if (!arrayItem || !cJSON_IsArray(arrayItem)) {
@@ -478,7 +467,7 @@ void ModelConfigManager::ParseStringArray(const cJSON *arrayItem, std::vector<st
     }
 }
 
-int32_t ModelConfigManager::ParseModelList(const cJSON *rootJson, std::map<std::string, ModelConfig> &configs)
+int32_t LocalModelConfigManager::ParseModelList(const cJSON *rootJson, std::map<std::string, ModelConfig> &configs)
 {
     configs.clear();
     if (!rootJson || !cJSON_IsObject(rootJson)) {
@@ -517,9 +506,9 @@ int32_t ModelConfigManager::ParseModelList(const cJSON *rootJson, std::map<std::
     return static_cast<int32_t>(MMSError::E_OK);
 }
 
-int32_t ModelConfigManager::FlushModelConfig(const std::vector<ModelConfig> &modelConfigs, bool isAdd)
+int32_t LocalModelConfigManager::FlushModelConfig(const std::vector<ModelConfig> &modelConfigs, bool isAdd)
 {
-    MMS_LOGI("ModelConfigManager::FlushModelConfig Start flush config file");
+    MMS_LOGI("LocalModelConfigManager::FlushModelConfig Start flush config file");
     std::lock_guard<std::mutex> lock(mutex_);
     int32_t ret = BackupCurrentConfig();
     if (ret != static_cast<int32_t>(MMSError::E_OK)) {
@@ -557,7 +546,7 @@ int32_t ModelConfigManager::FlushModelConfig(const std::vector<ModelConfig> &mod
     return static_cast<int32_t>(MMSError::E_OK);
 }
 
-void ModelConfigManager::GetAllModelConfig(std::vector<ModelConfig> &modelConfigs)
+void LocalModelConfigManager::GetAllModelConfig(std::vector<ModelConfig> &modelConfigs)
 {
     std::lock_guard<std::mutex> lock(mutex_);
     modelConfigs.clear();
@@ -578,7 +567,7 @@ void ModelConfigManager::GetAllModelConfig(std::vector<ModelConfig> &modelConfig
     }
 }
 
-void ModelConfigManager::UpdateModelConfigsInternal(const std::vector<ModelConfig> &modelConfigs, bool isAdd)
+void LocalModelConfigManager::UpdateModelConfigsInternal(const std::vector<ModelConfig> &modelConfigs, bool isAdd)
 {
     for (const auto &config : modelConfigs) {
         if (isAdd) {
@@ -592,7 +581,7 @@ void ModelConfigManager::UpdateModelConfigsInternal(const std::vector<ModelConfi
     }
 }
 
-int32_t ModelConfigManager::BackupCurrentConfig()
+int32_t LocalModelConfigManager::BackupCurrentConfig()
 {
     std::string targetPath = std::string(MMS_SERVICE_BOX_PATH) + OTA_MODEL_LIST;
     std::string backupPath = std::string(MMS_SERVICE_BOX_PATH) + OTA_MODEL_LIST_BACKUP;
@@ -632,7 +621,7 @@ int32_t ModelConfigManager::BackupCurrentConfig()
     return static_cast<int32_t>(MMSError::E_OK);
 }
 
-bool ModelConfigManager::RestoreConfigFromBackup()
+bool LocalModelConfigManager::RestoreConfigFromBackup()
 {
     std::string backupSrcPath = std::string(MMS_SERVICE_BOX_PATH) + OTA_MODEL_LIST_BACKUP;
     if (!FileUtils::CopyFile(backupSrcPath, MMS_SERVICE_BOX_PATH, OTA_MODEL_LIST)) {
@@ -642,7 +631,7 @@ bool ModelConfigManager::RestoreConfigFromBackup()
     return true;
 }
 
-cJSON *ModelConfigManager::ConvertModelConfigsToJson()
+cJSON *LocalModelConfigManager::ConvertModelConfigsToJson()
 {
     cJSON *rootJson = cJSON_CreateObject();
     if (!rootJson) {
@@ -683,7 +672,7 @@ cJSON *ModelConfigManager::ConvertModelConfigsToJson()
     return rootJson;
 }
 
-int32_t ModelConfigManager::WriteJsonConfigFile(const cJSON *rootJson)
+int32_t LocalModelConfigManager::WriteJsonConfigFile(const cJSON *rootJson)
 {
     if (!rootJson) {
         MMS_LOGE("Invalid json object");
@@ -733,7 +722,7 @@ int32_t ModelConfigManager::WriteJsonConfigFile(const cJSON *rootJson)
     return static_cast<int32_t>(MMSError::E_OK);
 }
 
-int32_t ModelConfigManager::CleanupBackupFile()
+int32_t LocalModelConfigManager::CleanupBackupFile()
 {
     std::string backupPath = std::string(MMS_SERVICE_BOX_PATH) + OTA_MODEL_LIST_BACKUP;
     if (FileUtils::IsExistPath(backupPath)) {
@@ -751,7 +740,7 @@ int32_t ModelConfigManager::CleanupBackupFile()
     return static_cast<int32_t>(MMSError::E_OK);
 }
 
-cJSON *ModelConfigManager::CreateJsonStringArray(const std::vector<std::string> &stringArray)
+cJSON *LocalModelConfigManager::CreateJsonStringArray(const std::vector<std::string> &stringArray)
 {
     cJSON *jsonArray = cJSON_CreateArray();
     if (!jsonArray) {
@@ -777,7 +766,7 @@ cJSON *ModelConfigManager::CreateJsonStringArray(const std::vector<std::string> 
     return jsonArray;
 }
 
-bool ModelConfigManager::AddBaseFieldsToJson(cJSON *modelJson, const ModelConfig &modelConfig)
+bool LocalModelConfigManager::AddBaseFieldsToJson(cJSON *modelJson, const ModelConfig &modelConfig)
 {
     const auto addStr = [&](const char *key, const std::string &val) -> bool {
         return cJSON_AddStringToObject(modelJson, key, val.c_str()) != nullptr;
@@ -786,7 +775,7 @@ bool ModelConfigManager::AddBaseFieldsToJson(cJSON *modelJson, const ModelConfig
            addStr(KEY_ROM_PATH, modelConfig.romPath);
 }
 
-bool ModelConfigManager::AddServiceFieldsToJson(cJSON *modelJson, const ModelConfig &modelConfig)
+bool LocalModelConfigManager::AddServiceFieldsToJson(cJSON *modelJson, const ModelConfig &modelConfig)
 {
     const auto addStr = [&](const char *key, const std::string &val) -> bool {
         return cJSON_AddStringToObject(modelJson, key, val.c_str()) != nullptr;
@@ -818,7 +807,7 @@ bool ModelConfigManager::AddServiceFieldsToJson(cJSON *modelJson, const ModelCon
     return true;
 }
 
-bool ModelConfigManager::AddDescriptorFieldsToJson(cJSON *modelJson, const ModelConfig &modelConfig)
+bool LocalModelConfigManager::AddDescriptorFieldsToJson(cJSON *modelJson, const ModelConfig &modelConfig)
 {
     const auto addStr = [&](const char *key, const std::string &val) -> bool {
         return cJSON_AddStringToObject(modelJson, key, val.c_str()) != nullptr;
@@ -837,21 +826,7 @@ bool ModelConfigManager::AddDescriptorFieldsToJson(cJSON *modelJson, const Model
     return addStr(KEY_UPDATE_TYPE, updateType);
 }
 
-bool ModelConfigManager::AddOptionalUrlsToJson(cJSON *modelJson, const ModelConfig &modelConfig)
-{
-    const auto addStr = [&](const char *key, const std::string &val) -> bool {
-        return cJSON_AddStringToObject(modelJson, key, val.c_str()) != nullptr;
-    };
-    if (!modelConfig.downloadUrl.empty() && !addStr(KEY_DOWNLOAD_URL, modelConfig.downloadUrl)) {
-        return false;
-    }
-    if (!modelConfig.versionUrl.empty() && !addStr(KEY_VERSION_URL, modelConfig.versionUrl)) {
-        return false;
-    }
-    return true;
-}
-
-int32_t ModelConfigManager::AddModelFieldsToJson(cJSON *modelJson, const ModelConfig &modelConfig)
+int32_t LocalModelConfigManager::AddModelFieldsToJson(cJSON *modelJson, const ModelConfig &modelConfig)
 {
     MMS_CHECK_NULL_RETURN(modelJson, static_cast<int32_t>(MMSError::MANAGE_E_INVALID_JSON_OBJECT));
     if (!AddBaseFieldsToJson(modelJson, modelConfig)) {
@@ -866,14 +841,10 @@ int32_t ModelConfigManager::AddModelFieldsToJson(cJSON *modelJson, const ModelCo
         MMS_LOGE("Add cloudVersion or romInstall or modelType or updateType to json object failed.");
         return static_cast<int32_t>(MMSError::MANAGE_E_JSON_ADD_ERROR);
     }
-    if (!AddOptionalUrlsToJson(modelJson, modelConfig)) {
-        MMS_LOGE("Add downloadUrl or versionUrl to json object failed.");
-        return static_cast<int32_t>(MMSError::MANAGE_E_JSON_ADD_ERROR);
-    }
     return static_cast<int32_t>(MMSError::E_OK);
 }
 
-cJSON *ModelConfigManager::CreateModelJson(const ModelConfig &modelConfig)
+cJSON *LocalModelConfigManager::CreateModelJson(const ModelConfig &modelConfig)
 {
     cJSON *modelJson = cJSON_CreateObject();
     if (!modelJson) {
@@ -890,7 +861,7 @@ cJSON *ModelConfigManager::CreateModelJson(const ModelConfig &modelConfig)
     return modelJson;
 }
 
-int32_t ModelConfigManager::GetInstallModelConfig(const std::string &modelName, ModelConfig &modelConfig)
+int32_t LocalModelConfigManager::GetInstallModelConfig(const std::string &modelName, ModelConfig &modelConfig)
 {
     std::lock_guard<std::mutex> lock(mutex_);
     auto it = otaModelConfigs_.find(modelName);
@@ -915,8 +886,8 @@ int32_t ModelConfigManager::GetInstallModelConfig(const std::string &modelName, 
     return static_cast<int32_t>(MMSError::E_OK);
 }
 
-std::string ModelConfigManager::GetInstalledModelPath(const std::string &modelName, const std::string &modelFile,
-                                                      ModelConfig &modelConfig)
+std::string LocalModelConfigManager::GetInstalledModelPath(const std::string &modelName, const std::string &modelFile,
+                                                           ModelConfig &modelConfig)
 {
     std::lock_guard<std::mutex> lock(mutex_);
 
@@ -952,7 +923,7 @@ std::string ModelConfigManager::GetInstalledModelPath(const std::string &modelNa
     return FileUtils::NormalizePath(basePath + "/" + filePath);
 }
 
-int32_t ModelConfigManager::GetModelConfig(const std::string &modelName, ModelConfig &modelConfig)
+int32_t LocalModelConfigManager::GetModelConfig(const std::string &modelName, ModelConfig &modelConfig)
 {
     std::lock_guard<std::mutex> lock(mutex_);
     if (otaModelConfigs_.empty() && romModelConfigs_.empty()) {
@@ -975,7 +946,7 @@ int32_t ModelConfigManager::GetModelConfig(const std::string &modelName, ModelCo
 }
 
 // Read ROM config
-bool ModelConfigManager::IsModelSupported(const std::string &modelName, ModelConfig &romConfig)
+bool LocalModelConfigManager::IsModelSupported(const std::string &modelName, ModelConfig &romConfig)
 {
     std::lock_guard<std::mutex> lock(mutex_);
     if (romModelConfigs_.empty()) {

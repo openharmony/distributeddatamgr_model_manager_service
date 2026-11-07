@@ -17,11 +17,15 @@
 #include <memory>
 #include <filesystem>
 #include <fstream>
+#include <chrono>
+#include <thread>
+#include <functional>
 
 #include "mms_error_code.h"
 #include "model_download_manager.h"
 #include "model_config_manager.h"
 #include "model_status_manager.h"
+#include "file_utils.h"
 #include "mms_event_subscriber.h"
 #include "wifi_device.h"
 #include "model_download_info.h"
@@ -94,7 +98,7 @@ HWTEST_F(ModelDownloadManagerTest, ConvertConfigToModelInfo_001, TestSize.Level1
     ModelDownloadInfo modelInfo;
     int32_t ret = manager.GetModelUpdateInfo(modelConfig, modelInfo);
 
-    EXPECT_EQ(ret, static_cast<int32_t>(MMSError::E_NULL_POINTER));
+    EXPECT_EQ(ret, static_cast<int32_t>(MMSError::E_MODEL_NOT_SUPPORT));
 }
 
 HWTEST_F(ModelDownloadManagerTest, ConvertConfigToModelInfo_002, TestSize.Level1)
@@ -111,7 +115,7 @@ HWTEST_F(ModelDownloadManagerTest, ConvertConfigToModelInfo_002, TestSize.Level1
     ModelDownloadInfo modelInfo;
     int32_t ret = manager.GetModelUpdateInfo(modelConfig, modelInfo);
 
-    EXPECT_EQ(ret, static_cast<int32_t>(MMSError::E_NULL_POINTER));
+    EXPECT_EQ(ret, static_cast<int32_t>(MMSError::E_MODEL_NOT_SUPPORT));
 }
 
 HWTEST_F(ModelDownloadManagerTest, GetZipFile_001, TestSize.Level1)
@@ -313,7 +317,7 @@ HWTEST_F(ModelDownloadManagerTest, GetModelUpdateInfo_001, TestSize.Level1)
     ModelDownloadInfo info;
     int32_t ret = manager.GetModelUpdateInfo(modelConfig, info);
 
-    EXPECT_EQ(ret, static_cast<int32_t>(MMSError::E_NULL_POINTER));
+    EXPECT_EQ(ret, static_cast<int32_t>(MMSError::E_MODEL_NOT_SUPPORT));
 }
 
 HWTEST_F(ModelDownloadManagerTest, VerifyZipHash_EmptyHash_001, TestSize.Level1)
@@ -416,7 +420,7 @@ HWTEST_F(ModelDownloadManagerTest, ConvertConfigToModelInfo_SpecialChars_001, Te
     ModelDownloadInfo modelInfo;
     int32_t ret = manager.GetModelUpdateInfo(modelConfig, modelInfo);
 
-    EXPECT_EQ(ret, static_cast<int32_t>(MMSError::E_NULL_POINTER));
+    EXPECT_EQ(ret, static_cast<int32_t>(MMSError::E_MODEL_NOT_SUPPORT));
 }
 
 HWTEST_F(ModelDownloadManagerTest, GetModelUpdateInfo_EmptyConfig_001, TestSize.Level1)
@@ -445,7 +449,7 @@ HWTEST_F(ModelDownloadManagerTest, GetModelUpdateInfo_AvailableVersions_001, Tes
     info.SetName("update_info_model");
     int32_t ret = manager.GetModelUpdateInfo(modelConfig, info);
 
-    EXPECT_EQ(ret, static_cast<int32_t>(MMSError::E_NULL_POINTER));
+    EXPECT_EQ(ret, static_cast<int32_t>(MMSError::E_MODEL_NOT_SUPPORT));
 }
 
 HWTEST_F(ModelDownloadManagerTest, GetZipFile_NormalPath_001, TestSize.Level1)
@@ -538,49 +542,6 @@ HWTEST_F(ModelDownloadManagerTest, IsModelCompatible_SystemVersionFail_001, Test
     EXPECT_FALSE(result);
 }
 
-
-HWTEST_F(ModelDownloadManagerTest, ProcessScreenEvent_ScreenOff_WithDownloading_001, TestSize.Level1)
-{
-    ModelDownloadManager& manager = ModelDownloadManager::GetInstance();
-    ModelConfig modelConfig;
-    modelConfig.modelName = "screen_off_model";
-    modelConfig.downloadPath = "/data/download";
-    modelConfig.modelVersionCode = "11100000001";
-
-    manager.AddTaskToQueue(modelConfig);
-    EXPECT_NO_FATAL_FAILURE(manager.ProcessScreenEvent(false));
-}
-
-HWTEST_F(ModelDownloadManagerTest, ProcessScreenEvent_ScreenOn_SCREEN_ON_ONLY_001, TestSize.Level1)
-{
-    ModelDownloadManager& manager = ModelDownloadManager::GetInstance();
-    ModelConfig modelConfig;
-    modelConfig.modelName = "screen_on_only_model";
-    modelConfig.downloadPath = "/data/download";
-    modelConfig.modelVersionCode = "11100000001";
-
-    manager.AddTaskToQueue(modelConfig);
-    EXPECT_NO_FATAL_FAILURE(manager.ProcessScreenEvent(true));
-}
-
-HWTEST_F(ModelDownloadManagerTest, ProcessScreenEvent_ScreenOn_SCREEN_OFF_ONLY_001, TestSize.Level1)
-{
-    ModelDownloadManager& manager = ModelDownloadManager::GetInstance();
-    ModelConfig modelConfig;
-    modelConfig.modelName = "screen_off_only_model";
-    modelConfig.downloadPath = "/data/download";
-    modelConfig.modelVersionCode = "11100000001";
-
-    manager.AddTaskToQueue(modelConfig);
-    EXPECT_NO_FATAL_FAILURE(manager.ProcessScreenEvent(true));
-}
-
-HWTEST_F(ModelDownloadManagerTest, ProcessScreenEvent_NotDownloading_001, TestSize.Level1)
-{
-    ModelDownloadManager& manager = ModelDownloadManager::GetInstance();
-
-    EXPECT_NO_FATAL_FAILURE(manager.ProcessScreenEvent(true));
-}
 
 HWTEST_F(ModelDownloadManagerTest, DownloadCallback_DownloadFail_001, TestSize.Level1)
 {
@@ -840,14 +801,6 @@ HWTEST_F(ModelDownloadManagerTest, GetTargetZipHash_VersionInfoFail_001, TestSiz
     EXPECT_EQ(hash, "");
 }
 
-HWTEST_F(ModelDownloadManagerTest, ProcessScreenEvent_NotDownloading_NoExecute_001, TestSize.Level1)
-{
-    ModelDownloadManager& manager = ModelDownloadManager::GetInstance();
-    manager.isDownloading_ = false;
-
-    EXPECT_NO_FATAL_FAILURE(manager.ProcessScreenEvent(true));
-}
-
 HWTEST_F(ModelDownloadManagerTest, VerifyZipHash_Fail_001, TestSize.Level1)
 {
     ModelDownloadManager& manager = ModelDownloadManager::GetInstance();
@@ -868,10 +821,10 @@ HWTEST_F(ModelDownloadManagerTest, FlushDownloadAndPendingQueue_WithPendingTasks
     modelConfig.modelVersionCode = "11100000001";
 
     manager.AddTaskToQueue(modelConfig);
-    EXPECT_NO_FATAL_FAILURE(manager.FlushDownloadAndPendingQueue(true));
+    EXPECT_NO_FATAL_FAILURE(manager.FlushDownloadAndPendingQueue());
 }
 
-HWTEST_F(ModelDownloadManagerTest, FlushDownloadAndPendingQueue_WithScreenOffTasks_001, TestSize.Level1)
+HWTEST_F(ModelDownloadManagerTest, FlushDownloadAndPendingQueue_TasksStayPending_001, TestSize.Level1)
 {
     ModelDownloadManager& manager = ModelDownloadManager::GetInstance();
     ModelConfig modelConfig;
@@ -880,7 +833,7 @@ HWTEST_F(ModelDownloadManagerTest, FlushDownloadAndPendingQueue_WithScreenOffTas
     modelConfig.modelVersionCode = "11100000001";
 
     manager.AddTaskToQueue(modelConfig);
-    EXPECT_NO_FATAL_FAILURE(manager.FlushDownloadAndPendingQueue(false));
+    EXPECT_NO_FATAL_FAILURE(manager.FlushDownloadAndPendingQueue());
 }
 
 HWTEST_F(ModelDownloadManagerTest, ExecuteNextDownload_WithTaskInQueue_001, TestSize.Level1)
@@ -930,7 +883,7 @@ HWTEST_F(ModelDownloadManagerTest, ConvertConfigToModelInfo_NetworkCellularAndWi
     ModelDownloadInfo modelInfo;
     int32_t ret = manager.GetModelUpdateInfo(modelConfig, modelInfo);
 
-    EXPECT_EQ(ret, static_cast<int32_t>(MMSError::E_NULL_POINTER));
+    EXPECT_EQ(ret, static_cast<int32_t>(MMSError::E_MODEL_NOT_SUPPORT));
 }
  
 HWTEST_F(ModelDownloadManagerTest, ProcessWifiDisConnected_CloudRom_001, TestSize.Level1)
@@ -965,36 +918,6 @@ HWTEST_F(ModelDownloadManagerTest, ProcessWifiDisConnected_Plugin_001, TestSize.
     manager.isDownloading_ = false;
 }
  
-HWTEST_F(ModelDownloadManagerTest, ProcessScreenEvent_CloudRom_001, TestSize.Level1)
-{
-    ModelDownloadManager& manager = ModelDownloadManager::GetInstance();
-    ModelConfig modelConfig;
-    modelConfig.modelName = "cloud_rom_screen_model";
-    modelConfig.downloadPath = "/data/download";
-    modelConfig.modelVersionCode = "11100000001";
-    modelConfig.updateType = UpdateType::CLOUD_ROM;
- 
-    manager.isDownloading_ = true;
-    manager.downloadModelConfig_ = modelConfig;
-    EXPECT_NO_FATAL_FAILURE(manager.ProcessScreenEvent(false));
-    manager.isDownloading_ = false;
-}
- 
-HWTEST_F(ModelDownloadManagerTest, ProcessScreenEvent_Plugin_001, TestSize.Level1)
-{
-    ModelDownloadManager& manager = ModelDownloadManager::GetInstance();
-    ModelConfig modelConfig;
-    modelConfig.modelName = "plugin_screen_model";
-    modelConfig.downloadPath = "/data/download";
-    modelConfig.modelVersionCode = "11100000001";
-    modelConfig.updateType = UpdateType::PLUGIN;
- 
-    manager.isDownloading_ = true;
-    manager.downloadModelConfig_ = modelConfig;
-    EXPECT_NO_FATAL_FAILURE(manager.ProcessScreenEvent(false));
-    manager.isDownloading_ = false;
-}
- 
 HWTEST_F(ModelDownloadManagerTest, FlushDownloadAndPendingQueue_CellularAndWifi_001, TestSize.Level1)
 {
     ModelDownloadManager& manager = ModelDownloadManager::GetInstance();
@@ -1005,7 +928,7 @@ HWTEST_F(ModelDownloadManagerTest, FlushDownloadAndPendingQueue_CellularAndWifi_
     modelConfig.network = NetworkType::NETWORK_WIFI_AND_CELLULAR;
  
     manager.pendingDownloadQueue_[modelConfig.modelName] = modelConfig;
-    EXPECT_NO_FATAL_FAILURE(manager.FlushDownloadAndPendingQueue(true));
+    EXPECT_NO_FATAL_FAILURE(manager.FlushDownloadAndPendingQueue());
 }
  
 HWTEST_F(ModelDownloadManagerTest, ProcessDownloadSuccess_CloudRom_001, TestSize.Level1)
@@ -1108,7 +1031,7 @@ HWTEST_F(ModelDownloadManagerTest, FlushDownloadAndPendingQueue_WifiOnly_001, Te
     modelConfig.network = NetworkType::NETWORK_ONLY_WIFI;
  
     manager.pendingDownloadQueue_[modelConfig.modelName] = modelConfig;
-    EXPECT_NO_FATAL_FAILURE(manager.FlushDownloadAndPendingQueue(true));
+    EXPECT_NO_FATAL_FAILURE(manager.FlushDownloadAndPendingQueue());
 }
  
 HWTEST_F(ModelDownloadManagerTest, ProcessDownloadSuccess_CloudRom_NoCopyModel_001, TestSize.Level1)
@@ -1173,20 +1096,6 @@ HWTEST_F(ModelDownloadManagerTest, CommEventCallback_Default_001, TestSize.Level
     EXPECT_NO_FATAL_FAILURE(manager.CommEventCallback(static_cast<MmsCommonEvent>(99)));
 }
 
-HWTEST_F(ModelDownloadManagerTest, CommEventCallback_ScreenOff_ViaEventManager_001, TestSize.Level1)
-{
-    ModelDownloadManager& manager = ModelDownloadManager::GetInstance();
-    manager.isDownloading_ = false;
-    MmsCommonEventManager::GetInstance().OnReceiveEventInner(MmsCommonEvent::EVENT_SCREEN_OFF);
-}
-
-HWTEST_F(ModelDownloadManagerTest, CommEventCallback_ScreenOn_ViaEventManager_001, TestSize.Level1)
-{
-    ModelDownloadManager& manager = ModelDownloadManager::GetInstance();
-    manager.isDownloading_ = false;
-    MmsCommonEventManager::GetInstance().OnReceiveEventInner(MmsCommonEvent::EVENT_SCREEN_ON);
-}
-
 HWTEST_F(ModelDownloadManagerTest, ProcessWifiConnected_001, TestSize.Level1)
 {
     ModelDownloadManager& manager = ModelDownloadManager::GetInstance();
@@ -1207,38 +1116,6 @@ HWTEST_F(ModelDownloadManagerTest, ProcessWifiDisConnected_NotWifiNetwork_001, T
     manager.downloadModelConfig_.network = NetworkType::NETWORK_ONLY_WIFI;
     manager.downloadModelConfig_.modelName = "wifi_not_wifi_net";
     EXPECT_NO_FATAL_FAILURE(manager.ProcessWifiDisConnected());
-}
-
-HWTEST_F(ModelDownloadManagerTest, ProcessScreenEvent_Installing_001, TestSize.Level1)
-{
-    ModelDownloadManager& manager = ModelDownloadManager::GetInstance();
-    manager.isDownloading_ = true;
-    manager.downloadModelConfig_.modelName = "screen_installing";
-    ModelStatusManager::GetInstance().SetModelStatus("screen_installing", ModelStatus::DOWNLOADING);
-    ModelStatusManager::GetInstance().SetModelStatus("screen_installing", ModelStatus::INSTALLING);
-    MmsCommonEventManager::GetInstance().isScreenOn_ = true;
-    EXPECT_NO_FATAL_FAILURE(manager.ProcessScreenEvent(true));
-}
-
-HWTEST_F(ModelDownloadManagerTest, ProcessScreenEvent_Copying_001, TestSize.Level1)
-{
-    ModelDownloadManager& manager = ModelDownloadManager::GetInstance();
-    manager.isDownloading_ = true;
-    manager.downloadModelConfig_.modelName = "screen_copying";
-    ModelStatusManager::GetInstance().SetModelStatus("screen_copying", ModelStatus::DOWNLOADING);
-    ModelStatusManager::GetInstance().SetModelStatus("screen_copying", ModelStatus::COPYING);
-    MmsCommonEventManager::GetInstance().isScreenOn_ = true;
-    EXPECT_NO_FATAL_FAILURE(manager.ProcessScreenEvent(true));
-}
-
-HWTEST_F(ModelDownloadManagerTest, ProcessScreenEvent_CheckScreenState_True_001, TestSize.Level1)
-{
-    ModelDownloadManager& manager = ModelDownloadManager::GetInstance();
-    manager.isDownloading_ = true;
-    manager.downloadModelConfig_.modelName = "screen_state_true";
-    ModelStatusManager::GetInstance().SetModelStatus("screen_state_true", ModelStatus::DOWNLOADING);
-    MmsCommonEventManager::GetInstance().isScreenOn_ = true;
-    EXPECT_NO_FATAL_FAILURE(manager.ProcessScreenEvent(true));
 }
 
 HWTEST_F(ModelDownloadManagerTest, ProcessDownloadOver_NullCallback_001, TestSize.Level1)
@@ -1527,21 +1404,11 @@ HWTEST_F(ModelDownloadManagerTest, ProcessWifiDisConnected_PauseFail_001, TestSi
     EXPECT_NO_FATAL_FAILURE(manager.ProcessWifiDisConnected());
 }
 
-HWTEST_F(ModelDownloadManagerTest, ProcessScreenEvent_PauseFail_001, TestSize.Level1)
-{
-    ModelDownloadManager& manager = ModelDownloadManager::GetInstance();
-    manager.isDownloading_ = true;
-    manager.downloadModelConfig_.modelName = "screen_pause_fail";
-    ModelStatusManager::GetInstance().SetModelStatus("screen_pause_fail", ModelStatus::DOWNLOADING);
-    MmsCommonEventManager::GetInstance().isScreenOn_ = false;
-    EXPECT_NO_FATAL_FAILURE(manager.ProcessScreenEvent(false));
-}
-
 HWTEST_F(ModelDownloadManagerTest, FlushDownloadAndPendingQueue_Empty_001, TestSize.Level1)
 {
     ModelDownloadManager& manager = ModelDownloadManager::GetInstance();
     manager.pendingDownloadQueue_.clear();
-    EXPECT_NO_FATAL_FAILURE(manager.FlushDownloadAndPendingQueue(true));
+    EXPECT_NO_FATAL_FAILURE(manager.FlushDownloadAndPendingQueue());
 }
 
 HWTEST_F(ModelDownloadManagerTest, FlushDownloadAndPendingQueue_MoveToDownload_001, TestSize.Level1)
@@ -1555,8 +1422,7 @@ HWTEST_F(ModelDownloadManagerTest, FlushDownloadAndPendingQueue_MoveToDownload_0
     config.modelVersionCode = "11100000001";
     config.network = NetworkType::NETWORK_ONLY_WIFI;
     manager.pendingDownloadQueue_[config.modelName] = config;
-    MmsCommonEventManager::GetInstance().isScreenOn_ = true;
-    EXPECT_NO_FATAL_FAILURE(manager.FlushDownloadAndPendingQueue(true));
+    EXPECT_NO_FATAL_FAILURE(manager.FlushDownloadAndPendingQueue());
 }
 
 HWTEST_F(ModelDownloadManagerTest, DownloadCallback_DownloadStart_001, TestSize.Level1)
@@ -1894,149 +1760,208 @@ HWTEST_F(ModelDownloadManagerTest, RegisterModelAutoUpgrade_002, TestSize.Level1
     EXPECT_NO_FATAL_FAILURE(manager.RegisterModelAutoUpgrade(config));
 }
 
-HWTEST_F(ModelDownloadManagerTest, ApplyHttpsVersion_NotInstalled_001, TestSize.Level1)
+HWTEST_F(ModelDownloadManagerTest, ApplyResolvedVersion_NotInstalled_001, TestSize.Level1)
 {
-    ModelDownloadManager& manager = ModelDownloadManager::GetInstance();
     ModelConfig config;
     config.modelName = "https_not_installed";
     config.otaPath = "/data/service/el1/public/dcas_service/models/" + config.modelName;
-    config.installedVersion = "v0_0";
-    config.modelVersionCode = "v2_0";
+    config.installedVersion = "v0.0.0";
+    config.modelVersionCode = "v2.0.0";
 
     ModelVersionInfo latest;
-    latest.pluginVersionCode = "v2_0";
+    latest.pluginVersionCode = "v2.0.0";
     latest.pluginChecksum = "abc123";
-    latest.pluginPackageUrl = "https://example.com/v2_0/pkg.zip";
 
-    EXPECT_TRUE(manager.ApplyHttpsVersion(config, latest));
-    EXPECT_EQ(config.modelVersionCode, "v2_0");
+    EXPECT_TRUE(HttpDownloadAdapter::GetInstance().ApplyResolvedVersion(config, latest));
+    EXPECT_EQ(config.modelVersionCode, "v2.0.0");
     EXPECT_EQ(config.downloadChecksum, "abc123");
-    EXPECT_EQ(config.downloadUrl, "https://example.com/v2_0/pkg.zip");
+    // Install directory uses underscores.
+    EXPECT_NE(config.downloadPath.find("v2_0_0"), std::string::npos);
 }
 
-HWTEST_F(ModelDownloadManagerTest, ApplyHttpsVersion_SameMajorNewer_001, TestSize.Level1)
+HWTEST_F(ModelDownloadManagerTest, ApplyResolvedVersion_SameMajorNewer_001, TestSize.Level1)
 {
-    ModelDownloadManager& manager = ModelDownloadManager::GetInstance();
     ModelConfig config;
     config.modelName = "https_same_major_newer";
     config.otaPath = "/data/service/el1/public/dcas_service/models/" + config.modelName;
-    config.installedVersion = "v2_0";
-    config.modelVersionCode = "v2_1";
+    config.installedVersion = "v2.0.0";
+    config.modelVersionCode = "v2.1.0";
 
     ModelVersionInfo latest;
-    latest.pluginVersionCode = "v2_1";
+    latest.pluginVersionCode = "v2.1.0";
 
-    EXPECT_TRUE(manager.ApplyHttpsVersion(config, latest));
-    EXPECT_EQ(config.modelVersionCode, "v2_1");
+    EXPECT_TRUE(HttpDownloadAdapter::GetInstance().ApplyResolvedVersion(config, latest));
+    EXPECT_EQ(config.modelVersionCode, "v2.1.0");
 }
 
-HWTEST_F(ModelDownloadManagerTest, ApplyHttpsVersion_SameMajorEqual_001, TestSize.Level1)
+HWTEST_F(ModelDownloadManagerTest, ApplyResolvedVersion_SameMajorNewerPatch_001, TestSize.Level1)
 {
-    ModelDownloadManager& manager = ModelDownloadManager::GetInstance();
+    ModelConfig config;
+    config.modelName = "https_same_major_newer_patch";
+    config.otaPath = "/data/service/el1/public/dcas_service/models/" + config.modelName;
+    config.installedVersion = "v2.1.0";
+    config.modelVersionCode = "v2.1.3";
+
+    ModelVersionInfo latest;
+    latest.pluginVersionCode = "v2.1.3";
+
+    EXPECT_TRUE(HttpDownloadAdapter::GetInstance().ApplyResolvedVersion(config, latest));
+    EXPECT_EQ(config.modelVersionCode, "v2.1.3");
+}
+
+HWTEST_F(ModelDownloadManagerTest, ApplyResolvedVersion_SameMajorEqual_001, TestSize.Level1)
+{
     ModelConfig config;
     config.modelName = "https_same_major_equal";
     config.otaPath = "/data/service/el1/public/dcas_service/models/" + config.modelName;
-    config.installedVersion = "v2_0";
-    config.modelVersionCode = "v2_0";
+    config.installedVersion = "v2.0.0";
+    config.modelVersionCode = "v2.0.0";
 
     ModelVersionInfo latest;
-    latest.pluginVersionCode = "v2_0";
+    latest.pluginVersionCode = "v2.0.0";
     latest.pluginChecksum = "should_not_apply";
 
-    EXPECT_FALSE(manager.ApplyHttpsVersion(config, latest));
-    EXPECT_EQ(config.modelVersionCode, "v2_0");
+    EXPECT_FALSE(HttpDownloadAdapter::GetInstance().ApplyResolvedVersion(config, latest));
+    EXPECT_EQ(config.modelVersionCode, "v2.0.0");
     EXPECT_TRUE(config.downloadChecksum.empty());
 }
 
-HWTEST_F(ModelDownloadManagerTest, ApplyHttpsVersion_SameMajorOlder_001, TestSize.Level1)
+HWTEST_F(ModelDownloadManagerTest, ApplyResolvedVersion_SameMajorOlder_001, TestSize.Level1)
 {
-    ModelDownloadManager& manager = ModelDownloadManager::GetInstance();
     ModelConfig config;
     config.modelName = "https_same_major_older";
     config.otaPath = "/data/service/el1/public/dcas_service/models/" + config.modelName;
-    config.installedVersion = "v2_1";
-    config.modelVersionCode = "v2_0";
+    config.installedVersion = "v2.1.0";
+    config.modelVersionCode = "v2.0.0";
 
     ModelVersionInfo latest;
-    latest.pluginVersionCode = "v2_0";
+    latest.pluginVersionCode = "v2.0.0";
 
-    EXPECT_FALSE(manager.ApplyHttpsVersion(config, latest));
-    EXPECT_EQ(config.modelVersionCode, "v2_0");
+    EXPECT_FALSE(HttpDownloadAdapter::GetInstance().ApplyResolvedVersion(config, latest));
+    EXPECT_EQ(config.modelVersionCode, "v2.0.0");
 }
 
-HWTEST_F(ModelDownloadManagerTest, ApplyHttpsVersion_CrossMajorNewer_001, TestSize.Level1)
+HWTEST_F(ModelDownloadManagerTest, ApplyResolvedVersion_CrossMajorNewer_001, TestSize.Level1)
 {
-    ModelDownloadManager& manager = ModelDownloadManager::GetInstance();
     ModelConfig config;
     config.modelName = "https_cross_major_newer";
     config.otaPath = "/data/service/el1/public/dcas_service/models/" + config.modelName;
-    config.installedVersion = "v2_0";
-    config.modelVersionCode = "v3_0";
+    config.installedVersion = "v2.0.0";
+    config.modelVersionCode = "v3.0.0";
 
     ModelVersionInfo latest;
-    latest.pluginVersionCode = "v3_0";
+    latest.pluginVersionCode = "v3.0.0";
 
     // Explicit cross-major download is allowed.
-    EXPECT_TRUE(manager.ApplyHttpsVersion(config, latest));
-    EXPECT_EQ(config.modelVersionCode, "v3_0");
+    EXPECT_TRUE(HttpDownloadAdapter::GetInstance().ApplyResolvedVersion(config, latest));
+    EXPECT_EQ(config.modelVersionCode, "v3.0.0");
 }
 
-HWTEST_F(ModelDownloadManagerTest, ApplyHttpsVersion_CrossMajorOlder_001, TestSize.Level1)
+HWTEST_F(ModelDownloadManagerTest, ApplyResolvedVersion_CrossMajorOlder_001, TestSize.Level1)
 {
-    ModelDownloadManager& manager = ModelDownloadManager::GetInstance();
     ModelConfig config;
     config.modelName = "https_cross_major_older";
     config.otaPath = "/data/service/el1/public/dcas_service/models/" + config.modelName;
-    config.installedVersion = "v3_0";
-    config.modelVersionCode = "v2_0";
+    config.installedVersion = "v3.0.0";
+    config.modelVersionCode = "v2.0.0";
 
     ModelVersionInfo latest;
-    latest.pluginVersionCode = "v2_0";
+    latest.pluginVersionCode = "v2.0.0";
 
-    EXPECT_FALSE(manager.ApplyHttpsVersion(config, latest));
+    EXPECT_FALSE(HttpDownloadAdapter::GetInstance().ApplyResolvedVersion(config, latest));
 }
 
-HWTEST_F(ModelDownloadManagerTest, ApplyHttpsVersion_NoDescriptorLocalTarget_001, TestSize.Level1)
+HWTEST_F(ModelDownloadManagerTest, ApplyResolvedVersion_NoDescriptorLocalTarget_001, TestSize.Level1)
 {
-    ModelDownloadManager& manager = ModelDownloadManager::GetInstance();
     ModelConfig config;
     config.modelName = "https_no_descriptor";
     config.otaPath = "/data/service/el1/public/dcas_service/models/" + config.modelName;
-    config.installedVersion = "v1_0";
-    config.modelVersionCode = "v1_2";
+    config.installedVersion = "v1.0.0";
+    config.modelVersionCode = "v1.2.0";
 
     // version.json could not be resolved: fall back to the target derived from
     // the local support list, still gated against the installed baseline.
     ModelVersionInfo latest;
-    EXPECT_TRUE(manager.ApplyHttpsVersion(config, latest));
-    EXPECT_EQ(config.modelVersionCode, "v1_2");
+    EXPECT_TRUE(HttpDownloadAdapter::GetInstance().ApplyResolvedVersion(config, latest));
+    EXPECT_EQ(config.modelVersionCode, "v1.2.0");
 }
 
-HWTEST_F(ModelDownloadManagerTest, ApplyHttpsVersion_NoDescriptorNotDue_001, TestSize.Level1)
+HWTEST_F(ModelDownloadManagerTest, ApplyResolvedVersion_NoDescriptorNotDue_001, TestSize.Level1)
 {
-    ModelDownloadManager& manager = ModelDownloadManager::GetInstance();
     ModelConfig config;
     config.modelName = "https_no_descriptor_not_due";
     config.otaPath = "/data/service/el1/public/dcas_service/models/" + config.modelName;
-    config.installedVersion = "v2_0";
-    config.modelVersionCode = "v2_0";
+    config.installedVersion = "v2.0.0";
+    config.modelVersionCode = "v2.0.0";
 
     ModelVersionInfo latest;
-    EXPECT_FALSE(manager.ApplyHttpsVersion(config, latest));
+    EXPECT_FALSE(HttpDownloadAdapter::GetInstance().ApplyResolvedVersion(config, latest));
 }
 
-HWTEST_F(ModelDownloadManagerTest, ApplyHttpsVersion_InvalidDescriptor_001, TestSize.Level1)
+HWTEST_F(ModelDownloadManagerTest, ApplyResolvedVersion_InvalidDescriptor_001, TestSize.Level1)
 {
-    ModelDownloadManager& manager = ModelDownloadManager::GetInstance();
     ModelConfig config;
     config.modelName = "https_invalid_descriptor";
     config.otaPath = "/data/service/el1/public/dcas_service/models/" + config.modelName;
-    config.installedVersion = "v1_0";
-    config.modelVersionCode = "v1_2";
+    config.installedVersion = "v1.0.0";
+    config.modelVersionCode = "v1.2.0";
 
     ModelVersionInfo latest;
     latest.pluginVersionCode = "not-a-version";
-    EXPECT_FALSE(manager.ApplyHttpsVersion(config, latest));
+    EXPECT_FALSE(HttpDownloadAdapter::GetInstance().ApplyResolvedVersion(config, latest));
+}
+
+namespace {
+constexpr auto CLEANUP_WAIT_STEP = std::chrono::milliseconds(100);
+constexpr auto CLEANUP_WAIT_LIMIT = std::chrono::seconds(15);
+
+// Polls until the predicate holds or the 15s budget (the cleanup task is
+// scheduled with a 10s ffrt delay) is exhausted.
+bool WaitForCleanup(const std::function<bool()> &predicate)
+{
+    auto deadline = std::chrono::steady_clock::now() + CLEANUP_WAIT_LIMIT;
+    while (std::chrono::steady_clock::now() < deadline) {
+        if (predicate()) {
+            return true;
+        }
+        std::this_thread::sleep_for(CLEANUP_WAIT_STEP);
+    }
+    return predicate();
+}
+}  // namespace
+
+HWTEST_F(ModelDownloadManagerTest, ScheduleOldMinorCleanup_SameMajorPatch_001, TestSize.Level1)
+{
+    ModelDownloadManager& manager = ModelDownloadManager::GetInstance();
+    path modelDir = tempDir_ / ("mms_cleanup_patch_" +
+                                std::to_string(std::chrono::steady_clock::now().time_since_epoch().count()));
+    // Same-major older patch (minor equal, patch smaller): must be removed.
+    path v120 = modelDir / "v1_2_0";
+    // Same-major older minor: must be removed.
+    path v110 = modelDir / "v1_1_0";
+    // Different major: must be kept.
+    path v200 = modelDir / "v2_0_0";
+    // Not a version directory: must be ignored.
+    path otherDir = modelDir / "not_a_version";
+    for (const auto &dir : {v120, v110, v200, otherDir}) {
+        create_directories(dir);
+        std::ofstream marker(dir / "marker");
+        marker << "x";
+        marker.close();
+    }
+
+    ModelVersion installed = ParseModelVersion("v1.2.1");
+    ASSERT_TRUE(installed.valid);
+    manager.ScheduleOldMinorCleanup(FileUtils::NormalizePath(modelDir.string()), installed);
+
+    bool cleaned = WaitForCleanup([&v120, &v110]() { return !exists(v120) && !exists(v110); });
+    EXPECT_TRUE(cleaned);
+    // The newer-patch install directory itself is not created here, and the
+    // other-major / non-version directories must survive.
+    EXPECT_TRUE(exists(v200));
+    EXPECT_TRUE(exists(otherDir));
+
+    remove_all(modelDir);
 }
 
 }  // namespace ModelManagerService

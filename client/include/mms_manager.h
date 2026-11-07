@@ -62,7 +62,7 @@ private:
     void ResetMmsProxy(const sptr<IRemoteObject> &remoteObject);
     void SubscribeMmsStatusEvent();
     void CommEventCallback(const MmsCommonEvent &event);
-    void ProcessDownLoadWithScreen(bool isScreenOn);
+    void ResumeTriggerDownloads(const std::string &reason);
     void ProcessWifiConnected();
 
     class MMSRecipient : public IRemoteObject::DeathRecipient {
@@ -86,7 +86,6 @@ private:
     OnServerDeathCallback callback_ = nullptr;
     std::map<std::string, ClientModelInfo> downloadInfo_;
     std::atomic<bool> isSubscribeSa_ = false;
-    std::atomic<bool> isScreenOn_ = false;
     std::atomic<bool> isDestroying_ = false;
 };
 } // namespace ModelManagerService

@@ -15,7 +15,9 @@
     ],
     "hisysevent_config": [],
     "syscap": [],
-    "features": [],
+    "features": [
+      "model_manager_service_enable_cloud_config"
+    ],
     "rom": "",
     "ram": "",
     "deps": {
@@ -37,7 +39,6 @@
         "json",
         "libxml2",
         "openssl",
-        "power_manager",
         "preferences",
         "safwk",
         "samgr",
@@ -59,7 +60,7 @@
         "service_group": [
           "//foundation/distributeddatamgr/model_manager_service/etc/init:dcas_service.cfg",
           "//foundation/distributeddatamgr/model_manager_service/etc/sa_profile:dcas_service_sa_profile",
-          "//foundation/distributeddatamgr/model_manager_service/etc/cloud_config:mms_cloud_server.json",
+          "//foundation/distributeddatamgr/model_manager_service/etc/cloud_config:mms_cloud_server_config",
           "//foundation/distributeddatamgr/model_manager_service/services:mms_service"
         ]
       },
@@ -71,7 +72,7 @@
         "//foundation/distributeddatamgr/model_manager_service/client:mms_client",
         "//foundation/distributeddatamgr/model_manager_service/etc/init:dcas_service.cfg",
         "//foundation/distributeddatamgr/model_manager_service/etc/sa_profile:dcas_service_sa_profile",
-        "//foundation/distributeddatamgr/model_manager_service/etc/cloud_config:mms_cloud_server.json"
+        "//foundation/distributeddatamgr/model_manager_service/etc/cloud_config:mms_cloud_server_config"
       ],
       "inner_kits": [
         {

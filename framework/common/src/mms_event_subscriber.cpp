@@ -16,14 +16,11 @@
 
 #include "mms_error_code.h"
 #include "os_account_manager.h"
-#include "power_mgr_client.h"
 #include "wifi_msg.h"
 
 namespace OHOS {
 namespace ModelManagerService {
 
-static const std::string SCREEN_OFF_TASK = "mms_screen_off_task";
-static const std::string SCREEN_ON_TASK = "mms_screen_on_task";
 static const std::string WIFI_STATE_TASK = "mms_wifi_state_task";
 static const std::string USER_SWITCH_TASK = "mms_user_switch_task";
 static constexpr int32_t DELAY_TIME = 1;  // 1ms
@@ -47,19 +44,7 @@ MmsCommonEvent GetWifiStateEvent(int32_t code)
 void MmsSubscriber::OnReceiveEvent(const EventFwk::CommonEventData &data)
 {
     std::string action = data.GetWant().GetAction();
-    if (action == EventFwk::CommonEventSupport::COMMON_EVENT_SCREEN_OFF) {
-        MMSTimer::GetInstance().CancelTimer(SCREEN_ON_TASK);
-        auto task = [](const std::string &) {
-            MmsCommonEventManager::GetInstance().OnReceiveEventInner(MmsCommonEvent::EVENT_SCREEN_OFF);
-        };
-        MMSTimer::GetInstance().StartTimer(SCREEN_OFF_TASK, DELAY_TIME, task);
-    } else if (action == EventFwk::CommonEventSupport::COMMON_EVENT_SCREEN_ON) {
-        MMSTimer::GetInstance().CancelTimer(SCREEN_OFF_TASK);
-        auto task = [](const std::string &) {
-            MmsCommonEventManager::GetInstance().OnReceiveEventInner(MmsCommonEvent::EVENT_SCREEN_ON);
-        };
-        MMSTimer::GetInstance().StartTimer(SCREEN_ON_TASK, DELAY_TIME, task);
-    } else if (action == EventFwk::CommonEventSupport::COMMON_EVENT_WIFI_CONN_STATE) {
+    if (action == EventFwk::CommonEventSupport::COMMON_EVENT_WIFI_CONN_STATE) {
         int32_t code = data.GetCode();
         MmsCommonEvent wifiEvent = GetWifiStateEvent(code);
         auto task = [wifiEvent](const std::string &) {
@@ -87,11 +72,6 @@ MmsCommonEventManager::~MmsCommonEventManager()
 {
     UnSubscribe();
     eventCallbacks_.clear();
-}
-
-bool MmsCommonEventManager::IsScreenOn()
-{
-    return isScreenOn_.load();
 }
 
 int32_t MmsCommonEventManager::GetActiveUserId()
@@ -129,8 +109,6 @@ void MmsCommonEventManager::Subscribe()
 {
     std::lock_guard<std::mutex> lock(callbackMutex_);
     EventFwk::MatchingSkills matchingSkills;
-    matchingSkills.AddEvent(EventFwk::CommonEventSupport::COMMON_EVENT_SCREEN_OFF);
-    matchingSkills.AddEvent(EventFwk::CommonEventSupport::COMMON_EVENT_SCREEN_ON);
     matchingSkills.AddEvent(EventFwk::CommonEventSupport::COMMON_EVENT_WIFI_CONN_STATE);
     matchingSkills.AddEvent(EventFwk::CommonEventSupport::COMMON_EVENT_USER_SWITCHED);
     EventFwk::CommonEventSubscribeInfo subscribeInfo(matchingSkills);
@@ -138,25 +116,11 @@ void MmsCommonEventManager::Subscribe()
     instance_ = std::make_shared<MmsSubscriber>(subscribeInfo);
 
     if (!EventFwk::CommonEventManager::SubscribeCommonEvent(instance_)) {
-        MMS_LOGE("Subscribe common event failed, retry without user_switched");
-        EventFwk::MatchingSkills fallbackSkills;
-        fallbackSkills.AddEvent(EventFwk::CommonEventSupport::COMMON_EVENT_SCREEN_OFF);
-        fallbackSkills.AddEvent(EventFwk::CommonEventSupport::COMMON_EVENT_SCREEN_ON);
-        fallbackSkills.AddEvent(EventFwk::CommonEventSupport::COMMON_EVENT_WIFI_CONN_STATE);
-        fallbackSkills.AddEvent(EventFwk::CommonEventSupport::COMMON_EVENT_USER_SWITCHED);
-        EventFwk::CommonEventSubscribeInfo fallbackInfo(fallbackSkills);
-        instance_ = std::make_shared<MmsSubscriber>(fallbackInfo);
-        if (!EventFwk::CommonEventManager::SubscribeCommonEvent(instance_)) {
-            MMS_LOGE("Subscribe screen event failed");
-            instance_ = nullptr;
-            return;
-        }
+        MMS_LOGE("Subscribe common event failed");
+        instance_ = nullptr;
+        return;
     }
     MMS_LOGI("Successfully subscribed to common events");
-
-    bool currentScreenState = PowerMgr::PowerMgrClient::GetInstance().IsScreenOn();
-    isScreenOn_.store(currentScreenState);
-    MMS_LOGI("Init screen state: %{public}s", currentScreenState ? "ON" : "OFF");
 
     std::vector<int32_t> ids;
     auto errCode = AccountSA::OsAccountManager::QueryActiveOsAccountIds(ids);
@@ -178,20 +142,6 @@ void MmsCommonEventManager::UnSubscribe()
 
 void MmsCommonEventManager::OnReceiveEventInner(const MmsCommonEvent &event)
 {
-    switch (event) {
-        case MmsCommonEvent::EVENT_SCREEN_OFF:
-            isScreenOn_.store(false);
-            MMS_LOGI("Mms receive SCREEN_OFF");
-            break;
-        case MmsCommonEvent::EVENT_SCREEN_ON:
-            isScreenOn_.store(true);
-            MMS_LOGI("Mms receive SCREEN_ON");
-            break;
-        case MmsCommonEvent::EVENT_USER_SWITCHED:
-            break;
-        default:
-            break;
-    }
     std::vector<EventCallbackFunc> callbacks;
     {
         std::lock_guard<std::mutex> lock(callbackMutex_);

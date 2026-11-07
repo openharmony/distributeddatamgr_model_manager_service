@@ -44,8 +44,6 @@ struct ModelVersionInfo {
     std::string pluginVersionCode;
     std::string pluginVersionId;
     std::string pluginChecksum;
-    // Direct download URL of the package returned by the cloud descriptor.
-    std::string pluginPackageUrl;
     uint64_t pluginPackageSize = 0;
 };
 
@@ -85,10 +83,16 @@ struct ModelUpdateCallbackInfo {
 
 using ModelDownloadCallback = std::function<void(const ModelUpdateCallbackInfo& info)>;
 
+// Pure download/install lifecycle boundary. It is intentionally independent
+// of IModelConfigManager: configuration management and downloading are two
+// separate selection dimensions (config backend by cloud server descriptor,
+// download backend by vendor adapter SO). A concrete implementation, such as
+// the built-in HttpDownloadAdapter, may implement both interfaces.
 class IModelDownloadAdapter {
 public:
     virtual ~IModelDownloadAdapter() = default;
-    // Unified methods (9), dispatched by config.updateType internally
+
+    // ---- Download lifecycle (dispatched by config.updateType internally) ----
     virtual int32_t CheckModelInfo(ModelConfig &config, std::vector<ModelVersionInfo> &versions) = 0;
     virtual int32_t Download(const ModelConfig &config, const ModelDownloadCallback &callback) = 0;
     virtual int32_t Pause(const ModelConfig &config) = 0;

@@ -41,12 +41,9 @@ MMSManager::MMSManager()
         MMSManager::GetInstance().CommEventCallback(event);
     };
     MmsCommonEventManager::GetInstance().Subscribe();
-    MmsCommonEventManager::GetInstance().RegisterEvent(MmsCommonEvent::EVENT_SCREEN_OFF, callback);
-    MmsCommonEventManager::GetInstance().RegisterEvent(MmsCommonEvent::EVENT_SCREEN_ON, callback);
     MmsCommonEventManager::GetInstance().RegisterEvent(MmsCommonEvent::EVENT_WIFI_CONNECTED, callback);
     MmsCommonEventManager::GetInstance().RegisterEvent(MmsCommonEvent::EVENT_WIFI_DISCONNECTED, callback);
     MmsCommonEventManager::GetInstance().RegisterEvent(MmsCommonEvent::EVENT_USER_SWITCHED, callback);
-    isScreenOn_.store(MmsCommonEventManager::GetInstance().IsScreenOn());
 }
 
 MMSManager::~MMSManager()
@@ -60,14 +57,6 @@ MMSManager::~MMSManager()
 void MMSManager::CommEventCallback(const MmsCommonEvent &event)
 {
     switch (event) {
-        case MmsCommonEvent::EVENT_SCREEN_OFF:
-            MMS_LOGI("Sdk process screen off event");
-            ProcessDownLoadWithScreen(false);
-            break;
-        case MmsCommonEvent::EVENT_SCREEN_ON:
-            MMS_LOGI("Sdk process screen on event");
-            ProcessDownLoadWithScreen(true);
-            break;
         case MmsCommonEvent::EVENT_WIFI_CONNECTED:
             MMS_LOGI("DownLoad process wifi connect event");
             ProcessWifiConnected();
@@ -87,70 +76,48 @@ void MMSManager::CommEventCallback(const MmsCommonEvent &event)
 
 void MMSManager::ProcessWifiConnected()
 {
-    bool isScreenOn = MmsCommonEventManager::GetInstance().IsScreenOn();
-    ProcessDownLoadWithScreen(isScreenOn);
+    // SDK no longer does screen on/off management; Wi-Fi reconnect resumes the
+    // triggered downloads directly.
+    ResumeTriggerDownloads("wifi");
 }
 
 void MMSManager::ProcessSwitched()
 {
-    std::lock_guard<std::mutex> lock(proxyMutex_);
-    int32_t activeUserId = MmsCommonEventManager::GetInstance().GetActiveUserId();
-    for (auto &pair : downloadInfo_) {
-        ClientModelInfo &info = pair.second;
-        if (!info.isTriggerDownload) {
-            continue;
-        }
-        if (info.userId != ERROR_USERID && info.userId != activeUserId) {
-            MMS_LOGI("User switched, skip (userId mismatch): %{public}s",
-                info.modelInfo.GetName().c_str());
-            continue;
-        }
-        ModelDownloadInfo modelInfo = info.modelInfo;
-        auto task = [modelInfo](const std::string &name) {
-            int32_t ret = MMSClient::GetInstance().Download(modelInfo);
-            if (ret != static_cast<int32_t>(MMSError::E_OK)) {
-                MMS_LOGW("SDK Process switched, Download: %{public}s failed",
-                    modelInfo.GetName().c_str());
-                return;
-            }
-            MMS_LOGI("SDK resume after switch success");
-        };
-        std::string taskName = MMS_CLIENT_RESUME_TASK + ":switch:" + info.modelInfo.GetName();
-        MMSTimer::GetInstance().StartTimer(taskName, SHORT_TIME, task);
-    }
+    ResumeTriggerDownloads("switch");
 }
 
-void MMSManager::ProcessDownLoadWithScreen(bool isScreenOn)
+// Resumes all triggered downloads belonging to the active user. Used after a
+// Wi-Fi reconnect and a user switch. The SDK no longer manages screen on/off.
+void MMSManager::ResumeTriggerDownloads(const std::string &reason)
 {
     std::lock_guard<std::mutex> lock(proxyMutex_);
-    isScreenOn_.store(isScreenOn);
     if (mmsProxy_ != nullptr) {
-        MMS_LOGI("Mms service live, no need process screen event");
+        MMS_LOGI("Mms service live, no need process %{public}s event", reason.c_str());
         return;
     }
 
     int32_t activeUserId = MmsCommonEventManager::GetInstance().GetActiveUserId();
-    for (const auto& pair : downloadInfo_) {
-        ClientModelInfo info = pair.second;
+    for (const auto &pair : downloadInfo_) {
+        const ClientModelInfo &info = pair.second;
         if (!info.isTriggerDownload) {
             MMS_LOGI("SDK no need process download");
             continue;
         }
         if (info.userId != ERROR_USERID && info.userId != activeUserId) {
-            MMS_LOGI("Screen event skip (userId mismatch): %{public}s", info.modelInfo.GetName().c_str());
+            MMS_LOGI("Resume skip (userId mismatch): %{public}s", info.modelInfo.GetName().c_str());
             continue;
         }
         ModelDownloadInfo modelInfo = info.modelInfo;
-        // Start async task to resume
-        auto task = [modelInfo](const std::string &name) {
+        auto task = [modelInfo, reason](const std::string &name) {
             int32_t ret = MMSClient::GetInstance().Download(modelInfo);
             if (ret != static_cast<int32_t>(MMSError::E_OK)) {
-                MMS_LOGW("SDK Process screen event, Download: %{public}s failed", modelInfo.GetName().c_str());
+                MMS_LOGW("SDK %{public}s resume, Download: %{public}s failed",
+                    reason.c_str(), modelInfo.GetName().c_str());
                 return;
             }
             MMS_LOGI("SDK resume success");
         };
-        std::string taskName = MMS_CLIENT_RESUME_TASK + ":screen:" + info.modelInfo.GetName();
+        std::string taskName = MMS_CLIENT_RESUME_TASK + ":" + reason + ":" + info.modelInfo.GetName();
         MMSTimer::GetInstance().StartTimer(taskName, SHORT_TIME, task);
     }
 }

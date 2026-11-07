@@ -62,6 +62,10 @@ ModelConfigManager &ModelConfigManager::GetInstance()
     return instance;
 }
 
+// Mock targets do not compile the real facade (model_config_manager.cpp) and
+// never use active_ routing; provide an empty definition to satisfy linking.
+ModelConfigManager::ModelConfigManager() {}
+
 int32_t ModelConfigManager::InitModelConfig()
 {
     if (auto mock = ModelConfigManagerMock::GetMock()) {
@@ -216,14 +220,6 @@ MmsCommonEventManager &MmsCommonEventManager::GetInstance()
 {
     static MmsCommonEventManager instance;
     return instance;
-}
-
-bool MmsCommonEventManager::IsScreenOn()
-{
-    if (auto mock = MmsCommonEventManagerMock::GetMock()) {
-        return mock->IsScreenOn();
-    }
-    return true;
 }
 
 void MmsCommonEventManager::RegisterEvent(MmsCommonEvent event, const EventCallbackFunc &callback)

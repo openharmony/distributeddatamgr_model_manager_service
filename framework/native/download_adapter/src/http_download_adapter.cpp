@@ -13,8 +13,9 @@
  * limitations under the License.
  */
 
-#include "http_downloader.h"
+#include "http_download_adapter.h"
 
+#include <algorithm>
 #include <cerrno>
 #include <cstdio>
 #include <cstring>
@@ -25,10 +26,12 @@
 #include <cJSON.h>
 #include "ffrt.h"
 
+#include "model_version_utils.h"
 #include "common.h"
 #include "file_utils.h"
 #include "mms_error_code.h"
 #include "mms_logger.h"
+#include "mms_sha256_hasher.h"
 
 namespace OHOS {
 namespace ModelManagerService {
@@ -41,6 +44,29 @@ constexpr long HTTP_OK = 200;
 constexpr long HTTP_PARTIAL_CONTENT = 206;
 constexpr int32_t DOWNLOAD_FINISH_PROGRESS = 100;
 constexpr const char *PART_SUFFIX = ".part";
+
+constexpr const char *KEY_VERSION_CODE = "versionCode";
+constexpr const char *KEY_CHECKSUM = "checksum";
+constexpr const char *KEY_PACKAGE_SIZE = "packageSize";
+constexpr const char *KEY_MODEL_TYPE = "modelType";
+constexpr const char *MODEL_TYPE_MSL = "MSL";
+
+size_t BodyWriteCallback(char *data, size_t size, size_t nmemb, void *userData)
+{
+    auto *body = static_cast<std::string *>(userData);
+    size_t length = size * nmemb;
+    body->append(data, length);
+    return length;
+}
+
+// Applies options shared by the version query and package transfer.
+void ConfigureCommonRequest(CURL *handle)
+{
+    curl_easy_setopt(handle, CURLOPT_FOLLOWLOCATION, 1L);
+    curl_easy_setopt(handle, CURLOPT_MAXREDIRS, 5L);
+    curl_easy_setopt(handle, CURLOPT_CONNECTTIMEOUT, static_cast<long>(CONNECT_TIMEOUT_SECONDS));
+    curl_easy_setopt(handle, CURLOPT_FAILONERROR, 1L);
+}
 
 // Per-transfer context shared with libcurl callbacks.
 struct TransferContext {
@@ -107,70 +133,42 @@ int ProgressCallback(void *userData, curl_off_t downloadTotal, curl_off_t downlo
     return 0;
 }
 
-void EmitStatus(TransferContext &ctx, ModelUpgradeStatus status, int progress)
+void EmitStatus(const ModelConfig &config, const ModelDownloadCallback &callback,
+                ModelUpgradeStatus status, int progress)
 {
-    if (ctx.callback == nullptr) {
+    if (callback == nullptr) {
         return;
     }
     ModelUpdateCallbackInfo info;
-    info.pluginName = ctx.config->modelName;
-    info.currentPluginVersion = ctx.config->modelVersionCode;
+    info.pluginName = config.modelName;
+    info.currentPluginVersion = config.modelVersionCode;
     info.status = status;
     info.progress = progress;
-    ctx.callback(info);
-}
-
-// Keys of the cloud version descriptor returned by versionUrl.
-constexpr const char *VK_VERSION_CODE = "versionCode";
-constexpr const char *VK_PACKAGE_URL = "packageUrl";
-constexpr const char *VK_CHECKSUM = "checksum";
-constexpr const char *VK_PACKAGE_SIZE = "packageSize";
-
-size_t BodyWriteCallback(char *data, size_t size, size_t nmemb, void *userData)
-{
-    auto *body = static_cast<std::string *>(userData);
-    size_t length = size * nmemb;
-    body->append(data, length);
-    return length;
-}
-
-// Applies options shared by the version query and package transfer.
-void ConfigureCommonRequest(CURL *handle)
-{
-    curl_easy_setopt(handle, CURLOPT_FOLLOWLOCATION, 1L);
-    curl_easy_setopt(handle, CURLOPT_MAXREDIRS, 5L);
-    curl_easy_setopt(handle, CURLOPT_CONNECTTIMEOUT, static_cast<long>(CONNECT_TIMEOUT_SECONDS));
-    curl_easy_setopt(handle, CURLOPT_FAILONERROR, 1L);
-}
-
-// Runs a curl request returning the body string and effective HTTP code.
-CURLcode ExecuteCurlGet(CURL *handle, long &responseCode)
-{
-    CURLcode code = curl_easy_perform(handle);
-    curl_easy_getinfo(handle, CURLINFO_RESPONSE_CODE, &responseCode);
-    return code;
+    callback(info);
 }
 
 // Populates latest from the parsed descriptor. Returns false when the required
-// versionCode field is missing.
+// versionCode field is missing, or modelType is absent/unsupported.
 bool FillVersionInfo(const ModelConfig &config, const cJSON *root, ModelVersionInfo &latest)
 {
-    const cJSON *version = cJSON_GetObjectItemCaseSensitive(root, VK_VERSION_CODE);
+    const cJSON *modelType = cJSON_GetObjectItemCaseSensitive(root, KEY_MODEL_TYPE);
+    if (!cJSON_IsString(modelType) ||
+        std::string(modelType->valuestring) != MODEL_TYPE_MSL) {
+        MMS_LOGE("Unsupported modelType in version descriptor for: %{public}s", config.modelName.c_str());
+        return false;
+    }
+    const cJSON *version = cJSON_GetObjectItemCaseSensitive(root, KEY_VERSION_CODE);
     if (!cJSON_IsString(version)) {
         return false;
     }
     latest.pluginName = config.modelName;
     latest.pluginVersionCode = version->valuestring;
     latest.pluginVersionId = version->valuestring;
-    const cJSON *packageUrl = cJSON_GetObjectItemCaseSensitive(root, VK_PACKAGE_URL);
-    if (cJSON_IsString(packageUrl)) {
-        latest.pluginPackageUrl = packageUrl->valuestring;
-    }
-    const cJSON *checksum = cJSON_GetObjectItemCaseSensitive(root, VK_CHECKSUM);
+    const cJSON *checksum = cJSON_GetObjectItemCaseSensitive(root, KEY_CHECKSUM);
     if (cJSON_IsString(checksum)) {
         latest.pluginChecksum = checksum->valuestring;
     }
-    const cJSON *packageSize = cJSON_GetObjectItemCaseSensitive(root, VK_PACKAGE_SIZE);
+    const cJSON *packageSize = cJSON_GetObjectItemCaseSensitive(root, KEY_PACKAGE_SIZE);
     if (cJSON_IsNumber(packageSize) && packageSize->valuedouble >= 0) {
         latest.pluginPackageSize = static_cast<uint64_t>(packageSize->valuedouble);
     }
@@ -183,9 +181,8 @@ FILE *OpenPartFile(const TransferContext &ctx, const std::string &partPath)
     return fopen(partPath.c_str(), ctx.resume ? "ab" : "wb");
 }
 
-// Applies transfer-specific options, including callbacks and range resume.
 void ConfigureTransferRequest(CURL *handle, const ModelConfig &config, TransferContext &ctx,
-                               curl_off_t resumeFrom)
+                              curl_off_t resumeFrom)
 {
     curl_easy_setopt(handle, CURLOPT_URL, config.downloadUrl.c_str());
     curl_easy_setopt(handle, CURLOPT_WRITEFUNCTION, WriteCallback);
@@ -250,15 +247,40 @@ void FinalizePartFile(const TransferContext &ctx, const std::string &partPath, C
     }
     curl_easy_cleanup(handle);
 }
+
+// Verifies the whole-ZIP SHA-256. Used on the download worker, where the
+// resolved descriptor's checksum is known, so no checksum has to be synced back
+// to the manager.
+int32_t VerifyFileHash(const std::string &filePath, const std::string &expectedHash)
+{
+    std::string actualHash;
+    int32_t ret = MmsSha256FileHasher::Calculate(filePath, actualHash);
+    if (ret != static_cast<int32_t>(MMSError::E_OK)) {
+        MMS_LOGE("Failed to calculate SHA-256 of downloaded package");
+        return ret;
+    }
+    std::string lowerActual = actualHash;
+    std::string lowerExpected = expectedHash;
+    std::transform(lowerActual.begin(), lowerActual.end(), lowerActual.begin(), ::tolower);
+    std::transform(lowerExpected.begin(), lowerExpected.end(), lowerExpected.begin(), ::tolower);
+    if (lowerActual != lowerExpected) {
+        MMS_LOGE("Downloaded package checksum mismatch");
+        return static_cast<int32_t>(MMSError::E_MODEL_VERIFY_FAILED);
+    }
+    return static_cast<int32_t>(MMSError::E_OK);
+}
 }  // namespace
 
-HttpDownloader &HttpDownloader::GetInstance()
+HttpDownloadAdapter &HttpDownloadAdapter::GetInstance()
 {
-    static HttpDownloader instance;
+    static HttpDownloadAdapter instance;
     return instance;
 }
 
-int32_t HttpDownloader::QueryVersion(const ModelConfig &config, ModelVersionInfo &latest)
+// ---------------------------------------------------------------------------
+// Download lifecycle
+// ---------------------------------------------------------------------------
+int32_t HttpDownloadAdapter::QueryVersion(const ModelConfig &config, ModelVersionInfo &latest)
 {
     latest = ModelVersionInfo{};
     if (config.versionUrl.empty()) {
@@ -278,7 +300,8 @@ int32_t HttpDownloader::QueryVersion(const ModelConfig &config, ModelVersionInfo
     curl_easy_setopt(handle, CURLOPT_WRITEDATA, &body);
     ConfigureCommonRequest(handle);
 
-    CURLcode code = ExecuteCurlGet(handle, responseCode);
+    CURLcode code = curl_easy_perform(handle);
+    curl_easy_getinfo(handle, CURLINFO_RESPONSE_CODE, &responseCode);
     curl_easy_cleanup(handle);
     if (code != CURLE_OK || responseCode != HTTP_OK || body.empty()) {
         MMS_LOGE("Query version failed, code: %{public}d, http: %{public}ld",
@@ -300,26 +323,67 @@ int32_t HttpDownloader::QueryVersion(const ModelConfig &config, ModelVersionInfo
     return ret;
 }
 
-std::string HttpDownloader::GetZipPath(const ModelConfig &config) const
+bool HttpDownloadAdapter::ApplyResolvedVersion(ModelConfig &config, const ModelVersionInfo &latest)
 {
-    const std::string &dir = config.packagePath.empty() ? config.downloadPath : config.packagePath;
-    return FileUtils::NormalizePath(dir + "/" + config.modelName + ".zip");
+    // Prefer the version resolved from version.json; when the descriptor cannot
+    // be fetched/parsed, fall back to the target derived locally from the
+    // support list.
+    std::string targetCode = latest.pluginVersionCode;
+    if (targetCode.empty()) {
+        targetCode = config.modelVersionCode;
+    }
+    ModelVersion cloud = ParseModelVersion(targetCode);
+    if (!cloud.valid) {
+        MMS_LOGE("No valid HTTPS target version for model: %{public}s", config.modelName.c_str());
+        return false;
+    }
+
+    // A download proceeds only when the target is strictly newer than the
+    // installed baseline. A model that was never installed (invalid baseline or
+    // v0.0.0) is always downloadable; same/older descriptors (e.g. re-publishing
+    // an older minor) result in NO_UPDATE instead of a redundant download.
+    ModelVersion installed = ParseModelVersion(config.installedVersion.empty()
+                                                   ? config.modelVersionCode
+                                                   : config.installedVersion);
+    bool notInstalled = !installed.valid || installed.major == 0;
+    bool strictlyNewer = cloud.major > installed.major ||
+                         (cloud.major == installed.major &&
+                          (cloud.minor > installed.minor ||
+                           (cloud.minor == installed.minor && cloud.patch > installed.patch)));
+    if (!notInstalled && !strictlyNewer) {
+        MMS_LOGI("HTTPS version %{public}s is not newer than installed %{public}s, skip",
+            targetCode.c_str(), config.installedVersion.c_str());
+        return false;
+    }
+
+    // No descriptor resolved (version.json fetch failed): keep the locally
+    // derived target (already a valid version + default URL, no checksum) and
+    // proceed.
+    if (latest.pluginVersionCode.empty()) {
+        return true;
+    }
+    // The version descriptor for a major publishes that major's latest minor.
+    // Retarget to the exact version/checksum it provides and use the matching
+    // underscore install directory.
+    config.modelVersionCode = latest.pluginVersionCode;
+    config.downloadChecksum = latest.pluginChecksum;
+    config.hash = latest.pluginChecksum;
+    ModelVersion resolved = ParseModelVersion(config.modelVersionCode);
+    std::string versionDir = resolved.valid
+        ? FormatModelVersionDir(resolved.major, resolved.minor, resolved.patch)
+        : config.modelVersionCode;
+    config.downloadPath = FileUtils::NormalizePath(config.otaPath + "/" + versionDir + "/");
+    return true;
 }
 
-std::string HttpDownloader::GetPartPath(const ModelConfig &config) const
-{
-    return GetZipPath(config) + PART_SUFFIX;
-}
-
-int32_t HttpDownloader::Start(const ModelConfig &config, const ModelDownloadCallback &callback,
-                              const HttpPrepareCallback &prepare)
+int32_t HttpDownloadAdapter::Download(const ModelConfig &config, const ModelDownloadCallback &callback)
 {
     if (config.downloadUrl.empty() || config.downloadPath.empty() || config.packagePath.empty()) {
         MMS_LOGE("Missing downloadUrl, downloadPath or packagePath for model");
         return static_cast<int32_t>(MMSError::E_INVALID_PARAM);
     }
     {
-        std::lock_guard<std::mutex> lock(mutex_);
+        std::lock_guard<std::mutex> guard(transferMutex_);
         activeModel_ = config.modelName;
         paused_.store(false);
         canceled_.store(false);
@@ -338,19 +402,14 @@ int32_t HttpDownloader::Start(const ModelConfig &config, const ModelDownloadCall
     static ffrt::queue queue(MMS_HTTP_QUEUE);
     // The whole resolve-then-download chain runs on the dedicated queue, so
     // the IPC caller returns immediately and never blocks on network I/O.
-    queue.submit([this, config, callback, prepare]() {
-        this->RunResolveAndDownload(config, callback, prepare);
+    queue.submit([this, config, callback]() {
+        this->RunResolveAndDownload(config, callback);
     });
     return static_cast<int32_t>(MMSError::E_OK);
 }
 
-void HttpDownloader::RunResolveAndDownload(ModelConfig config, ModelDownloadCallback callback,
-                                           HttpPrepareCallback prepare)
+void HttpDownloadAdapter::RunResolveAndDownload(ModelConfig config, ModelDownloadCallback callback)
 {
-    TransferContext notify;
-    notify.config = &config;
-    notify.callback = callback;
-
     ModelVersionInfo latest;
     bool hasDescriptor = false;
     if (!config.versionUrl.empty()) {
@@ -362,28 +421,17 @@ void HttpDownloader::RunResolveAndDownload(ModelConfig config, ModelDownloadCall
         }
     }
 
-    // Let the manager apply the resolved descriptor and decide whether the
-    // cloud version is a real update. When there is no prepare hook (e.g. an
-    // internal direct call), proceed as before.
-    bool shouldDownload = true;
-    if (prepare != nullptr) {
-        shouldDownload = prepare(config, hasDescriptor ? latest : ModelVersionInfo{});
-    }
-    if (!shouldDownload) {
-        std::lock_guard<std::mutex> lock(mutex_);
-        if (activeModel_ == config.modelName) {
-            activeModel_.clear();
-        }
-        EmitStatus(notify, ModelUpgradeStatus::NO_UPDATE, 0);
+    if (!ApplyResolvedVersion(config, hasDescriptor ? latest : ModelVersionInfo{})) {
+        EmitStatus(config, callback, ModelUpgradeStatus::NO_UPDATE, 0);
         return;
     }
 
     RunDownload(config, callback);
 }
 
-int32_t HttpDownloader::Pause(const ModelConfig &config)
+int32_t HttpDownloadAdapter::Pause(const ModelConfig &config)
 {
-    std::lock_guard<std::mutex> lock(mutex_);
+    std::lock_guard<std::mutex> guard(transferMutex_);
     if (activeModel_ != config.modelName) {
         return static_cast<int32_t>(MMSError::E_TASK_NOT_FOUND);
     }
@@ -391,9 +439,9 @@ int32_t HttpDownloader::Pause(const ModelConfig &config)
     return static_cast<int32_t>(MMSError::E_OK);
 }
 
-int32_t HttpDownloader::Cancel(const ModelConfig &config)
+int32_t HttpDownloadAdapter::Cancel(const ModelConfig &config)
 {
-    std::lock_guard<std::mutex> lock(mutex_);
+    std::lock_guard<std::mutex> guard(transferMutex_);
     if (activeModel_ != config.modelName) {
         return static_cast<int32_t>(MMSError::E_TASK_NOT_FOUND);
     }
@@ -401,53 +449,110 @@ int32_t HttpDownloader::Cancel(const ModelConfig &config)
     return static_cast<int32_t>(MMSError::E_OK);
 }
 
-void HttpDownloader::RunDownload(ModelConfig config, ModelDownloadCallback callback)
+int32_t HttpDownloadAdapter::Delete(const ModelConfig &config)
+{
+    // The built-in path installs directly under the version directory.
+    if (!config.downloadPath.empty()) {
+        FileUtils::DeleteDir(config.downloadPath);
+    }
+    return static_cast<int32_t>(MMSError::E_OK);
+}
+
+int32_t HttpDownloadAdapter::GetUpdateInfo(const ModelConfig &config, ModelDownloadInfo &info)
+{
+    // Built-in HTTPS update info is derived locally from the support list and
+    // the installed baseline (no network).
+    ModelVersion installed = ParseModelVersion(config.installedVersion.empty()
+                                                   ? config.modelVersionCode
+                                                   : config.installedVersion);
+    if (!installed.valid || installed.major == 0) {
+        ModelVersion latest = GetLatestVersion(config.supportVersions);
+        if (!latest.valid) {
+            return static_cast<int32_t>(MMSError::E_OK);
+        }
+        std::string versionDir = FormatModelVersionDir(latest.major, latest.minor, latest.patch);
+        info.SetVersion(FormatModelVersion(latest.major, latest.minor, latest.patch))
+            .SetPath(FileUtils::NormalizePath(config.otaPath + "/" + versionDir))
+            .SetStatus(ModelStatus::NEED_UPDATE);
+        return static_cast<int32_t>(MMSError::E_OK);
+    }
+    ModelVersion latest = GetLatestVersionForMajor(config.supportVersions, installed.major);
+    if (latest.valid && (latest.minor > installed.minor ||
+        (latest.minor == installed.minor && latest.patch > installed.patch))) {
+        std::string versionDir = FormatModelVersionDir(latest.major, latest.minor, latest.patch);
+        info.SetVersion(FormatModelVersion(latest.major, latest.minor, latest.patch))
+            .SetPath(FileUtils::NormalizePath(config.otaPath + "/" + versionDir))
+            .SetStatus(ModelStatus::NEED_UPDATE);
+    }
+    return static_cast<int32_t>(MMSError::E_OK);
+}
+
+int32_t HttpDownloadAdapter::RegisterDownloadCallback(const ModelConfig &config,
+                                                      const ModelDownloadCallback &callback)
+{
+    // The built-in HTTPS path always receives its callback through Download();
+    // a separately registered callback is not required. Accept the call so the
+    // CloudROM-style registration path stays compatible.
+    (void)config;
+    (void)callback;
+    return static_cast<int32_t>(MMSError::E_OK);
+}
+
+void HttpDownloadAdapter::RunDownload(ModelConfig config, ModelDownloadCallback callback)
 {
     std::string partPath = GetPartPath(config);
     int32_t ret = PerformTransfer(config, callback);
 
     // Keep the active flag set only while this model owns the transfer.
     {
-        std::lock_guard<std::mutex> lock(mutex_);
+        std::lock_guard<std::mutex> guard(transferMutex_);
         if (activeModel_ == config.modelName) {
             activeModel_.clear();
         }
     }
 
     std::string zipPath = GetZipPath(config);
-    TransferContext ctx;
-    ctx.config = &config;
-    ctx.callback = callback;
 
     if (canceled_.load()) {
         FileUtils::DeleteFile(partPath);
-        EmitStatus(ctx, ModelUpgradeStatus::DOWNLOAD_CANCEL, 0);
+        EmitStatus(config, callback, ModelUpgradeStatus::DOWNLOAD_CANCEL, 0);
         return;
     }
     if (paused_.load()) {
-        EmitStatus(ctx, ModelUpgradeStatus::DOWNLOAD_PAUSE, 0);
+        EmitStatus(config, callback, ModelUpgradeStatus::DOWNLOAD_PAUSE, 0);
         return;
     }
     if (ret != static_cast<int32_t>(MMSError::E_OK)) {
-        EmitStatus(ctx, ModelUpgradeStatus::DOWNLOAD_FAIL, 0);
+        EmitStatus(config, callback, ModelUpgradeStatus::DOWNLOAD_FAIL, 0);
         return;
     }
 
     // Publish the completed package atomically for the install pipeline.
     if (FileUtils::IsExistPath(zipPath) && !FileUtils::DeleteFile(zipPath)) {
         MMS_LOGE("Failed to remove stale zip before publish");
-        EmitStatus(ctx, ModelUpgradeStatus::DOWNLOAD_FAIL, 0);
+        EmitStatus(config, callback, ModelUpgradeStatus::DOWNLOAD_FAIL, 0);
         return;
     }
     if (rename(partPath.c_str(), zipPath.c_str()) != 0) {
         MMS_LOGE("Publish zip failed, errno: %{public}d", errno);
-        EmitStatus(ctx, ModelUpgradeStatus::DOWNLOAD_FAIL, 0);
+        EmitStatus(config, callback, ModelUpgradeStatus::DOWNLOAD_FAIL, 0);
         return;
     }
-    EmitStatus(ctx, ModelUpgradeStatus::DOWNLOAD_SUCCESS, DOWNLOAD_FINISH_PROGRESS);
+
+    // Verify the resolved checksum here on the worker (it is known only inside
+    // the adapter), so the manager never needs to learn the resolved checksum.
+    if (!config.downloadChecksum.empty() &&
+        VerifyFileHash(zipPath, config.downloadChecksum) != static_cast<int32_t>(MMSError::E_OK)) {
+        FileUtils::DeleteFile(zipPath);
+        EmitStatus(config, callback, ModelUpgradeStatus::DOWNLOAD_FAIL, 0);
+        return;
+    }
+
+    EmitStatus(config, callback, ModelUpgradeStatus::DOWNLOAD_SUCCESS, DOWNLOAD_FINISH_PROGRESS);
 }
 
-int32_t HttpDownloader::PerformTransfer(const ModelConfig &config, const ModelDownloadCallback &callback)
+int32_t HttpDownloadAdapter::PerformTransfer(const ModelConfig &config,
+                                             const ModelDownloadCallback &callback)
 {
     if (!FileUtils::CreateDirectory(config.packagePath, MODEL_FILE_DIR_PERMISSION)) {
         MMS_LOGE("Create package staging directory failed");
@@ -487,6 +592,43 @@ int32_t HttpDownloader::PerformTransfer(const ModelConfig &config, const ModelDo
     int32_t result = EvaluateTransferResult(code, ctx);
     FinalizePartFile(ctx, partPath, handle);
     return result;
+}
+
+std::string HttpDownloadAdapter::GetZipPath(const ModelConfig &config) const
+{
+    const std::string &dir = config.packagePath.empty() ? config.downloadPath : config.packagePath;
+    return FileUtils::NormalizePath(dir + "/" + config.modelName + ".zip");
+}
+
+std::string HttpDownloadAdapter::GetPartPath(const ModelConfig &config) const
+{
+    return GetZipPath(config) + PART_SUFFIX;
+}
+
+// ---- Unsupported by the built-in path ----
+int32_t HttpDownloadAdapter::CheckModelInfo(ModelConfig &config, std::vector<ModelVersionInfo> &versions)
+{
+    (void)config;
+    versions.clear();
+    return static_cast<int32_t>(MMSError::E_MODEL_NOT_SUPPORT);
+}
+
+int32_t HttpDownloadAdapter::RegisterAutoUpgrade(const ModelConfig &config)
+{
+    (void)config;
+    return static_cast<int32_t>(MMSError::E_MODEL_NOT_SUPPORT);
+}
+
+int32_t HttpDownloadAdapter::Install(const std::vector<ModelConfig> &configs, const std::vector<int32_t> &fds)
+{
+    (void)configs;
+    (void)fds;
+    return static_cast<int32_t>(MMSError::E_MODEL_NOT_SUPPORT);
+}
+
+std::string HttpDownloadAdapter::GetAuthAppName()
+{
+    return "";
 }
 
 }  // namespace ModelManagerService
