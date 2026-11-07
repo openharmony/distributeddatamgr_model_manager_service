@@ -93,7 +93,7 @@
 | `name` | `std::string` | 模型名称，全链路唯一标识，非空。 |
 | `path` | `std::string` | 已安装模型的绝对路径；未安装时为空。 |
 | `version` | `std::string` | 版本号，三段 `v<major>.<minor>.<patch>`；从未安装为 `v0.0.0`。 |
-| `status` | `ModelStatus` | 部署/运行状态，枚举见下表。 |
+| `status` | `ModelStatus` | 部署状态，枚举见下表。 |
 | `isEnabled` | `bool` | 该模型条目是否启用（对应清单中的 `enable`）。 |
 | `progress` | `uint8_t` | 下载进度百分比，取值 0–100。 |
 | `modelSize` | `uint64_t` | 模型包大小，单位为**字节**（原始字节数，非 KB/MB）。 |
@@ -117,16 +117,6 @@
 | `INSTALLING` | 安装中。 |
 | `INSTALL_FAILED` | 安装失败。 |
 | `WAITING_AUTH` | 等待用户授权。 |
-
-运行时状态（模型加载/推理链路，从 100 开始，避免与部署状态冲突）：
-
-| 枚举值 | 含义 |
-| --- | --- |
-| `UNLOADED`（100） | 已卸载。 |
-| `LOADING` | 加载中。 |
-| `LOADED` | 已加载。 |
-| `RUNNING` | 运行/推理中。 |
-| `UNLOADING` | 卸载中。 |
 
 > 上述枚举定义见 `interfaces/innerkits/model_download_info.h`。
 

@@ -93,7 +93,7 @@ MMS exposes its capabilities to system services through the `MMSClient` singleto
 | `name` | `std::string` | Model name; the unique identifier across the whole flow; non-empty. |
 | `path` | `std::string` | Absolute path of the installed model; empty when not installed. |
 | `version` | `std::string` | Version, three segments `v<major>.<minor>.<patch>`; `v0.0.0` when never installed. |
-| `status` | `ModelStatus` | Deployment/runtime status; see the enum below. |
+| `status` | `ModelStatus` | Deployment status; see the enum below. |
 | `isEnabled` | `bool` | Whether the model entry is enabled (maps to `enable` in the list). |
 | `progress` | `uint8_t` | Download progress percentage, 0–100. |
 | `modelSize` | `uint64_t` | Package size in **bytes** (raw byte count, not KB/MB). |
@@ -117,16 +117,6 @@ Deployment status (download/install flow):
 | `INSTALLING` | Installing. |
 | `INSTALL_FAILED` | Install failed. |
 | `WAITING_AUTH` | Waiting for user authorization. |
-
-Runtime status (model load/inference flow, starts at 100 to avoid clashing with deployment status):
-
-| Value | Meaning |
-| --- | --- |
-| `UNLOADED` (100) | Unloaded. |
-| `LOADING` | Loading. |
-| `LOADED` | Loaded. |
-| `RUNNING` | Running/inferring. |
-| `UNLOADING` | Unloading. |
 
 > These enums are defined in `interfaces/innerkits/model_download_info.h`.
 
