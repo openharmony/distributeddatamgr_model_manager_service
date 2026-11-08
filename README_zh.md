@@ -117,6 +117,8 @@
 | `INSTALLING` | 安装中。 |
 | `INSTALL_FAILED` | 安装失败。 |
 | `WAITING_AUTH` | 等待用户授权。 |
+| `COMPILING` | 编译中。 |
+| `COMPILE_FAILED` | 编译失败。 |
 
 > 上述枚举定义见 `interfaces/innerkits/model_download_info.h`。
 

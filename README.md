@@ -117,6 +117,8 @@ Deployment status (download/install flow):
 | `INSTALLING` | Installing. |
 | `INSTALL_FAILED` | Install failed. |
 | `WAITING_AUTH` | Waiting for user authorization. |
+| `COMPILING` | Compiling. |
+| `COMPILE_FAILED` | Compile failed. |
 
 > These enums are defined in `interfaces/innerkits/model_download_info.h`.
 
