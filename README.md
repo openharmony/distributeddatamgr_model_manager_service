@@ -77,6 +77,8 @@ MMS exposes its capabilities to system services through the `MMSClient` singleto
 |---|---|---|
 | `CheckUpdate(ModelDownloadInfo &modelInfo, bool &isUpdateAvailable)` | `modelInfo.name` | Only `name` is required as input. During the check the service fills `modelInfo` (candidate `version`, `status`, `modelSize`, etc.). `isUpdateAvailable` is an output parameter: `true` means a newer version exists within the same major. |
 | `Download(const ModelDownloadInfo &info)` | `info.name` | **Asynchronous**: `E_OK` only means the task was enqueued, not that the download finished. Progress and the final result are delivered through the callback registered with `RegisterStatusCallback`. |
+| `DownloadByCaller(const ModelDownloadInfo &info, int32_t callerPid, uint32_t callerTokenId)` | `info.name`, `callerPid`, `callerTokenId` | **Authorized-download entry**, used by trusted callers such as the auth dialog: carries the final business caller's PID and tokenId; the service performs the cellular-traffic authorization check under that identity and triggers the download. Also asynchronous; progress is delivered via the status callback. Protected by `ohos.permission.AUTH_MODEL_DOWNLOAD`. |
+| `DownloadByAuth(const ModelDownloadInfo &info, DownloadAuthResult authResult)` | `info.name`, `authResult` | **Reports the user's authorization result**, called by the auth dialog after the user chooses. `authResult` is `AUTHORIZED` (consent, continue downloading) or `DENIED`. Protected by `ohos.permission.AUTH_MODEL_DOWNLOAD`. |
 | `Pause(const ModelDownloadInfo &info)` | `info.name` | Pauses the download. The target version is resolved by the service from its stored list; the caller does not need to provide `version`. |
 | `Resume(const ModelDownloadInfo &info)` | `info.name` | Resumes a paused download; only `name` is needed. |
 | `Cancel(const ModelDownloadInfo &info)` | `info.name` | Cancels the download and removes its staged files. |
@@ -164,6 +166,7 @@ Model download interfaces are protected by a system permission. Each interface v
 | Permission | Associated interfaces |
 |---|---|
 | `ohos.permission.DCAS_OTA_PERMISSION` | `Download`, `CheckUpdate`, `Pause`, `Resume`, `Cancel`, `GetInstallInfo`, `RegisterStatusCallback`, `UnregisterStatusCallback` |
+| `ohos.permission.AUTH_MODEL_DOWNLOAD` | `DownloadByCaller`, `DownloadByAuth` |
 
 ## Model Server Specification
 
