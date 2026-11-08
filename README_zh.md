@@ -13,16 +13,17 @@
 - **框架层（innerkit）**
   - **客户端接口**：以 C++ innerkit 形式提供的客户端入口，封装“检查更新 / 下载 / 暂停 / 恢复 / 取消 / 查询安装信息 / 注册状态回调”等能力，经 IPC 与模型管理 SA 通信，本身不做具体业务。
 - **系统服务层（模型管理服务）**
-  - **配置管理模块**：管理模型支持清单与已安装版本，可选择配置后端（本地清单或云端清单）。
+  - **配置管理模块**：管理模型支持清单与已安装版本，可选择不同配置模式（本地清单或云端清单）。
   - **文件管理模块**：维护模型配置、安装目录与已安装文件，校验调用状态。
   - **下载管理模块**：排队、串行执行下载任务，处理暂停/恢复/取消，并通过回调向调用方上报下载进度与安装状态。
-  - **下载接口抽象层**：对下统一的 `IModelDownloadAdapter` 能力接口，屏蔽不同下载实现差异。
-  - **下载适配层**：下载能力的具体实现。服务默认使用 HTTPS 下载适配, 支持提供扩展的下载适配实现。
+  - **下载接口抽象层**：定义统一的模型下载能力接口，屏蔽不同下载实现差异。
+  - **下载适配层**：下载能力的具体实现。服务默认使用 HTTPS 下载适配, 支持扩展的下载适配实现。
   - **权限管理**：校验调用方 token 是否持有模型下载相关权限。
   - **老化清理**：清理过期/冗余的版本目录与临时文件。
   - **DFX**：日志、异常与可维护性相关能力的横向支撑。
 
 该 SA 运行在名为 `dcas_service` 的独立进程中：随系统开机启动，若连续 60s 无业务交互则自动退出，待有请求时再按需拉起。
+
 
 ## 目录
 
@@ -49,6 +50,7 @@
 └── utils                      # 工具模块：解压、文件、定时器、加密等
 ```
 
+
 ## 构建
 
 本组件属于 OpenHarmony 构建系统，作为 `distributeddatamgr` 子系统进行构建。在仓库根目录（即 `repo` 拉取后的代码根目录，如 `repo sync` 之后）执行以下命令。
@@ -67,13 +69,14 @@
 
 > `wukong100` 是本仓默认使用的 OpenHarmony 标准系统产品名，并非强制只能在该产品上编译。在其他标准系统产品（如 `rk3568`）上编译时，把 `--product-name` 替换为对应产品名即可。
 
+
 ## 接口说明
 
 模型管理通过 `MMSClient`（单例）向系统服务提供主要能力。所有方法返回 `int32_t` 错误码：`E_OK` 表示本次调用被接受，其它值表示失败（错误码定义见 `mms_error_code.h`）。
 
 | 接口名 | 必填字段 | 返回值 / 出参语义 |
 |---|---|---|
-| `CheckUpdate(ModelDownloadInfo &modelInfo, bool &isUpdateAvailable)` | `modelInfo.name` | 入参只需 `name`。检查过程中服务端会回填 `modelInfo`（候选版本 `version`、状态 `status`、包大小 `modelSize` 等）。`isUpdateAvailable` 为出参：`true` 表示同大版本内有更新的版本。 |
+| `CheckUpdate(ModelDownloadInfo &modelInfo, bool &isUpdateAvailable)` | `modelInfo.name` | 入参只需 `name`。检查过程中服务端会回填 `modelInfo`（候选版本 `version`、状态 `status`、包大小 `modelSize` 等）。`isUpdateAvailable` 为出参：`true` 表示同主版本内有更新的版本。 |
 | `Download(const ModelDownloadInfo &info)` | `info.name` | **异步**：返回 `E_OK` 仅代表下载任务已入队，不代表下载完成；下载进度与最终结果通过 `RegisterStatusCallback` 注册的回调上报。 |
 | `DownloadByAuth(const ModelDownloadInfo &info, DownloadAuthResult authResult)` | `info.name`、`authResult` | 基于授权结果下载：在用户选择后调用，`authResult` 取 `AUTHORIZED`（同意，继续下载）或 `DENIED`（拒绝）。 |
 | `Pause(const ModelDownloadInfo &info)` | `info.name` | 暂停指定模型的下载，目标版本由服务端按已存清单解析，调用方无需提供 `version`。 |
@@ -156,7 +159,7 @@
 
 > 错误码 1–12 为 COMMON 段内的连续序号；完整列表见 `common/include/mms_error_code.h`。此外，调用 IPC 传输失败时还可能返回底层 IPC 错误码，例如 `5`（`ERR_INVALID_DATA`，数据/序列化异常）。
 
-## 权限与授权
+### 权限与授权
 
 模型下载相关接口受系统权限保护，服务端在执行前会校验调用方 token 是否持有对应权限：
 
@@ -164,6 +167,7 @@
 |---|---|
 | `ohos.permission.DCAS_OTA_PERMISSION` | `Download`、`CheckUpdate`、`Pause`、`Resume`、`Cancel`、`GetInstallInfo`、`RegisterStatusCallback`、`UnregisterStatusCallback` |
 | `ohos.permission.AUTH_MODEL_DOWNLOAD` | `DownloadByAuth` |
+
 
 ## 模型服务器对接规范
 
@@ -194,7 +198,7 @@
 <serverBaseUrl>models/<modelName>/v<major>/<modelName>.zip
 ```
 
-例如基础地址为 `https://example.com/model_server/`、模型 `ml_face_isface` 的大版本 1 时，实际请求地址为：
+例如基础地址为 `https://example.com/model_server/`、模型 `ml_face_isface` 的主版本 1 时，实际请求地址为：
 
 ```
 https://example.com/model_server/support_models.json
@@ -208,7 +212,7 @@ https://example.com/model_server/models/ml_face_isface/v1/ml_face_isface.zip
 support_models.json                          # 服务器支持的模型清单（根目录唯一一份）
 models/                                      # 服务下的模型存储目录
 └── <modelName>/                             # 模型名称
-    └── v<major>/                            # 每个大版本一个目录
+    └── v<major>/                            # 每个主版本一个目录
         ├── <modelName>.zip                  # 模型包
         └── version.json                     # 本次发布的描述文件
 ```
@@ -229,7 +233,7 @@ model_server/
 ```
 
 - `<modelName>` 在各处必须一致：目录名、ZIP 文件名、ZIP 内唯一成员名，以及 JSON 中的 `modelName`。
-- **每个大版本一个目录**（`v1`、`v2`……）。每个大版本目录只发布该大版本的**最新版本**，不按次/修订版本建目录，也没有历史保留要求。
+- **每个主版本一个目录**（`v1`、`v2`……）。每个主版本目录只发布该主版本的**最新版本**，不按次/修订版本建目录，也没有历史保留要求。
 - 版本号规范格式为三段 `v<major>.<minor>.<patch>`；两段写法 `v<major>.<minor>` 也可接受，此时修订版本按 `0` 处理（版本格式细节见下文「版本与更新规则」）。
 
 各文件与目录说明：
@@ -239,9 +243,9 @@ model_server/
 | `support_models.json` | 文件 | 服务器当前支持的模型清单，根目录下**唯一一份**。设备据此获取模型名、可用版本与更新类型；字段细节见下文「`support_models.json`」。 |
 | `models/` | 目录 | 存放所有可下载模型的根目录，位于服务器根目录下。 |
 | `models/<modelName>/` | 目录 | 单个模型的目录，目录名即模型名 `<modelName>`，须与清单及包名一致。 |
-| `models/<modelName>/v<major>/` | 目录 | 该模型某个**大版本**的目录，每个大版本一个，仅发布该大版本的最新构建；不按次版本/修订版本再分目录。 |
-| `<modelName>.zip` | 文件 | 模型包，位于对应大版本目录内；ZIP 内只含一个与模型同名、无扩展名的文件，详见下文「模型包」。 |
-| `version.json` | 文件 | 该大版本目录本次发布的描述文件，给出确切版本号、整包 SHA-256、包大小等，详见下文「`version.json`」。 |
+| `models/<modelName>/v<major>/` | 目录 | 该模型某个**主版本**的目录，每个主版本一个，仅发布该主版本的最新构建；不按次版本/修订版本再分目录。 |
+| `<modelName>.zip` | 文件 | 模型包，位于对应主版本目录内；ZIP 内只含一个与模型同名、无扩展名的文件，详见下文「模型包」。 |
+| `version.json` | 文件 | 该主版本目录本次发布的描述文件，给出确切版本号、整包 SHA-256、包大小等，详见下文「`version.json`」。 |
 
 ### `support_models.json`
 
@@ -272,7 +276,7 @@ model_server/
 | --- | --- | --- | --- |
 | `modelName` | string | 是 | 唯一模型标识，非空，用于所有路径。名称缺失/非法的条目会被跳过。 |
 | `enable` | bool | 是 | `true` 表示模型可用、支持下载；`false` 表示模型不可用、不支持下载。 |
-| `supportVersions` | string[] | 是 | 可发布版本列表。每个版本串接受三段 `v<major>.<minor>.<patch>` 或两段 `v<major>.<minor>`（两段按 patch=0 处理）；格式错误的版本串会被忽略。**同一大版本列出多个版本时不报错**，设备选择其中版本号最大的一个（先比 minor、再比 patch）；建议但不强制每个大版本只列一个最新版本。 |
+| `supportVersions` | string[] | 是 | 可发布版本列表。每个版本串接受三段 `v<major>.<minor>.<patch>` 或两段 `v<major>.<minor>`（两段按 patch=0 处理）；格式错误的版本串会被忽略。**同一主版本列出多个版本时不报错**，设备选择其中版本号最大的一个（先比 minor、再比 patch）；建议但不强制每个主版本只列一个最新版本。 |
 | `updateType` | string | 是 | 必须为 `"HTTPS"`，其它取值的条目会被忽略。 |
 
 ### `version.json`
@@ -298,25 +302,22 @@ model_server/
 ### 模型包
 
 - ZIP 内只包含**一个文件，文件名恰好为 `<modelName>` 且无扩展名**（例如 `ml_face_isface`）。
-- 安装路径中版本号的 `.` 替换为 `_`，即解压到 `models/<modelName>/v<major>_<minor>_<patch>/`。
+- 下载完成,安装模型时, 会将版本号的 `.` 替换为 `_`，即模型安装到 `models/<modelName>/v<major>_<minor>_<patch>/`。
 
 ### 版本与更新规则
 
 版本号格式为 `主版本.次版本.修订版本`（`v<major>.<minor>.<patch>`），各字段含义如下：
 
-- **主版本（major）**：模型架构发生重大变化。新版本与旧版本**互不兼容**，同大版本这一兼容前提不再成立。
-- **次版本（minor）**：模型增加新功能、进行微调或增加超参数等。**新版本兼容旧版本**（同大版本内）。
-- **修订版本（patch）**：修复模型的细微 bug。**新版本兼容旧版本**（同大版本内）。
+- **主版本（major）**：模型架构发生重大变化。新版本与旧版本**互不兼容**，同主版本这一兼容前提不再成立。
+- **次版本（minor）**：模型增加新功能、进行微调或增加超参数等。**新版本兼容旧版本**（同主版本内）。
+- **修订版本（patch）**：修复模型的细微 bug。**新版本兼容旧版本**（同主版本内）。
 
 即：**相同主版本之间，较新的 minor/patch 版本兼容较旧版本；主版本不同则不保证兼容。**
 
 - 规范版本格式为 `v<major>.<minor>.<patch>`（如 `v1.2.0`）；两段写法 `v<major>.<minor>` 按 patch=0 处理；从未安装的模型表示为 `v0.0.0`。
 - 从 `supportVersions` 选择目标版本：
-  - **未安装**：选择全局最新版本（先比 major，再 minor，再 patch），允许下载更高大版本。
-  - **已安装在大版本 N**：检查更新时只在大版本 N 内选择最新版本；次版本或修订版本任一更大都算更新，不自动跨大版本升级。
-  - **第一次初始化**时若本地清单缺失，会强制立即拉取一次。
-  - 拉取失败时使用当前本地清单继续本次判断。
-- 从支持清单中移除的模型在本地保留，不再收到更新。
+  - **未安装**：选择全局最新版本（先比 major，再 minor，再 patch），允许下载更高主版本。
+  - **已安装在主版本 N**：检查更新时只在主版本 N 内选择最新版本；次版本或修订版本任一更大都算更新，不自动跨主版本升级。
 
 
 ## 扩展适配下载实现
@@ -330,7 +331,7 @@ model_server/
 
 ### 2. 需要导出的工厂符号
 
-SO 通过 C 风格工厂符号创建/销毁适配对象，符号签名须与加载侧一致（ABI 契约）：
+SO 通过 C 风格工厂符号创建/销毁适配对象，符号签名须与加载侧一致：
 
 | 符号 | 签名 | 是否必选 |
 | --- | --- | --- |
@@ -416,6 +417,7 @@ client.RegisterStatusCallback(info, callback);
 client.UnregisterStatusCallback(info);
 ```
 
+
 ## 日志
 
 服务进程名为 `dcas_service`，业务 hilog tag 为 `model_manager_service`：
@@ -423,6 +425,7 @@ client.UnregisterStatusCallback(info);
 ```bash
 hilog | grep model_manager_service
 ```
+
 
 ## 相关仓
 

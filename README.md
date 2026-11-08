@@ -13,11 +13,11 @@ The modules are described below.
 - **Framework layer (innerkit)**
   - **Client interface**: the C++ innerkit entry point. It wraps "check update / download / pause / resume / cancel / query install info / register status callback" and talks to the MMS SA over IPC; it carries no business logic itself.
 - **System service layer (Model Manager Service)**
-  - **Config manager**: manages the support list and installed versions; the config backend can be selected (local list or cloud list).
+  - **Config manager**: manages the support list and installed versions; different config modes can be selected (local list or cloud list).
   - **File manager**: maintains model configs, install directories and installed files, and validates the call state.
   - **Download manager**: queues and serializes download tasks, handles pause/resume/cancel, and reports download progress and install state to the caller through callbacks.
-  - **Download interface abstraction layer**: a unified `IModelDownloadAdapter` interface that hides differences between download implementations.
-  - **Download adapter layer**: the concrete download implementation. The service default is the HTTPS download adapter; an extended download adapter implementation is also supported.
+  - **Download interface abstraction layer**: defines a unified model-download capability interface that hides differences between download implementations.
+  - **Download adapter layer**: the concrete download implementation. The service default is the HTTPS download adapter; an extended download adapter implementation is supported.
   - **Permission management**: verifies that the calling token holds the model-download permission.
   - **Aging cleanup**: removes stale/redundant version directories and temporary files.
   - **DFX**: cross-cutting support for logging, exceptions and maintainability.
@@ -156,7 +156,7 @@ Frequently used error codes:
 
 > Codes 1–12 are consecutive sequence numbers within the COMMON segment; the full list is in `common/include/mms_error_code.h`. On an IPC transport failure, low-level IPC codes may also be returned, e.g. `5` (`ERR_INVALID_DATA`, data/serialization error).
 
-## Permission and Authorization
+### Permission and Authorization
 
 Model download interfaces are protected by a system permission. Each interface verifies the calling token's permission before executing:
 
@@ -298,7 +298,7 @@ Served at `<serverBaseUrl>models/<modelName>/v<major>/version.json`, describing 
 ### Model package
 
 - The ZIP contains **a single file whose name is exactly `<modelName>` with no extension** (for example `ml_face_isface`).
-- In the install path, the dots of the version are replaced with underscores, i.e. the package is extracted to `models/<modelName>/v<major>_<minor>_<patch>/`.
+- After the download completes and the model is installed, the dots of the version are replaced with underscores, i.e. the model is installed to `models/<modelName>/v<major>_<minor>_<patch>/`.
 
 ### Version and update rules
 
@@ -314,9 +314,6 @@ In other words: **within the same major, a newer minor/patch version is compatib
 - The target version is chosen from `supportVersions`:
   - **Not installed**: the global latest version (compare major, then minor, then patch); downloading a higher major is allowed.
   - **Installed at major N**: an update check selects the latest version only within major N. A larger minor or a larger patch counts as an update; there is no automatic cross-major upgrade.
-  - On **first init**, if the local list is missing, one fetch is forced immediately.
-  - When a fetch fails, the current local list is used for this check.
-- A model removed from the support list is retained locally and simply no longer receives updates.
 
 ## Extension Download Adapter
 
@@ -329,7 +326,7 @@ The service uses the built-in HTTPS download channel by default. To use a privat
 
 ### 2. Factory Symbols to Export
 
-The SO creates/destroys adapter objects through C-style factory symbols; their signatures must match the loader side (ABI contract):
+The SO creates/destroys adapter objects through C-style factory symbols; their signatures must match the loader side:
 
 | Symbol | Signature | Required |
 | --- | --- | --- |
