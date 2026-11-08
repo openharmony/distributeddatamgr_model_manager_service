@@ -27,10 +27,10 @@ namespace ModelManagerService {
 class MmsExtendLoader {
 public:
     static MmsExtendLoader& GetInstance();
-    int32_t LoadAdapters();
-    void UnloadAdapters();
-    IModelDownloadAdapter* GetDownloadAdapter() const;
-    IModelRuntimeAdapter* GetRuntimeAdapter() const;
+    int32_t LoadExtends();
+    void UnloadExtends();
+    IModelDownloadAdapter* GetDownloadExtend() const;
+    IModelRuntimeExtend* GetRuntimeExtend() const;
 
 private:
     MmsExtendLoader() = default;
@@ -41,14 +41,14 @@ private:
     void* LoadSo(const std::string& soPath);
     void UnloadSo(void*& handle);
     template<typename T>
-    T* CreateAdapter(void* handle, const char* symbolName, const char* adapterName);
+    T* CreateExtend(void* handle, const char* symbolName, const char* extendName);
 
-    void* adapterHandle_ = nullptr;
+    void* extendHandle_ = nullptr;
 
     IModelDownloadAdapter* downloadAdapter_ = nullptr;
-    IModelRuntimeAdapter* runtimeAdapter_ = nullptr;
+    IModelRuntimeExtend* runtimeExtend_ = nullptr;
 
-    bool adaptersLoaded_ = false;
+    bool extendsLoaded_ = false;
 };
 
 } // namespace ModelManagerService

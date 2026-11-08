@@ -540,7 +540,7 @@ void HttpDownloadAdapter::RunDownload(ModelConfig config, ModelDownloadCallback 
     }
 
     // Verify the resolved checksum here on the worker (it is known only inside
-    // the adapter), so the manager never needs to learn the resolved checksum.
+    // this built-in adapter), so the manager never needs to learn the resolved checksum.
     if (!config.downloadChecksum.empty() &&
         VerifyFileHash(zipPath, config.downloadChecksum) != static_cast<int32_t>(MMSError::E_OK)) {
         FileUtils::DeleteFile(zipPath);

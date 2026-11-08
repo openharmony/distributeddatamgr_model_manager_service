@@ -39,7 +39,7 @@ namespace ModelManagerService {
 // Capabilities the built-in download path does not provide (fd-based Install,
 // RegisterAutoUpgrade, GetAuthAppName) simply return an error code / empty
 // value. The download runs on an FFRT worker; progress and terminal events are
-// reported through the same ModelDownloadCallback the vendor adapter uses, so
+// reported through the same ModelDownloadCallback the vendor extend uses, so
 // the manager reuses its single state machine.
 class HttpDownloadAdapter : public IModelDownloadAdapter {
 public:

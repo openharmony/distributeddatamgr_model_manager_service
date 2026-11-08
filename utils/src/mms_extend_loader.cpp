@@ -21,11 +21,11 @@
 namespace OHOS {
 namespace ModelManagerService {
 
-static const std::string ADAPTER_SO_PATH = "libmms_extend.z.so";
+static const std::string EXTEND_SO_PATH = "libmms_extend.z.so";
 
-// Factory function types (used in UnloadAdapters)
-using DestroyDownloadAdapterFunc = void (*)(IModelDownloadAdapter*);
-using DestroyRuntimeAdapterFunc = void (*)(IModelRuntimeAdapter*);
+// Factory function types (used in UnloadExtends)
+using DestroyDownloadExtendFunc = void (*)(IModelDownloadAdapter*);
+using DestroyRuntimeExtendFunc = void (*)(IModelRuntimeExtend*);
 
 MmsExtendLoader& MmsExtendLoader::GetInstance()
 {
@@ -35,7 +35,7 @@ MmsExtendLoader& MmsExtendLoader::GetInstance()
 
 MmsExtendLoader::~MmsExtendLoader()
 {
-    UnloadAdapters();
+    UnloadExtends();
 }
 
 void* MmsExtendLoader::LoadSo(const std::string& soPath)
@@ -51,7 +51,7 @@ void* MmsExtendLoader::LoadSo(const std::string& soPath)
 
 void MmsExtendLoader::UnloadSo(void*& handle)
 {
-    // Do not dlclose: adapter singletons outlive the SO unload,
+    // Do not dlclose: extend singletons outlive the SO unload,
     // and dlclose would unmap their vtable code, causing SIGSEGV on any
     // delayed callback. Let the OS reclaim mappings when the process exits.
     if (handle != nullptr) {
@@ -60,98 +60,98 @@ void MmsExtendLoader::UnloadSo(void*& handle)
 }
 
 template<typename T>
-T* MmsExtendLoader::CreateAdapter(void* handle, const char* symbolName, const char* adapterName)
+T* MmsExtendLoader::CreateExtend(void* handle, const char* symbolName, const char* extendName)
 {
     using CreateFunc = T* (*)();
     auto createFunc = reinterpret_cast<CreateFunc>(dlsym(handle, symbolName));
     if (createFunc == nullptr) {
-        MMS_LOGW("%{public}s symbol not found, %{public}s unavailable", symbolName, adapterName);
+        MMS_LOGW("%{public}s symbol not found, %{public}s unavailable", symbolName, extendName);
         return nullptr;
     }
-    T* adapter = createFunc();
-    if (adapter == nullptr) {
-        MMS_LOGW("%{public}s returned null, %{public}s unavailable", symbolName, adapterName);
+    T* extend = createFunc();
+    if (extend == nullptr) {
+        MMS_LOGW("%{public}s returned null, %{public}s unavailable", symbolName, extendName);
     }
-    return adapter;
+    return extend;
 }
 
 // Explicit instantiations
-template IModelDownloadAdapter* MmsExtendLoader::CreateAdapter<IModelDownloadAdapter>(
-    void* handle, const char* symbolName, const char* adapterName);
-template IModelRuntimeAdapter* MmsExtendLoader::CreateAdapter<IModelRuntimeAdapter>(
-    void* handle, const char* symbolName, const char* adapterName);
+template IModelDownloadAdapter* MmsExtendLoader::CreateExtend<IModelDownloadAdapter>(
+    void* handle, const char* symbolName, const char* extendName);
+template IModelRuntimeExtend* MmsExtendLoader::CreateExtend<IModelRuntimeExtend>(
+    void* handle, const char* symbolName, const char* extendName);
 
-int32_t MmsExtendLoader::LoadAdapters()
+int32_t MmsExtendLoader::LoadExtends()
 {
-    if (adaptersLoaded_) {
-        MMS_LOGI("Adapters already loaded");
+    if (extendsLoaded_) {
+        MMS_LOGI("Extends already loaded");
         return static_cast<int32_t>(MMSError::E_OK);
     }
 
-    // Load merged adapter SO. It is optional: if the adapter is absent, the
+    // Load merged extend SO. It is optional: if the extend SO is absent, the
     // service can still start and serve models configured with a real cloud
     // downloadUrl via the built-in HTTP downloader.
-    adapterHandle_ = LoadSo(ADAPTER_SO_PATH);
-    if (adapterHandle_ == nullptr) {
-        MMS_LOGW("Adapter SO not found, built-in HTTP download only");
-        adaptersLoaded_ = true;
+    extendHandle_ = LoadSo(EXTEND_SO_PATH);
+    if (extendHandle_ == nullptr) {
+        MMS_LOGW("Extend SO not found, built-in HTTP download only");
+        extendsLoaded_ = true;
         return static_cast<int32_t>(MMSError::E_OK);
     }
 
     // Create download adapter (optional — absence only warns)
-    downloadAdapter_ = CreateAdapter<IModelDownloadAdapter>(
-        adapterHandle_, "CreateModelDownloadAdapter", "download adapter");
+    downloadAdapter_ = CreateExtend<IModelDownloadAdapter>(
+        extendHandle_, "CreateModelDownloadAdapter", "download adapter");
     if (downloadAdapter_ == nullptr) {
         MMS_LOGW("Download adapter unavailable, built-in HTTP download only");
     }
 
-    // Create runtime adapter (optional — failure only warns, does not block init)
-    runtimeAdapter_ = CreateAdapter<IModelRuntimeAdapter>(
-        adapterHandle_, "CreateModelRuntimeAdapter", "runtime adapter");
+    // Create runtime extend (optional — failure only warns, does not block init)
+    runtimeExtend_ = CreateExtend<IModelRuntimeExtend>(
+        extendHandle_, "CreateModelRuntimeAdapter", "runtime extend");
 
-    adaptersLoaded_ = true;
-    MMS_LOGI("All adapters loaded successfully");
+    extendsLoaded_ = true;
+    MMS_LOGI("All extends loaded successfully");
     return static_cast<int32_t>(MMSError::E_OK);
 }
 
-void MmsExtendLoader::UnloadAdapters()
+void MmsExtendLoader::UnloadExtends()
 {
-    if (!adaptersLoaded_) {
+    if (!extendsLoaded_) {
         return;
     }
 
     // Destroy download adapter
-    if (adapterHandle_ != nullptr) {
-        auto destroyDownloadAdapter = reinterpret_cast<DestroyDownloadAdapterFunc>(
-            dlsym(adapterHandle_, "DestroyModelDownloadAdapter"));
-        if (destroyDownloadAdapter != nullptr) {
-            destroyDownloadAdapter(downloadAdapter_);
+    if (extendHandle_ != nullptr) {
+        auto destroyDownload = reinterpret_cast<DestroyDownloadExtendFunc>(
+            dlsym(extendHandle_, "DestroyModelDownloadAdapter"));
+        if (destroyDownload != nullptr) {
+            destroyDownload(downloadAdapter_);
         }
         downloadAdapter_ = nullptr;
 
-        // Destroy runtime adapter (from the same SO handle)
-        auto destroyRuntimeAdapter = reinterpret_cast<DestroyRuntimeAdapterFunc>(
-            dlsym(adapterHandle_, "DestroyModelRuntimeAdapter"));
-        if (destroyRuntimeAdapter != nullptr) {
-            destroyRuntimeAdapter(runtimeAdapter_);
+        // Destroy runtime extend (from the same SO handle)
+        auto destroyRuntime = reinterpret_cast<DestroyRuntimeExtendFunc>(
+            dlsym(extendHandle_, "DestroyModelRuntimeAdapter"));
+        if (destroyRuntime != nullptr) {
+            destroyRuntime(runtimeExtend_);
         }
-        runtimeAdapter_ = nullptr;
+        runtimeExtend_ = nullptr;
 
-        UnloadSo(adapterHandle_);
+        UnloadSo(extendHandle_);
     }
 
-    adaptersLoaded_ = false;
-    MMS_LOGI("All adapters unloaded");
+    extendsLoaded_ = false;
+    MMS_LOGI("All extends unloaded");
 }
 
-IModelDownloadAdapter* MmsExtendLoader::GetDownloadAdapter() const
+IModelDownloadAdapter* MmsExtendLoader::GetDownloadExtend() const
 {
     return downloadAdapter_;
 }
 
-IModelRuntimeAdapter* MmsExtendLoader::GetRuntimeAdapter() const
+IModelRuntimeExtend* MmsExtendLoader::GetRuntimeExtend() const
 {
-    return runtimeAdapter_;
+    return runtimeExtend_;
 }
 
 } // namespace ModelManagerService

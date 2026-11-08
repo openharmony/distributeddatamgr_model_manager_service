@@ -30,9 +30,9 @@ struct ModelRunResult {
     std::vector<std::vector<float>> outputData;
 };
 
-class IModelRuntimeAdapter {
+class IModelRuntimeExtend {
 public:
-    virtual ~IModelRuntimeAdapter() = default;
+    virtual ~IModelRuntimeExtend() = default;
     virtual int32_t LoadModelInstance(const std::string& modelName, const std::string& modelPath,
         int32_t deviceId, int32_t modelType) = 0;
     virtual int32_t RunModelInstance(const std::string& modelName,

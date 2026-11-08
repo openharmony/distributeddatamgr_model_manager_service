@@ -67,7 +67,7 @@ std::optional<int> TryParseInt(const std::string &str)
 // Whether the configured network precondition is met for a download.
 // HTTPS cloud downloads are explicitly requested and are gated solely by a
 // real Wi-Fi connection (the user-facing "auto download on Wi-Fi" switch only
-// governs automatic background downloads). The PLUGIN/ROM adapter paths only
+// governs automatic background downloads). The PLUGIN/ROM extend paths only
 // reach this check when the model is restricted to Wi-Fi, where they keep the
 // stricter CheckWlanState behavior.
 bool IsNetworkReady(const ModelConfig &config)
@@ -122,8 +122,8 @@ void CleanupSameMajorOldMinors(const std::string &modelDir, const ModelVersion &
 
 ModelDownloadManager::ModelDownloadManager() : isDownloading_(false)
 {
-    // Default download backend: the built-in HTTP adapter (HTTPS). When the
-    // vendor adapter SO is present, SetDownloadAdapter replaces it.
+    // Default download backend: the built-in HTTP download (HTTPS). When the
+    // vendor extend SO is present, SetDownloadExtend replaces it.
 #ifdef MMS_USE_CLOUD_CONFIG
     downloadAdapter_ = static_cast<IModelDownloadAdapter *>(&HttpDownloadAdapter::GetInstance());
 #endif
@@ -340,12 +340,12 @@ void ModelDownloadManager::ProcessDownloadSuccess(ModelDownloadInfo &modelInfo, 
         }
     }
 
-    if (downloadConfig.updateType == UpdateType::PLUGIN || !hasVendorAdapter_) {
+    if (downloadConfig.updateType == UpdateType::PLUGIN || !hasDownloadExtend_) {
         auto task = [this, downloadConfig](const std::string &name) {
-            // The built-in adapter already produced the zip at the final path:
+            // The built-in HTTP download already produced the zip at the final path:
             // go straight to verification/extraction instead of the vendor
-            // adapter's copy step.
-            if (!hasVendorAdapter_) {
+            // extend's copy step.
+            if (!hasDownloadExtend_) {
                 this->InstallModel(downloadConfig);
                 return;
             }
@@ -556,15 +556,15 @@ int32_t ModelDownloadManager::GetModelUpdateInfo(const ModelConfig &modelConfig,
         .SetIsEnabled(modelConfig.modelEnable);
 
 #ifdef MMS_USE_CLOUD_CONFIG
-    // HTTPS models: update info is derived locally by the built-in adapter.
-    if (modelConfig.updateType == UpdateType::HTTPS && !hasVendorAdapter_) {
+    // HTTPS models: update info is derived locally by the built-in HTTP download.
+    if (modelConfig.updateType == UpdateType::HTTPS && !hasDownloadExtend_) {
         return downloadAdapter_->GetUpdateInfo(modelConfig, info);
     }
 #endif
-    return GetAdapterUpdateInfo(modelConfig, info);
+    return GetExtendUpdateInfo(modelConfig, info);
 }
 
-int32_t ModelDownloadManager::GetAdapterUpdateInfo(const ModelConfig &modelConfig, ModelDownloadInfo &info)
+int32_t ModelDownloadManager::GetExtendUpdateInfo(const ModelConfig &modelConfig, ModelDownloadInfo &info)
 {
     if (downloadAdapter_ == nullptr) {
         MMS_LOGE("downloadAdapter_ is null");
@@ -601,13 +601,13 @@ void ModelDownloadManager::RegisterAuthCheckFunc(const AuthCheckFunc &func)
     authCheckFunc_ = func;
 }
 
-void ModelDownloadManager::SetDownloadAdapter(IModelDownloadAdapter *adapter)
+void ModelDownloadManager::SetDownloadExtend(IModelDownloadAdapter *adapter)
 {
     if (adapter == nullptr) {
         return;
     }
     downloadAdapter_ = adapter;
-    hasVendorAdapter_ = true;
+    hasDownloadExtend_ = true;
 }
 
 int32_t ModelDownloadManager::Download(const ModelConfig &modelConfig)
@@ -745,7 +745,7 @@ int32_t ModelDownloadManager::Cancel(const ModelConfig &modelConfig)
         return ret;
     }
     // DeleteZipFile only relevant for PLUGIN (CLOUD_ROM/built-in path have no
-    // adapter-staged zip next to the install directory).
+    // extend-staged zip next to the install directory).
     if (modelConfig.updateType == UpdateType::PLUGIN) {
         if (!DeleteZipFile(modelConfig)) {
             MMS_LOGW("delete zip failed");
@@ -830,10 +830,10 @@ int32_t ModelDownloadManager::VerifyZipHash(const std::string &filePath, const s
 
 std::string ModelDownloadManager::GetTargetZipHash(const ModelConfig &modelConfig)
 {
-    // The built-in adapter verifies the resolved checksum itself right after
+    // The built-in HTTP download verifies the resolved checksum itself right after
     // download. Returning empty here makes the manager's extraction-time check
     // skip, avoiding a double verification.
-    if (!hasVendorAdapter_) {
+    if (!hasDownloadExtend_) {
         return "";
     }
     if (downloadAdapter_ == nullptr) {
@@ -1009,7 +1009,7 @@ std::string ModelDownloadManager::GetZipFile(const ModelConfig &modelConfig)
 {
     std::string modelName = modelConfig.modelName;
     // HTTP downloads stage the ZIP in the unified package directory; the
-    // adapter path keeps the ZIP next to the install directory.
+    // extend path keeps the ZIP next to the install directory.
     const std::string &dir = modelConfig.packagePath.empty() ? modelConfig.downloadPath : modelConfig.packagePath;
     return FileUtils::NormalizePath(dir + "/" + modelName + ".zip");
 }

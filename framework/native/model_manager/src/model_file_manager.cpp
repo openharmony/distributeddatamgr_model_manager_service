@@ -436,7 +436,7 @@ int32_t ModelFileManager::DownloadModelInner(const ModelDownloadInfo &info, bool
         return static_cast<int32_t>(MMSError::E_OK);
     }
 
-    bool isHttpDownload = !ModelDownloadManager::GetInstance().HasDownloadAdapter();
+    bool isHttpDownload = !ModelDownloadManager::GetInstance().HasDownloadExtend();
     ModelDownloadInfo modelInfo(info.GetName());
     if (isHttpDownload) {
         FillInstalledBaseline(romConfig, info.GetName());
@@ -640,7 +640,7 @@ int32_t ModelFileManager::Resume(const ModelDownloadInfo &info)
     }
     romConfig.modelVersionCode = modelNewVersions_[info.GetName()];
 
-    bool isHttpDownload = !ModelDownloadManager::GetInstance().HasDownloadAdapter();
+    bool isHttpDownload = !ModelDownloadManager::GetInstance().HasDownloadExtend();
     ret = ResolveDownloadPaths(romConfig, isHttpDownload);
     MMS_CHECK_RETURN_LOGE(ret == static_cast<int32_t>(MMSError::E_OK), ret, "Resolve download paths failed");
     if (romConfig.updateType == UpdateType::HTTPS) {

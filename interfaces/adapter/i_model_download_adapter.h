@@ -86,7 +86,7 @@ using ModelDownloadCallback = std::function<void(const ModelUpdateCallbackInfo& 
 // Pure download/install lifecycle boundary. It is intentionally independent
 // of IModelConfigManager: configuration management and downloading are two
 // separate selection dimensions (config backend by cloud server descriptor,
-// download backend by vendor adapter SO). A concrete implementation, such as
+// download backend by extend SO). A concrete implementation, such as
 // the built-in HttpDownloadAdapter, may implement both interfaces.
 class IModelDownloadAdapter {
 public:

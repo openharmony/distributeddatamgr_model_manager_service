@@ -54,17 +54,17 @@ int32_t ModelManagerService::Init()
     //    and require instance_ to be non-null.
     MmsCommonEventManager::GetInstance().Subscribe();
 
-    // 2. Load adapter SOs
-    int32_t ret = MmsExtendLoader::GetInstance().LoadAdapters();
+    // 2. Load extend SOs
+    int32_t ret = MmsExtendLoader::GetInstance().LoadExtends();
     if (ret != 0) {
-        MMS_LOGE("Load adapters failed");
+        MMS_LOGE("Load extends failed");
         return ret;
     }
 
     // 3. Inject download adapter into ModelDownloadManager
-    auto *downloadAdapter = MmsExtendLoader::GetInstance().GetDownloadAdapter();
+    auto *downloadAdapter = MmsExtendLoader::GetInstance().GetDownloadExtend();
     if (downloadAdapter != nullptr) {
-        ModelDownloadManager::GetInstance().SetDownloadAdapter(downloadAdapter);
+        ModelDownloadManager::GetInstance().SetDownloadExtend(downloadAdapter);
     } else {
         MMS_LOGW("downloadAdapter is null, OTA features unavailable");
     }
@@ -271,9 +271,9 @@ int32_t ModelManagerService::LoadModel(const std::string &modelName, const MmsMo
     MMS_CHECK_RETURN_LOGE(VerifyRuntimePermission(), static_cast<int32_t>(MMSError::E_NO_PERMISSION),
         "Check permission failed");
 
-    auto *runtimeAdapter = MmsExtendLoader::GetInstance().GetRuntimeAdapter();
-    MMS_CHECK_RETURN_LOGE(runtimeAdapter != nullptr, static_cast<int32_t>(MMSError::E_NULL_POINTER),
-        "runtimeAdapter is null");
+    auto *runtimeExtend = MmsExtendLoader::GetInstance().GetRuntimeExtend();
+    MMS_CHECK_RETURN_LOGE(runtimeExtend != nullptr, static_cast<int32_t>(MMSError::E_NULL_POINTER),
+        "runtimeExtend is null");
 
     MMS_LOGI("LoadModel modelName=%{public}s", modelName.c_str());
     ModelConfig modelConfig;
@@ -285,7 +285,7 @@ int32_t ModelManagerService::LoadModel(const std::string &modelName, const MmsMo
     }
     int32_t deviceId = config.devices_.empty() ? 0 : static_cast<int32_t>(config.devices_[0]);
 
-    return runtimeAdapter->LoadModelInstance(modelName, modelPath, deviceId,
+    return runtimeExtend->LoadModelInstance(modelName, modelPath, deviceId,
         static_cast<int32_t>(modelConfig.modelType));
 }
 
@@ -297,12 +297,12 @@ int32_t ModelManagerService::RunModel(const std::string &modelName,
     MMS_CHECK_RETURN_LOGE(VerifyRuntimePermission(), static_cast<int32_t>(MMSError::E_NO_PERMISSION),
         "Check permission failed");
 
-    auto *runtimeAdapter = MmsExtendLoader::GetInstance().GetRuntimeAdapter();
-    MMS_CHECK_RETURN_LOGE(runtimeAdapter != nullptr, static_cast<int32_t>(MMSError::E_NULL_POINTER),
-        "runtimeAdapter is null");
+    auto *runtimeExtend = MmsExtendLoader::GetInstance().GetRuntimeExtend();
+    MMS_CHECK_RETURN_LOGE(runtimeExtend != nullptr, static_cast<int32_t>(MMSError::E_NULL_POINTER),
+        "runtimeExtend is null");
 
     MMS_LOGI("RunModel modelName=%{public}s", modelName.c_str());
-    return runtimeAdapter->RunModelInstance(modelName, input, output);
+    return runtimeExtend->RunModelInstance(modelName, input, output);
 }
 
 int32_t ModelManagerService::RunModel(const std::string &modelName, int inputFd, int inputSize, int outputFd,
@@ -327,16 +327,16 @@ int32_t ModelManagerService::RunModel(const std::string &modelName, int inputFd,
         return static_cast<int32_t>(MMSError::E_NO_PERMISSION);
     }
 
-    auto *runtimeAdapter = MmsExtendLoader::GetInstance().GetRuntimeAdapter();
-    if (runtimeAdapter == nullptr) {
-        MMS_LOGE("runtimeAdapter is null");
+    auto *runtimeExtend = MmsExtendLoader::GetInstance().GetRuntimeExtend();
+    if (runtimeExtend == nullptr) {
+        MMS_LOGE("runtimeExtend is null");
         closeFds();
         return static_cast<int32_t>(MMSError::E_NULL_POINTER);
     }
 
     MMS_LOGI("RunModelWithFd modelName=%{public}s", modelName.c_str());
 
-    int32_t ret = runtimeAdapter->RunModelInstanceWithFd(modelName, inputFd, inputSize, outputFd, outputSize);
+    int32_t ret = runtimeExtend->RunModelInstanceWithFd(modelName, inputFd, inputSize, outputFd, outputSize);
     closeFds();
     return ret;
 }
@@ -347,12 +347,12 @@ int32_t ModelManagerService::UnloadModel(const std::string &modelName)
     MMS_CHECK_RETURN_LOGE(VerifyRuntimePermission(), static_cast<int32_t>(MMSError::E_NO_PERMISSION),
         "Check permission failed");
 
-    auto *runtimeAdapter = MmsExtendLoader::GetInstance().GetRuntimeAdapter();
-    MMS_CHECK_RETURN_LOGE(runtimeAdapter != nullptr, static_cast<int32_t>(MMSError::E_NULL_POINTER),
-        "runtimeAdapter is null");
+    auto *runtimeExtend = MmsExtendLoader::GetInstance().GetRuntimeExtend();
+    MMS_CHECK_RETURN_LOGE(runtimeExtend != nullptr, static_cast<int32_t>(MMSError::E_NULL_POINTER),
+        "runtimeExtend is null");
 
     MMS_LOGI("UnloadModel modelName=%{public}s", modelName.c_str());
-    return runtimeAdapter->UnloadModelInstance(modelName);
+    return runtimeExtend->UnloadModelInstance(modelName);
 }
 
 void ModelManagerService::OnStart()
@@ -392,13 +392,13 @@ void ModelManagerService::OnStop()
             isDownloading, hasActiveDeployment);
     }
     MmsCommonEventManager::GetInstance().UnSubscribe();
-    auto *adapter = MmsExtendLoader::GetInstance().GetRuntimeAdapter();
-    if (adapter != nullptr) {
-        adapter->DestroyAllInstances();
+    auto *extend = MmsExtendLoader::GetInstance().GetRuntimeExtend();
+    if (extend != nullptr) {
+        extend->DestroyAllInstances();
     }
     ModelFileManager::GetInstance().Deinit();
     MMSTimer::GetInstance().CancelAllTimer();
-    MmsExtendLoader::GetInstance().UnloadAdapters();
+    MmsExtendLoader::GetInstance().UnloadExtends();
 }
 
 int32_t ModelManagerService::CallbackEnter([[maybe_unused]] uint32_t code)
