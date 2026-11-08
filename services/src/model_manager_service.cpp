@@ -61,12 +61,12 @@ int32_t ModelManagerService::Init()
         return ret;
     }
 
-    // 3. Inject download adapter into ModelDownloadManager
-    auto *downloadAdapter = MmsExtendLoader::GetInstance().GetDownloadExtend();
-    if (downloadAdapter != nullptr) {
-        ModelDownloadManager::GetInstance().SetDownloadExtend(downloadAdapter);
+    // 3. Inject download extend into ModelDownloadManager
+    auto *downloadExtend = MmsExtendLoader::GetInstance().GetDownloadExtend();
+    if (downloadExtend != nullptr) {
+        ModelDownloadManager::GetInstance().SetDownloadExtend(downloadExtend);
     } else {
-        MMS_LOGW("downloadAdapter is null, OTA features unavailable");
+        MMS_LOGW("downloadExtend is null, OTA features unavailable");
     }
 
     // 4. Init deployment
