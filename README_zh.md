@@ -13,11 +13,11 @@
 - **框架层（innerkit）**
   - **客户端接口**：以 C++ innerkit 形式提供的客户端入口，封装“检查更新 / 下载 / 暂停 / 恢复 / 取消 / 查询安装信息 / 注册状态回调”等能力，经 IPC 与模型管理 SA 通信，本身不做具体业务。
 - **系统服务层（模型管理服务）**
-  - **配置管理模块**：管理模型支持清单与已安装版本，选择配置后端（本地清单或内置 HTTPS 云端清单），并负责云端清单的周期性拉取与合并。
-  - **文件管理模块**：维护模型配置、安装目录与已安装文件，校验调用状态，编排“检查更新 → 下载 → 解压安装”流程。
+  - **配置管理模块**：管理模型支持清单与已安装版本，可选择配置后端（本地清单或云端清单）。
+  - **文件管理模块**：维护模型配置、安装目录与已安装文件，校验调用状态。
   - **下载管理模块**：排队、串行执行下载任务，处理暂停/恢复/取消，并通过回调向调用方上报下载进度与安装状态。
-  - **下载接口抽象层**：对下统一的 `IModelDownloadAdapter` 能力接口，屏蔽具体下载实现差异。
-  - **下载适配层**：下载能力的具体实现。服务默认使用内置 HTTPS 适配；设备厂商也可通过该接口提供自己的适配 SO。
+  - **下载接口抽象层**：对下统一的 `IModelDownloadAdapter` 能力接口，屏蔽不同下载实现差异。
+  - **下载适配层**：下载能力的具体实现。服务默认使用 HTTPS 下载适配；支持扩展该接口提供自己的下载适配实现。
   - **权限管理**：校验调用方 token 是否持有模型下载相关权限。
   - **老化清理**：清理过期/冗余的版本目录与临时文件。
   - **DFX**：日志、异常与可维护性相关能力的横向支撑。
@@ -67,8 +67,6 @@
 
 > `wukong100` 是本仓默认使用的 OpenHarmony 标准系统产品名，并非强制只能在该产品上编译。在其他标准系统产品（如 `rk3568`）上编译时，把 `--product-name` 替换为对应产品名即可。
 
-服务通过内置 HTTPS 下载模型，服务器地址来自随镜像下发的云端描述文件，无需额外的下载组件。
-
 ## 接口说明
 
 模型管理通过 `MMSClient`（单例）向系统服务提供主要能力。所有方法返回 `int32_t` 错误码：`E_OK` 表示本次调用被接受，其它值表示失败（错误码定义见 `mms_error_code.h`）。
@@ -77,8 +75,7 @@
 |---|---|---|
 | `CheckUpdate(ModelDownloadInfo &modelInfo, bool &isUpdateAvailable)` | `modelInfo.name` | 入参只需 `name`。检查过程中服务端会回填 `modelInfo`（候选版本 `version`、状态 `status`、包大小 `modelSize` 等）。`isUpdateAvailable` 为出参：`true` 表示同大版本内有更新的版本。 |
 | `Download(const ModelDownloadInfo &info)` | `info.name` | **异步**：返回 `E_OK` 仅代表下载任务已入队，不代表下载完成；下载进度与最终结果通过 `RegisterStatusCallback` 注册的回调上报。 |
-| `DownloadByCaller(const ModelDownloadInfo &info, int32_t callerPid, uint32_t callerTokenId)` | `info.name`、`callerPid`、`callerTokenId` | **授权下载入口**，供授权弹窗等可信调用方使用：携带最终业务调用方的 PID 与 tokenId，由服务按该身份完成蜂窝流量授权校验并触发下载。同样为异步，进度经状态回调上报。受 `ohos.permission.AUTH_MODEL_DOWNLOAD` 保护。 |
-| `DownloadByAuth(const ModelDownloadInfo &info, DownloadAuthResult authResult)` | `info.name`、`authResult` | **回填用户授权结果**：授权弹窗在用户选择后调用，`authResult` 取 `AUTHORIZED`（同意，继续下载）或 `DENIED`（拒绝）。受 `ohos.permission.AUTH_MODEL_DOWNLOAD` 保护。 |
+| `DownloadByAuth(const ModelDownloadInfo &info, DownloadAuthResult authResult)` | `info.name`、`authResult` | **基于授权结果下载**：在用户选择后调用，`authResult` 取 `AUTHORIZED`（同意，继续下载）或 `DENIED`（拒绝）。受 `ohos.permission.AUTH_MODEL_DOWNLOAD` 保护。 |
 | `Pause(const ModelDownloadInfo &info)` | `info.name` | 暂停指定模型的下载，目标版本由服务端按已存清单解析，调用方无需提供 `version`。 |
 | `Resume(const ModelDownloadInfo &info)` | `info.name` | 恢复已暂停的下载，同样只需 `name`。 |
 | `Cancel(const ModelDownloadInfo &info)` | `info.name` | 取消下载并清理该任务的暂存文件。 |
@@ -99,7 +96,7 @@
 | `isEnabled` | `bool` | 该模型条目是否启用（对应清单中的 `enable`）。 |
 | `progress` | `uint8_t` | 下载进度百分比，取值 0–100。 |
 | `modelSize` | `uint64_t` | 模型包大小，单位为**字节**（原始字节数，非 KB/MB）。 |
-| `extParam` | `std::string` | 厂商扩展参数，字符串透传（可为 JSON 串），由适配层自行解释。 |
+| `extParam` | `std::string` | 预留扩展参数 |
 
 ### `ModelStatus` 状态枚举
 
@@ -166,7 +163,7 @@
 | 权限 | 关联接口 |
 |---|---|
 | `ohos.permission.DCAS_OTA_PERMISSION` | `Download`、`CheckUpdate`、`Pause`、`Resume`、`Cancel`、`GetInstallInfo`、`RegisterStatusCallback`、`UnregisterStatusCallback` |
-| `ohos.permission.AUTH_MODEL_DOWNLOAD` | `DownloadByCaller`、`DownloadByAuth` |
+| `ohos.permission.AUTH_MODEL_DOWNLOAD` | `DownloadByAuth` |
 
 ## 模型服务器对接规范
 
@@ -306,26 +303,14 @@ model_server/
 - 从 `supportVersions` 选择目标版本：
   - **未安装**：选择全局最新版本（先比 major，再 minor，再 patch），允许下载更高大版本。
   - **已安装在大版本 N**：检查更新时只在大版本 N 内选择最新版本；次版本或修订版本任一更大都算更新，不自动跨大版本升级。
-- 支持清单拉取受 **24h 节流**约束：
-  - 周期性/触发式拉取在任意 24h 内至多发生一次；未到间隔时使用当前本地清单继续本次判断。
-  - **第一次初始化**时若本地清单缺失，会强制立即拉取一次（不受 24h 限制）。
+  - **第一次初始化**时若本地清单缺失，会强制立即拉取一次。
   - 拉取失败时使用当前本地清单继续本次判断。
-- 已安装版本与上次拉取时间戳保存在设备 Preference 中，刷新时予以保留。
 - 从支持清单中移除的模型在本地保留，不再收到更新。
 
-### HTTP 传输约定
 
-除上述目录结构外，服务端在传输层还需满足以下要求（与内置 HTTPS 适配实现相对应）：
+## 扩展适配下载实现
 
-- 必须使用 **HTTPS**。证书需由设备信任的 CA 签发；使用自签名证书时，须先在设备侧预置对应根 CA，否则 TLS 握手会失败。
-- **模型包下载需支持 `Range` 请求**：客户端断点续传时会带 `Range: bytes=<start>-`，服务端对完整内容返回 `200`、对部分内容返回 `206`。若服务端忽略 `Range` 而对续传请求返回完整 `200`，客户端会丢弃已有分片并从头重下（功能可用但失去续传意义）。
-- 允许重定向：客户端会自动跟随最多 5 次重定向（`3xx` + `Location`）。
-- 返回 `4xx/5xx` 状态码即视为本次请求失败。
-- 清单与版本描述文件均按 JSON（UTF-8）解析；服务端不强制校验 `Content-Type`，但建议清单返回 `application/json`、模型包返回 `application/zip`。
-
-## 厂商适配下载实现
-
-服务默认使用内置 HTTPS 下载通道。设备厂商如需使用私有协议/私有下载通道，可通过一个**可选的扩展适配 SO** 接入。是否启用完全由该 SO 是否存在决定：存在则加载，不存在时服务正常运行、仅使用内置 HTTPS。**没有额外的 JSON 开关字段。**
+服务默认使用内置 HTTPS 下载通道。如需使用私有协议/私有下载通道，可通过一个**可选的扩展适配 SO** 接入。是否启用完全由该 SO 是否存在决定：存在则加载扩展的下载实现，不存在时服务正常运行、仅使用内置 HTTPS。**没有额外的 JSON 开关字段。**
 
 ### 1. SO 名称与放置位置
 
@@ -356,13 +341,7 @@ SO 通过 C 风格工厂符号创建/销毁适配对象，符号签名须与加�
 - `Install`：安装传入的包（fd 形式）。
 - `GetUpdateInfo`：回填 `ModelDownloadInfo`。
 - `RegisterAutoUpgrade` / `RegisterDownloadCallback`：自动升级登记、回调登记。
-- `GetAuthAppName`：返回授权弹窗所属应用名。
 
-> 如需同时接管模型加载/推理，可另实现 `interfaces/adapter/i_model_runtime_adapter.h`（`LoadModelInstance` / `RunModelInstance` / `UnloadModelInstance` 等）并导出 `CreateModelRuntimeAdapter`。
-
-### 4. 关于 `libmms_adapter_interface.z.so`
-
-`libmms_adapter_interface.z.so` 是本仓产出的**接口/IPC 支撑库**（由 IDL 生成的 stub/proxy 等构成），不是默认下载实现，也不是厂商要替换的对象。厂商扩展应提供独立的 `libmms_extend.z.so`，并链接/包含上述接口头文件，不要改动该接口库。
 
 ## 使用说明
 

@@ -13,11 +13,11 @@ The modules are described below.
 - **Framework layer (innerkit)**
   - **Client interface**: the C++ innerkit entry point. It wraps "check update / download / pause / resume / cancel / query install info / register status callback" and talks to the MMS SA over IPC; it carries no business logic itself.
 - **System service layer (Model Manager Service)**
-  - **Config manager**: manages the support list and installed versions, selects the config backend (local list or built-in HTTPS cloud list), and periodically fetches and merges the cloud list.
-  - **File manager**: maintains model configs, install directories and installed files, validates the call state, and orchestrates the "check update -> download -> extract & install" flow.
+  - **Config manager**: manages the support list and installed versions; the config backend can be selected (local list or cloud list).
+  - **File manager**: maintains model configs, install directories and installed files, and validates the call state.
   - **Download manager**: queues and serializes download tasks, handles pause/resume/cancel, and reports download progress and install state to the caller through callbacks.
   - **Download interface abstraction layer**: a unified `IModelDownloadAdapter` interface that hides differences between download implementations.
-  - **Download adapter layer**: the concrete download implementation. The service default is the built-in HTTPS adapter; device vendors may also ship their own adapter SO through this interface.
+  - **Download adapter layer**: the concrete download implementation. The service default is the HTTPS download adapter; the interface can be extended to provide a custom download adapter implementation.
   - **Permission management**: verifies that the calling token holds the model-download permission.
   - **Aging cleanup**: removes stale/redundant version directories and temporary files.
   - **DFX**: cross-cutting support for logging, exceptions and maintainability.
@@ -67,8 +67,6 @@ Build the test cases (unit tests + fuzz tests):
 
 > `wukong100` is the OpenHarmony standard-system product name used by default in this repo; it is not a hard requirement. When building for another standard-system product (such as `rk3568`), replace `--product-name` with the corresponding product name.
 
-The service downloads models over built-in HTTPS and reads its server address from the cloud descriptor shipped in the image; no separate download component is required.
-
 ## Available Interfaces
 
 MMS exposes its capabilities to system services through the `MMSClient` singleton. Every method returns an `int32_t` error code: `E_OK` means the call was accepted, any other value indicates failure (see `mms_error_code.h` for the code definitions).
@@ -77,8 +75,7 @@ MMS exposes its capabilities to system services through the `MMSClient` singleto
 |---|---|---|
 | `CheckUpdate(ModelDownloadInfo &modelInfo, bool &isUpdateAvailable)` | `modelInfo.name` | Only `name` is required as input. During the check the service fills `modelInfo` (candidate `version`, `status`, `modelSize`, etc.). `isUpdateAvailable` is an output parameter: `true` means a newer version exists within the same major. |
 | `Download(const ModelDownloadInfo &info)` | `info.name` | **Asynchronous**: `E_OK` only means the task was enqueued, not that the download finished. Progress and the final result are delivered through the callback registered with `RegisterStatusCallback`. |
-| `DownloadByCaller(const ModelDownloadInfo &info, int32_t callerPid, uint32_t callerTokenId)` | `info.name`, `callerPid`, `callerTokenId` | **Authorized-download entry**, used by trusted callers such as the auth dialog: carries the final business caller's PID and tokenId; the service performs the cellular-traffic authorization check under that identity and triggers the download. Also asynchronous; progress is delivered via the status callback. Protected by `ohos.permission.AUTH_MODEL_DOWNLOAD`. |
-| `DownloadByAuth(const ModelDownloadInfo &info, DownloadAuthResult authResult)` | `info.name`, `authResult` | **Reports the user's authorization result**, called by the auth dialog after the user chooses. `authResult` is `AUTHORIZED` (consent, continue downloading) or `DENIED`. Protected by `ohos.permission.AUTH_MODEL_DOWNLOAD`. |
+| `DownloadByAuth(const ModelDownloadInfo &info, DownloadAuthResult authResult)` | `info.name`, `authResult` | **Download based on the authorization result**: called after the user chooses. `authResult` is `AUTHORIZED` (consent, continue downloading) or `DENIED`. Protected by `ohos.permission.AUTH_MODEL_DOWNLOAD`. |
 | `Pause(const ModelDownloadInfo &info)` | `info.name` | Pauses the download. The target version is resolved by the service from its stored list; the caller does not need to provide `version`. |
 | `Resume(const ModelDownloadInfo &info)` | `info.name` | Resumes a paused download; only `name` is needed. |
 | `Cancel(const ModelDownloadInfo &info)` | `info.name` | Cancels the download and removes its staged files. |
@@ -99,7 +96,7 @@ MMS exposes its capabilities to system services through the `MMSClient` singleto
 | `isEnabled` | `bool` | Whether the model entry is enabled (maps to `enable` in the list). |
 | `progress` | `uint8_t` | Download progress percentage, 0–100. |
 | `modelSize` | `uint64_t` | Package size in **bytes** (raw byte count, not KB/MB). |
-| `extParam` | `std::string` | Vendor extension parameter, passed through as a string (may be JSON) and interpreted by the adapter. |
+| `extParam` | `std::string` | Reserved extension parameter. |
 
 ### `ModelStatus` Enum
 
@@ -166,7 +163,7 @@ Model download interfaces are protected by a system permission. Each interface v
 | Permission | Associated interfaces |
 |---|---|
 | `ohos.permission.DCAS_OTA_PERMISSION` | `Download`, `CheckUpdate`, `Pause`, `Resume`, `Cancel`, `GetInstallInfo`, `RegisterStatusCallback`, `UnregisterStatusCallback` |
-| `ohos.permission.AUTH_MODEL_DOWNLOAD` | `DownloadByCaller`, `DownloadByAuth` |
+| `ohos.permission.AUTH_MODEL_DOWNLOAD` | `DownloadByAuth` |
 
 ## Model Server Specification
 
@@ -306,26 +303,13 @@ In other words: **within the same major, a newer minor/patch version is compatib
 - The target version is chosen from `supportVersions`:
   - **Not installed**: the global latest version (compare major, then minor, then patch); downloading a higher major is allowed.
   - **Installed at major N**: an update check selects the latest version only within major N. A larger minor or a larger patch counts as an update; there is no automatic cross-major upgrade.
-- Support-list fetching is subject to a **24h throttle**:
-  - Periodic/triggered fetches happen at most once in any 24h window; when not due, the current local list is used for this check.
-  - On **first init**, if the local list is missing, one fetch is forced immediately (not subject to the 24h limit).
+  - On **first init**, if the local list is missing, one fetch is forced immediately.
   - When a fetch fails, the current local list is used for this check.
-- The installed version and the last-fetch timestamp are kept in device preferences and preserved across refreshes.
 - A model removed from the support list is retained locally and simply no longer receives updates.
 
-### HTTP Transport Conventions
+## Extension Download Adapter
 
-Beyond the directory layout above, the server must meet the following transport-level requirements (matching the built-in HTTPS adapter):
-
-- **HTTPS is required.** The certificate must be issued by a CA trusted by the device. For a self-signed certificate, provision the corresponding root CA on the device first, otherwise the TLS handshake fails.
-- **Package download must support `Range` requests**: on resume the client sends `Range: bytes=<start>-`; the server returns `200` for full content and `206` for partial content. If the server ignores `Range` and returns a full `200` for a resume request, the client discards existing bytes and restarts from scratch (functional, but resume is lost).
-- Redirects are allowed: the client follows up to 5 redirects (`3xx` + `Location`).
-- A `4xx/5xx` status code is treated as a failed request.
-- The list and version descriptor are parsed as JSON (UTF-8). The client does not strictly validate `Content-Type`, but it is recommended to serve the list as `application/json` and the package as `application/zip`.
-
-## Vendor Download Adapter
-
-The service uses the built-in HTTPS download channel by default. To use a private protocol/download channel, a device vendor can plug in an **optional extension adapter SO**. Enablement is determined solely by the SO's presence: it is loaded when present; when absent the service runs normally with built-in HTTPS only. **There is no extra JSON switch field.**
+The service uses the built-in HTTPS download channel by default. To use a private protocol/download channel, an **optional extension adapter SO** can be plugged in. Enablement is determined solely by the SO's presence: when present, the extension download implementation is loaded; when absent the service runs normally with built-in HTTPS only. **There is no extra JSON switch field.**
 
 ### 1. SO Name and Location
 
@@ -356,13 +340,6 @@ A download adapter must implement all pure virtual methods in `interfaces/adapte
 - `Install`: installs the provided packages (as fds).
 - `GetUpdateInfo`: fills `ModelDownloadInfo`.
 - `RegisterAutoUpgrade` / `RegisterDownloadCallback`: auto-upgrade registration and callback registration.
-- `GetAuthAppName`: returns the application name hosting the authorization dialog.
-
-> To also take over model load/inference, implement `interfaces/adapter/i_model_runtime_adapter.h` (`LoadModelInstance` / `RunModelInstance` / `UnloadModelInstance`, etc.) and export `CreateModelRuntimeAdapter`.
-
-### 4. About `libmms_adapter_interface.z.so`
-
-`libmms_adapter_interface.z.so` is an **interface/IPC support library** produced by this repo (IDL-generated stubs/proxies, etc.). It is neither the default download implementation nor the object vendors should replace. Vendor extensions should provide a separate `libmms_extend.z.so` and link/include the interface headers above; do not modify the interface library.
 
 ## Usage
 
