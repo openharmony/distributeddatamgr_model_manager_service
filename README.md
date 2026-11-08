@@ -205,9 +205,9 @@ https://example.com/model_server/models/ml_face_isface/v1/ml_face_isface.zip
 ### Server directory format
 
 ```
-support_models.json                          # Support list (a single file at the root)
-models/
-└── <modelName>/
+support_models.json                          # List of models supported by the server (a single file at the root)
+models/                                      # Directory holding the served models
+└── <modelName>/                             # Model name
     └── v<major>/                            # One directory per major version
         ├── <modelName>.zip                  # Model package
         └── version.json                     # Descriptor of this release
@@ -231,6 +231,17 @@ model_server/
 - `<modelName>` must be identical everywhere: the directory name, the ZIP file name, the single member name inside the ZIP, and the `modelName` field in the JSON files.
 - **One directory per major version** (`v1`, `v2`, ...). Each major directory publishes only the **latest version** of that major. No minor/patch directories and no history retention are required.
 - The canonical version has three segments, `v<major>.<minor>.<patch>`; the two-segment spelling `v<major>.<minor>` is also accepted, with the patch treated as `0` (see "Version and update rules" below).
+
+Files and directories:
+
+| Path | Type | Description |
+| --- | --- | --- |
+| `support_models.json` | File | The list of models currently supported by the server; the **single** file at the root. The device reads model names, available versions and update types from it (see "`support_models.json`" below for fields). |
+| `models/` | Directory | Root directory holding all downloadable models, located under the server root. |
+| `models/<modelName>/` | Directory | Directory for a single model; its name is the model name `<modelName>` and must match the list and package name. |
+| `models/<modelName>/v<major>/` | Directory | Directory for one **major version** of the model, one per major, publishing only the latest build of that major; no minor/patch subdirectories. |
+| `<modelName>.zip` | File | The model package inside the corresponding major directory. The ZIP contains only one file with the same name as the model and no extension (see "Model package" below). |
+| `version.json` | File | Descriptor of the release published in that major directory: exact version, whole-package SHA-256, package size, etc. (see "`version.json`" below). |
 
 ### `support_models.json`
 

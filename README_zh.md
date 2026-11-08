@@ -205,9 +205,9 @@ https://example.com/model_server/models/ml_face_isface/v1/ml_face_isface.zip
 ### 服务器目录格式
 
 ```
-support_models.json                          # 支持清单（根目录唯一一份）
-models/
-└── <modelName>/
+support_models.json                          # 服务器支持的模型清单（根目录唯一一份）
+models/                                      # 服务下的模型存储目录
+└── <modelName>/                             # 模型名称
     └── v<major>/                            # 每个大版本一个目录
         ├── <modelName>.zip                  # 模型包
         └── version.json                     # 本次发布的描述文件
@@ -231,6 +231,17 @@ model_server/
 - `<modelName>` 在各处必须一致：目录名、ZIP 文件名、ZIP 内唯一成员名，以及 JSON 中的 `modelName`。
 - **每个大版本一个目录**（`v1`、`v2`……）。每个大版本目录只发布该大版本的**最新版本**，不按次/修订版本建目录，也没有历史保留要求。
 - 版本号规范格式为三段 `v<major>.<minor>.<patch>`；两段写法 `v<major>.<minor>` 也可接受，此时修订版本按 `0` 处理（版本格式细节见下文「版本与更新规则」）。
+
+各文件与目录说明：
+
+| 路径 | 类型 | 说明 |
+| --- | --- | --- |
+| `support_models.json` | 文件 | 服务器当前支持的模型清单，根目录下**唯一一份**。设备据此获取模型名、可用版本与更新类型；字段细节见下文「`support_models.json`」。 |
+| `models/` | 目录 | 存放所有可下载模型的根目录，位于服务器根目录下。 |
+| `models/<modelName>/` | 目录 | 单个模型的目录，目录名即模型名 `<modelName>`，须与清单及包名一致。 |
+| `models/<modelName>/v<major>/` | 目录 | 该模型某个**大版本**的目录，每个大版本一个，仅发布该大版本的最新构建；不按次版本/修订版本再分目录。 |
+| `<modelName>.zip` | 文件 | 模型包，位于对应大版本目录内；ZIP 内只含一个与模型同名、无扩展名的文件，详见下文「模型包」。 |
+| `version.json` | 文件 | 该大版本目录本次发布的描述文件，给出确切版本号、整包 SHA-256、包大小等，详见下文「`version.json`」。 |
 
 ### `support_models.json`
 
