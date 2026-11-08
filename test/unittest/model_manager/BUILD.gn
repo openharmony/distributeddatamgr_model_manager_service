@@ -899,5 +899,7 @@ group("unittest") {
     ":ServiceCallbackManagerTest",
     ":MmsModelConfigManagerTest",
     ":MMSModelXmlParserTest",
+    ":PreferenceManagerTest",
+    ":LocalModelConfigManagerTest",
   ]
 }
