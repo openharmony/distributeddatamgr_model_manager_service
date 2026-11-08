@@ -24,7 +24,7 @@
 #include "model_manager_service_stub.h"
 #include "mms_event_subscriber.h"
 #include "mms_ffrt.h"
-#include "mms_so_loader.h"
+#include "mms_extend_loader.h"
 #include "model_download_info.h"
 #include "model_status_callback_proxy.h"
 #include "model_runtime_types.h"

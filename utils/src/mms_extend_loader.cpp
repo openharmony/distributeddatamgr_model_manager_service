@@ -13,7 +13,7 @@
  * limitations under the License.
  */
 
-#include "mms_so_loader.h"
+#include "mms_extend_loader.h"
 #include "mms_logger.h"
 #include "mms_error_code.h"
 #include "common.h"
@@ -27,18 +27,18 @@ static const std::string ADAPTER_SO_PATH = "libmms_extend.z.so";
 using DestroyDownloadAdapterFunc = void (*)(IModelDownloadAdapter*);
 using DestroyRuntimeAdapterFunc = void (*)(IModelRuntimeAdapter*);
 
-MmsSoLoader& MmsSoLoader::GetInstance()
+MmsExtendLoader& MmsExtendLoader::GetInstance()
 {
-    static MmsSoLoader instance;
+    static MmsExtendLoader instance;
     return instance;
 }
 
-MmsSoLoader::~MmsSoLoader()
+MmsExtendLoader::~MmsExtendLoader()
 {
     UnloadAdapters();
 }
 
-void* MmsSoLoader::LoadSo(const std::string& soPath)
+void* MmsExtendLoader::LoadSo(const std::string& soPath)
 {
     void* handle = dlopen(soPath.c_str(), RTLD_NOW);
     if (handle == nullptr) {
@@ -49,7 +49,7 @@ void* MmsSoLoader::LoadSo(const std::string& soPath)
     return handle;
 }
 
-void MmsSoLoader::UnloadSo(void*& handle)
+void MmsExtendLoader::UnloadSo(void*& handle)
 {
     // Do not dlclose: adapter singletons outlive the SO unload,
     // and dlclose would unmap their vtable code, causing SIGSEGV on any
@@ -60,7 +60,7 @@ void MmsSoLoader::UnloadSo(void*& handle)
 }
 
 template<typename T>
-T* MmsSoLoader::CreateAdapter(void* handle, const char* symbolName, const char* adapterName)
+T* MmsExtendLoader::CreateAdapter(void* handle, const char* symbolName, const char* adapterName)
 {
     using CreateFunc = T* (*)();
     auto createFunc = reinterpret_cast<CreateFunc>(dlsym(handle, symbolName));
@@ -76,12 +76,12 @@ T* MmsSoLoader::CreateAdapter(void* handle, const char* symbolName, const char* 
 }
 
 // Explicit instantiations
-template IModelDownloadAdapter* MmsSoLoader::CreateAdapter<IModelDownloadAdapter>(
+template IModelDownloadAdapter* MmsExtendLoader::CreateAdapter<IModelDownloadAdapter>(
     void* handle, const char* symbolName, const char* adapterName);
-template IModelRuntimeAdapter* MmsSoLoader::CreateAdapter<IModelRuntimeAdapter>(
+template IModelRuntimeAdapter* MmsExtendLoader::CreateAdapter<IModelRuntimeAdapter>(
     void* handle, const char* symbolName, const char* adapterName);
 
-int32_t MmsSoLoader::LoadAdapters()
+int32_t MmsExtendLoader::LoadAdapters()
 {
     if (adaptersLoaded_) {
         MMS_LOGI("Adapters already loaded");
@@ -114,7 +114,7 @@ int32_t MmsSoLoader::LoadAdapters()
     return static_cast<int32_t>(MMSError::E_OK);
 }
 
-void MmsSoLoader::UnloadAdapters()
+void MmsExtendLoader::UnloadAdapters()
 {
     if (!adaptersLoaded_) {
         return;
@@ -144,12 +144,12 @@ void MmsSoLoader::UnloadAdapters()
     MMS_LOGI("All adapters unloaded");
 }
 
-IModelDownloadAdapter* MmsSoLoader::GetDownloadAdapter() const
+IModelDownloadAdapter* MmsExtendLoader::GetDownloadAdapter() const
 {
     return downloadAdapter_;
 }
 
-IModelRuntimeAdapter* MmsSoLoader::GetRuntimeAdapter() const
+IModelRuntimeAdapter* MmsExtendLoader::GetRuntimeAdapter() const
 {
     return runtimeAdapter_;
 }
