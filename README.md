@@ -17,7 +17,7 @@ The modules are described below.
   - **File manager**: maintains model configs, install directories and installed files, and validates the call state.
   - **Download manager**: queues and serializes download tasks, handles pause/resume/cancel, and reports download progress and install state to the caller through callbacks.
   - **Download interface abstraction layer**: a unified `IModelDownloadAdapter` interface that hides differences between download implementations.
-  - **Download adapter layer**: the concrete download implementation. The service default is the HTTPS download adapter; the interface can be extended to provide a custom download adapter implementation.
+  - **Download adapter layer**: the concrete download implementation. The service default is the HTTPS download adapter; an extended download adapter implementation is also supported.
   - **Permission management**: verifies that the calling token holds the model-download permission.
   - **Aging cleanup**: removes stale/redundant version directories and temporary files.
   - **DFX**: cross-cutting support for logging, exceptions and maintainability.
@@ -75,13 +75,13 @@ MMS exposes its capabilities to system services through the `MMSClient` singleto
 |---|---|---|
 | `CheckUpdate(ModelDownloadInfo &modelInfo, bool &isUpdateAvailable)` | `modelInfo.name` | Only `name` is required as input. During the check the service fills `modelInfo` (candidate `version`, `status`, `modelSize`, etc.). `isUpdateAvailable` is an output parameter: `true` means a newer version exists within the same major. |
 | `Download(const ModelDownloadInfo &info)` | `info.name` | **Asynchronous**: `E_OK` only means the task was enqueued, not that the download finished. Progress and the final result are delivered through the callback registered with `RegisterStatusCallback`. |
-| `DownloadByAuth(const ModelDownloadInfo &info, DownloadAuthResult authResult)` | `info.name`, `authResult` | **Download based on the authorization result**: called after the user chooses. `authResult` is `AUTHORIZED` (consent, continue downloading) or `DENIED`. Protected by `ohos.permission.AUTH_MODEL_DOWNLOAD`. |
+| `DownloadByAuth(const ModelDownloadInfo &info, DownloadAuthResult authResult)` | `info.name`, `authResult` | Download based on the authorization result: called after the user chooses. `authResult` is `AUTHORIZED` (consent, continue downloading) or `DENIED`. |
 | `Pause(const ModelDownloadInfo &info)` | `info.name` | Pauses the download. The target version is resolved by the service from its stored list; the caller does not need to provide `version`. |
 | `Resume(const ModelDownloadInfo &info)` | `info.name` | Resumes a paused download; only `name` is needed. |
 | `Cancel(const ModelDownloadInfo &info)` | `info.name` | Cancels the download and removes its staged files. |
 | `GetInstallInfo(const std::string &modelName, ModelDownloadInfo &info)` | `modelName` (a separate string parameter) | `info` is an output parameter; the service fills the installed `version`, `status`, install `path`, etc. |
 | `RegisterStatusCallback(const ModelDownloadInfo &info, const sptr<IModelStatusCallback> &statusCallback)` | `info.name`, `statusCallback` (non-null) | Once registered, download/install state changes for the model are delivered to `statusCallback`. |
-| `UnregisterStatusCallback(const ModelDownloadInfo &info)` | `info.name` | Removes the status callback registered by this caller for the model; the service also drops the callback reference it holds. |
+| `UnregisterStatusCallback(const ModelDownloadInfo &info)` | `info.name` | Removes the status callback registered by this caller for the model. |
 
 > `ModelDownloadInfo` has 8 fields: `name / path / version / status / isEnabled / progress / modelSize / extParam`. Callers only need to fill the fields listed under "Required fields"; the rest are resolved or filled by the service and need not be preset.
 
@@ -315,7 +315,6 @@ The service uses the built-in HTTPS download channel by default. To use a privat
 
 - Fixed file name: `libmms_extend.z.so` (the service calls `dlopen` with this exact name at startup; it cannot be customized).
 - Place it in the device's dynamic-library search path (a system library directory such as `/system/lib64/`) so it can be `dlopen`ed directly.
-- The built-in HTTPS adapter is compiled directly into the service and does not go through this SO. When the SO is missing, the log prints "Adapter SO not found, built-in HTTP download only", which is expected.
 
 ### 2. Factory Symbols to Export
 
