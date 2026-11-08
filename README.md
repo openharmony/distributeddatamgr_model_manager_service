@@ -325,8 +325,6 @@ The SO creates/destroys adapter objects through C-style factory symbols; their s
 | --- | --- | --- |
 | `CreateModelDownloadAdapter` | `IModelDownloadAdapter*()` | Required when providing a download adapter |
 | `DestroyModelDownloadAdapter` | `void(IModelDownloadAdapter*)` | Recommended, for release |
-| `CreateModelRuntimeAdapter` | `IModelRuntimeAdapter*()` | Can be omitted for a download-only adapter |
-| `DestroyModelRuntimeAdapter` | `void(IModelRuntimeAdapter*)` | Paired with the create symbol |
 
 Factory symbols must be exported with `extern "C"` to avoid C++ name mangling. A missing symbol only produces a warning and does not affect other capabilities.
 
@@ -344,6 +342,8 @@ A download adapter must implement all pure virtual methods in `interfaces/adapte
 ## Usage
 
 MMS is a C++ innerkit. System services can call it through the `MMSClient` singleton, for example:
+
+> A complete runnable sample project is located at `test/demo/` (entry: `test/demo/mms_download_demo.cpp`). It is a **download-and-run** demo: it first uses MMS to check for updates and download/install the model over HTTPS, then loads the downloaded model file with MindSpore Lite, runs one inference and verifies the result. The code snippets below are simplified versions.
 
 ```c++
 #include "mms_client.h"

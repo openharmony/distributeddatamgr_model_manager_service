@@ -326,8 +326,6 @@ SO 通过 C 风格工厂符号创建/销毁适配对象，符号签名须与加�
 | --- | --- | --- |
 | `CreateModelDownloadAdapter` | `IModelDownloadAdapter*()` | 提供下载适配时必选 |
 | `DestroyModelDownloadAdapter` | `void(IModelDownloadAdapter*)` | 建议导出，用于释放 |
-| `CreateModelRuntimeAdapter` | `IModelRuntimeAdapter*()` | 仅做下载适配时可不导出 |
-| `DestroyModelRuntimeAdapter` | `void(IModelRuntimeAdapter*)` | 与创建符号配对 |
 
 工厂符号需以 `extern "C"` 导出，避免 C++ 名字改编；缺失的符号只产生告警、不影响其它能力。
 
@@ -346,6 +344,8 @@ SO 通过 C 风格工厂符号创建/销毁适配对象，符号签名须与加�
 ## 使用说明
 
 模型管理为 C++ innerkit，系统服务可通过 `MMSClient` 单例调用。使用示例：
+
+> 完整可运行的示例工程位于 `test/demo/`（入口为 `test/demo/mms_download_demo.cpp`），是一个**下载 + 运行**的 demo：先通过 MMS 完成模型的检查更新与 HTTPS 下载安装，再使用 MindSpore Lite 加载下载到的模型文件、执行一次推理并校验结果。下面为精简后的调用片段。
 
 ```c++
 #include "mms_client.h"
