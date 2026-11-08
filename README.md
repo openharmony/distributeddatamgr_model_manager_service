@@ -111,11 +111,11 @@ Deployment status (download/install flow):
 | `DOWNLOAD_FAILED` | Download failed. |
 | `DOWNLOAD_PAUSED` | Download paused. |
 | `NEED_UPDATE` | An update is available. |
-| `COPYING` | Copying/transferring. |
+| `COPYING` | Copying. |
 | `COPY_FAILED` | Copy failed. |
 | `INSTALLING` | Installing. |
 | `INSTALL_FAILED` | Install failed. |
-| `WAITING_AUTH` | Waiting for user authorization. |
+| `WAITING_AUTH` | Waiting for user authorization to download. |
 | `COMPILING` | Compiling. |
 | `COMPILE_FAILED` | Compile failed. |
 
@@ -123,17 +123,7 @@ Deployment status (download/install flow):
 
 ### Common Error Codes
 
-Error codes are `int32_t` and use a segmented scheme: `MMS_ERR_OFFSET(0x01AE0000) + layer offset + sequence`. Layer offsets are divided on a 12-bit boundary:
-
-| Layer | Offset | Segment base |
-| --- | --- | --- |
-| COMMON | `0x0000` | 28180480 |
-| SERVICE | `0x1000` | 28184576 |
-| SCHEDULE | `0x2000` | 28188672 |
-| MANAGE | `0x3000` | 28192768 |
-| ADAPTER | `0x4000` | 28196864 |
-
-Frequently used error codes:
+Error code values are `int32_t`. Frequently used error codes:
 
 | Code | Name | Meaning |
 | --- | --- | --- |
@@ -148,13 +138,11 @@ Frequently used error codes:
 | 28180499 | `E_WLAN_UNAVAILABLE` | WLAN unavailable. |
 | 28180502 | `E_NO_PERMISSION` | No permission. |
 | 28180508 | `E_HASH_MISMATCH` | SHA-256 mismatch. |
-| 28184576 | `SERVICE_E_IPC_WRITE_FAILED` | IPC write failed (start of SERVICE segment). |
-| 28184580 | `SERVICE_E_IPC_RESPOND_FAILED` | IPC respond failed. |
-| 28192768 | `MANAGE_E_INVALID_MODEL_TYPE` | Invalid model type (start of MANAGE segment). |
+| 28192768 | `MANAGE_E_INVALID_MODEL_TYPE` | Invalid model type. |
 | 28192770 | `MANAGE_E_MODEL_CONFIG_EMPTY` | Model config empty. |
 | 28192883 | `MANAGE_E_MODEL_INSTALL_FAILED` | Model install failed. |
 
-> Codes 1–12 are consecutive sequence numbers within the COMMON segment; the full list is in `common/include/mms_error_code.h`. On an IPC transport failure, low-level IPC codes may also be returned, e.g. `5` (`ERR_INVALID_DATA`, data/serialization error).
+> The full list is in `common/include/mms_error_code.h`. On an IPC transport failure, low-level IPC codes may also be returned, e.g. `5` (`ERR_INVALID_DATA`, data/serialization error).
 
 ### Permission and Authorization
 
@@ -205,12 +193,12 @@ https://example.com/model_server/models/ml_face_isface/v1/ml_face_isface.zip
 ### Server directory format
 
 ```
-support_models.json                          # List of models supported by the server (a single file at the root)
-models/                                      # Directory holding the served models
+support_models.json                          # Supported model list (a single file at the root)
+models/                                      # Model storage directory
 └── <modelName>/                             # Model name
-    └── v<major>/                            # One directory per major version
-        ├── <modelName>.zip                  # Model package
-        └── version.json                     # Descriptor of this release
+    └── v<major>/                            # Major-version directory of the model
+        ├── <modelName>.zip                  # Model package (compressed)
+        └── version.json                     # Descriptor of the model
 ```
 
 Corresponding to the example above, the on-server layout is:

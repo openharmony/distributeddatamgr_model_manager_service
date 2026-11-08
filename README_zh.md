@@ -114,11 +114,11 @@
 | `DOWNLOAD_FAILED` | 下载失败。 |
 | `DOWNLOAD_PAUSED` | 下载已暂停。 |
 | `NEED_UPDATE` | 有可用更新。 |
-| `COPYING` | 拷贝/转存中。 |
+| `COPYING` | 拷贝中。 |
 | `COPY_FAILED` | 拷贝失败。 |
 | `INSTALLING` | 安装中。 |
 | `INSTALL_FAILED` | 安装失败。 |
-| `WAITING_AUTH` | 等待用户授权。 |
+| `WAITING_AUTH` | 等待用户授权下载。 |
 | `COMPILING` | 编译中。 |
 | `COMPILE_FAILED` | 编译失败。 |
 
@@ -126,17 +126,7 @@
 
 ### 常见错误码
 
-错误码为 `int32_t`，采用分段编码：`MMS_ERR_OFFSET(0x01AE0000) + 层偏移 + 序号`。层偏移按 12 bit 划分：
-
-| 层 | 偏移 | 段基址 |
-| --- | --- | --- |
-| COMMON | `0x0000` | 28180480 |
-| SERVICE | `0x1000` | 28184576 |
-| SCHEDULE | `0x2000` | 28188672 |
-| MANAGE | `0x3000` | 28192768 |
-| ADAPTER | `0x4000` | 28196864 |
-
-常用错误码：
+错误码值统一为 `int32_t`，常用错误码如下：
 
 | 错误码 | 名称 | 含义 |
 | --- | --- | --- |
@@ -151,13 +141,11 @@
 | 28180499 | `E_WLAN_UNAVAILABLE` | WLAN 不可用。 |
 | 28180502 | `E_NO_PERMISSION` | 无调用权限。 |
 | 28180508 | `E_HASH_MISMATCH` | SHA-256 校验不匹配。 |
-| 28184576 | `SERVICE_E_IPC_WRITE_FAILED` | IPC 写失败（SERVICE 段起始）。 |
-| 28184580 | `SERVICE_E_IPC_RESPOND_FAILED` | IPC 响应失败。 |
-| 28192768 | `MANAGE_E_INVALID_MODEL_TYPE` | 模型类型无效（MANAGE 段起始）。 |
+| 28192768 | `MANAGE_E_INVALID_MODEL_TYPE` | 模型类型无效。 |
 | 28192770 | `MANAGE_E_MODEL_CONFIG_EMPTY` | 模型配置为空。 |
 | 28192883 | `MANAGE_E_MODEL_INSTALL_FAILED` | 模型安装失败。 |
 
-> 错误码 1–12 为 COMMON 段内的连续序号；完整列表见 `common/include/mms_error_code.h`。此外，调用 IPC 传输失败时还可能返回底层 IPC 错误码，例如 `5`（`ERR_INVALID_DATA`，数据/序列化异常）。
+> 完整列表见 `common/include/mms_error_code.h`。此外，调用 IPC 传输失败时还可能返回底层 IPC 错误码，例如 `5`（`ERR_INVALID_DATA`，数据/序列化异常）。
 
 ### 权限与授权
 
@@ -209,12 +197,12 @@ https://example.com/model_server/models/ml_face_isface/v1/ml_face_isface.zip
 ### 服务器目录格式
 
 ```
-support_models.json                          # 服务器支持的模型清单（根目录唯一一份）
-models/                                      # 服务下的模型存储目录
+support_models.json                          # 支持的模型清单（根目录唯一一份）
+models/                                      # 模型存储目录
 └── <modelName>/                             # 模型名称
-    └── v<major>/                            # 每个主版本一个目录
-        ├── <modelName>.zip                  # 模型包
-        └── version.json                     # 本次发布的描述文件
+    └── v<major>/                            # 模型的主版本目录
+        ├── <modelName>.zip                  # 模型压缩包
+        └── version.json                     # 模型的描述文件
 ```
 
 对应上面的样例，服务器上的目录结构为：
