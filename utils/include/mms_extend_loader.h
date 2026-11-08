@@ -13,8 +13,8 @@
  * limitations under the License.
  */
 
-#ifndef MMS_SO_LOADER_H
-#define MMS_SO_LOADER_H
+#ifndef MMS_EXTEND_LOADER_H
+#define MMS_EXTEND_LOADER_H
 
 #include <dlfcn.h>
 #include <string>
@@ -24,34 +24,34 @@
 namespace OHOS {
 namespace ModelManagerService {
 
-class MmsSoLoader {
+class MmsExtendLoader {
 public:
-    static MmsSoLoader& GetInstance();
-    int32_t LoadAdapters();
-    void UnloadAdapters();
-    IModelDownloadAdapter* GetDownloadAdapter() const;
-    IModelRuntimeAdapter* GetRuntimeAdapter() const;
+    static MmsExtendLoader& GetInstance();
+    int32_t LoadExtends();
+    void UnloadExtends();
+    IModelDownloadAdapter* GetDownloadExtend() const;
+    IModelRuntimeExtend* GetRuntimeExtend() const;
 
 private:
-    MmsSoLoader() = default;
-    ~MmsSoLoader();
-    MmsSoLoader(const MmsSoLoader&) = delete;
-    MmsSoLoader& operator=(const MmsSoLoader&) = delete;
+    MmsExtendLoader() = default;
+    ~MmsExtendLoader();
+    MmsExtendLoader(const MmsExtendLoader&) = delete;
+    MmsExtendLoader& operator=(const MmsExtendLoader&) = delete;
 
     void* LoadSo(const std::string& soPath);
     void UnloadSo(void*& handle);
     template<typename T>
-    T* CreateAdapter(void* handle, const char* symbolName, const char* adapterName);
+    T* CreateExtend(void* handle, const char* symbolName, const char* extendName);
 
-    void* adapterHandle_ = nullptr;
+    void* extendHandle_ = nullptr;
 
     IModelDownloadAdapter* downloadAdapter_ = nullptr;
-    IModelRuntimeAdapter* runtimeAdapter_ = nullptr;
+    IModelRuntimeExtend* runtimeExtend_ = nullptr;
 
-    bool adaptersLoaded_ = false;
+    bool extendsLoaded_ = false;
 };
 
 } // namespace ModelManagerService
 } // namespace OHOS
 
-#endif // MMS_SO_LOADER_H
+#endif // MMS_EXTEND_LOADER_H

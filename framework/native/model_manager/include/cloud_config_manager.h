@@ -38,7 +38,7 @@ enum class RefreshResult {
 
 // Built-in HTTPS configuration manager. It is the framework-internal
 // IModelConfigManager implementation for the cloud path (vendor code does not
-// implement this interface; the vendor boundary is the download adapter only).
+// implement this interface; the vendor boundary is the download extend only).
 // It owns the install_models.json persistence, the installed-version
 // preferences and the runtime URL derivation, and additionally fetches
 // support_models.json on first init and whenever an

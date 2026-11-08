@@ -111,7 +111,7 @@ ohos_shared_library("mms_utils") {
   ]
 
   sources = [
-    "${mms_utils_path}/src/mms_so_loader.cpp",
+    "${mms_utils_path}/src/mms_extend_loader.cpp",
     "${mms_utils_path}/src/mms_sha256_hasher.cpp",
     "${mms_utils_path}/src/mms_zip_extractor.cpp",
     "${mms_utils_path}/src/common_utils.cpp",

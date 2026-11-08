@@ -30,7 +30,7 @@
 #include "model_download_manager.h"
 #include "model_file_manager.h"
 #include "model_status_manager.h"
-#include "mms_so_loader.h"
+#include "mms_extend_loader.h"
 
 namespace OHOS {
 namespace ModelManagerService {
@@ -55,9 +55,9 @@ bool ModelAuthManager::IsMmsDialogHap()
     HapTokenInfo hapInfo;
     int32_t ret = AccessTokenKit::GetHapTokenInfo(tokenId, hapInfo);
     MMS_CHECK_RETURN_LOGE(ret == static_cast<int32_t>(MMSError::E_OK), false, "Get hap info failed");
-    auto *downloadAdapter = MmsSoLoader::GetInstance().GetDownloadAdapter();
-    MMS_CHECK_RETURN_LOGE(downloadAdapter != nullptr, false, "Download adapter not loaded");
-    MMS_CHECK_RETURN_LOGE(hapInfo.bundleName == downloadAdapter->GetAuthAppName(), false, "Not Dcas dialog hap");
+    auto *downloadExtend = MmsExtendLoader::GetInstance().GetDownloadExtend();
+    MMS_CHECK_RETURN_LOGE(downloadExtend != nullptr, false, "Download adapter not loaded");
+    MMS_CHECK_RETURN_LOGE(hapInfo.bundleName == downloadExtend->GetAuthAppName(), false, "Not Dcas dialog hap");
     return true;
 }
 
@@ -178,9 +178,9 @@ int32_t ModelAuthManager::GetCallerWindowInfo(int32_t callerPid, uint32_t caller
 AAFwk::Want ModelAuthManager::BuildAuthWant(const AuthRequest &req, const sptr<AuthResultCallback> &callback)
 {
     AAFwk::Want want;
-    auto *downloadAdapter = MmsSoLoader::GetInstance().GetDownloadAdapter();
-    if (downloadAdapter != nullptr) {
-        want.SetElementName(downloadAdapter->GetAuthAppName(), MMS_AUTH_DIALOG_ABILITY);
+    auto *downloadExtend = MmsExtendLoader::GetInstance().GetDownloadExtend();
+    if (downloadExtend != nullptr) {
+        want.SetElementName(downloadExtend->GetAuthAppName(), MMS_AUTH_DIALOG_ABILITY);
     }
     want.SetAction(MMS_AUTH_DIALOG_ABILITY);
     want.SetParam(PARAM_MODEL_NAME, req.modelName);

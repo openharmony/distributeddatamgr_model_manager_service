@@ -39,13 +39,9 @@ enum class ModelStatus {
     INSTALLING,
     INSTALL_FAILED,
     WAITING_AUTH,
-
-    // Runtime Status
-    UNLOADED = 100,
-    LOADING,
-    LOADED,
-    RUNNING,
-    UNLOADING,
+    // Compile Status
+    COMPILING,
+    COMPILE_FAILED,
 };
 
 enum class DownloadAuthResult : int32_t {

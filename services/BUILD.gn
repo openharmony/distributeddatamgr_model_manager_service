@@ -111,8 +111,8 @@ ohos_shared_library("mms_service") {
   ]
 
   # use_cloud_config controls whether the built-in HTTPS cloud config refresh
-  # and the built-in HTTP(S) download adapter participate in the build. When
-  # disabled only LocalModelConfigManager and the vendor adapter path compile.
+  # and the built-in HTTP(S) download participate in the build. When
+  # disabled only LocalModelConfigManager and the vendor extend path compile.
   if (use_cloud_config) {
     sources += [
       "${mms_frameworks_native_path}/download_adapter/src/http_download_adapter.cpp",
@@ -164,7 +164,7 @@ ohos_shared_library("mms_service") {
     "wifi:wifi_sdk",
   ]
 
-  # libcurl is needed only by the built-in download adapter/cloud config.
+  # libcurl is needed only by the built-in HTTP download/cloud config.
   if (use_cloud_config) {
     external_deps += [ "curl:curl_shared" ]
   }

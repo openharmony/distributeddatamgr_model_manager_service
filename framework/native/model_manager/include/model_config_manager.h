@@ -32,7 +32,7 @@ namespace ModelManagerService {
 // LocalModelConfigManager. Whether this descriptor is preinstalled is
 // controlled at build time by the component feature
 // model_manager_service_enable_cloud_config. Download routing is independent
-// (by vendor adapter SO).
+// (by vendor extend SO).
 
 enum class ConfigFileStatus {
     NOEXIST = 0,
@@ -62,9 +62,9 @@ struct ModelConfig {
     std::string serviceName;
     std::string cloudVersion;
     std::string downloadPath = "";
-    // Direct HTTP(S) URL. When set, the built-in adapter can fetch the
+    // Direct HTTP(S) URL. When set, the built-in HTTP download can fetch the
     // package directly; the actual download path is selected at runtime by
-    // whether the vendor adapter SO is present.
+    // whether the vendor extend SO is present.
     std::string downloadUrl = "";
     std::string versionUrl = "";
     // Runtime-only staging path of the downloaded ZIP package. Not
@@ -90,7 +90,7 @@ struct ModelConfig {
 };
 
 // Framework-internal configuration-manager interface. It is not part of the
-// vendor adapter boundary: the built-in implementations are CloudConfigManager
+// vendor extend boundary: the built-in implementations are CloudConfigManager
 // (HTTPS config) and LocalModelConfigManager (ROM/OTA preinstalled). Selection
 // happens at runtime.
 class IModelConfigManager {

@@ -52,7 +52,7 @@ public:
         timerMock_ = MMSTimerMock::GetInstance();
         xmlParserMock_ = ModelXmlParserMock::GetInstance();
         manager_ = &ModelDownloadManager::GetInstance();
-        manager_->SetDownloadAdapter(&downloadAdapterMock_);
+        manager_->SetDownloadExtend(&downloadAdapterMock_);
         manager_->downloadQueue_.clear();
         manager_->pendingDownloadQueue_.clear();
         manager_->isDownloading_.store(false);

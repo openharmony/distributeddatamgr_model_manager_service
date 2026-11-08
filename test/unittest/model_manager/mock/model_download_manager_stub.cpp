@@ -95,7 +95,7 @@ int32_t ModelDownloadManager::DeleteModel(const ModelConfig &modelConfig)
     return static_cast<int32_t>(MMSError::E_OK);
 }
 
-void ModelDownloadManager::SetDownloadAdapter(IModelDownloadAdapter *adapter)
+void ModelDownloadManager::SetDownloadExtend(IModelDownloadAdapter *adapter)
 {
 }
 

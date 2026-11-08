@@ -13,11 +13,11 @@ The modules are described below.
 - **Framework layer (innerkit)**
   - **Client interface**: the C++ innerkit entry point. It wraps "check update / download / pause / resume / cancel / query install info / register status callback" and talks to the MMS SA over IPC; it carries no business logic itself.
 - **System service layer (Model Manager Service)**
-  - **Config manager**: manages the support list and installed versions, selects the config backend (local list or built-in HTTPS cloud list), and periodically fetches and merges the cloud list.
-  - **File manager**: maintains model configs, install directories and installed files, validates the call state, and orchestrates the "check update -> download -> extract & install" flow.
+  - **Config manager**: manages the support list and installed versions; different config modes can be selected (local list or cloud list).
+  - **File manager**: maintains model configs, install directories and installed files, and validates the call state.
   - **Download manager**: queues and serializes download tasks, handles pause/resume/cancel, and reports download progress and install state to the caller through callbacks.
-  - **Download interface abstraction layer**: a unified `IModelDownloadAdapter` interface that hides differences between download implementations.
-  - **Download adapter layer**: the concrete download implementation. The service default is the built-in HTTPS adapter; device vendors may also ship their own adapter SO through this interface.
+  - **Download interface abstraction layer**: defines a unified model-download capability interface that hides differences between download implementations.
+  - **Download adapter layer**: the concrete download implementation. The service default is the HTTPS download adapter; an extended download adapter implementation is supported.
   - **Permission management**: verifies that the calling token holds the model-download permission.
   - **Aging cleanup**: removes stale/redundant version directories and temporary files.
   - **DFX**: cross-cutting support for logging, exceptions and maintainability.
@@ -65,7 +65,7 @@ Build the test cases (unit tests + fuzz tests):
 ./build.sh --product-name wukong100 -ccache --build-target model_manager_service_test
 ```
 
-The service downloads models over built-in HTTPS and reads its server address from the cloud descriptor shipped in the image; no separate download component is required.
+> `wukong100` is the OpenHarmony standard-system product name used by default in this repo; it is not a hard requirement. When building for another standard-system product (such as `rk3568`), replace `--product-name` with the corresponding product name.
 
 ## Available Interfaces
 
@@ -75,22 +75,83 @@ MMS exposes its capabilities to system services through the `MMSClient` singleto
 |---|---|---|
 | `CheckUpdate(ModelDownloadInfo &modelInfo, bool &isUpdateAvailable)` | `modelInfo.name` | Only `name` is required as input. During the check the service fills `modelInfo` (candidate `version`, `status`, `modelSize`, etc.). `isUpdateAvailable` is an output parameter: `true` means a newer version exists within the same major. |
 | `Download(const ModelDownloadInfo &info)` | `info.name` | **Asynchronous**: `E_OK` only means the task was enqueued, not that the download finished. Progress and the final result are delivered through the callback registered with `RegisterStatusCallback`. |
+| `DownloadByAuth(const ModelDownloadInfo &info, DownloadAuthResult authResult)` | `info.name`, `authResult` | Download based on the authorization result: called after the user chooses. `authResult` is `AUTHORIZED` (consent, continue downloading) or `DENIED`. |
 | `Pause(const ModelDownloadInfo &info)` | `info.name` | Pauses the download. The target version is resolved by the service from its stored list; the caller does not need to provide `version`. |
 | `Resume(const ModelDownloadInfo &info)` | `info.name` | Resumes a paused download; only `name` is needed. |
 | `Cancel(const ModelDownloadInfo &info)` | `info.name` | Cancels the download and removes its staged files. |
 | `GetInstallInfo(const std::string &modelName, ModelDownloadInfo &info)` | `modelName` (a separate string parameter) | `info` is an output parameter; the service fills the installed `version`, `status`, install `path`, etc. |
 | `RegisterStatusCallback(const ModelDownloadInfo &info, const sptr<IModelStatusCallback> &statusCallback)` | `info.name`, `statusCallback` (non-null) | Once registered, download/install state changes for the model are delivered to `statusCallback`. |
-| `UnregisterStatusCallback(const ModelDownloadInfo &info)` | `info.name` | Removes the status callback registered by this caller for the model; the service also drops the callback reference it holds. |
+| `UnregisterStatusCallback(const ModelDownloadInfo &info)` | `info.name` | Removes the status callback registered by this caller for the model. |
 
 > `ModelDownloadInfo` has 8 fields: `name / path / version / status / isEnabled / progress / modelSize / extParam`. Callers only need to fill the fields listed under "Required fields"; the rest are resolved or filled by the service and need not be preset.
 
-## Permission and Authorization
+### `ModelDownloadInfo` Fields
+
+| Field | Type | Description |
+| --- | --- | --- |
+| `name` | `std::string` | Model name; the unique identifier across the whole flow; non-empty. |
+| `path` | `std::string` | Absolute path of the installed model; empty when not installed. |
+| `version` | `std::string` | Version, three segments `v<major>.<minor>.<patch>`; `v0.0.0` when never installed. |
+| `status` | `ModelStatus` | Deployment status; see the enum below. |
+| `isEnabled` | `bool` | Whether the model entry is enabled (maps to `enable` in the list). |
+| `progress` | `uint8_t` | Download progress percentage, 0–100. |
+| `modelSize` | `uint64_t` | Package size in **bytes** (raw byte count, not KB/MB). |
+| `extParam` | `std::string` | Reserved extension parameter. |
+
+### `ModelStatus` Enum
+
+Deployment status (download/install flow):
+
+| Value | Meaning |
+| --- | --- |
+| `UNKNOWN` (0) | Unknown/initial. |
+| `READY` | Ready. |
+| `UNDOWNLOADED` | Not downloaded. |
+| `DOWNLOADING` | Downloading. |
+| `DOWNLOAD_FAILED` | Download failed. |
+| `DOWNLOAD_PAUSED` | Download paused. |
+| `NEED_UPDATE` | An update is available. |
+| `COPYING` | Copying. |
+| `COPY_FAILED` | Copy failed. |
+| `INSTALLING` | Installing. |
+| `INSTALL_FAILED` | Install failed. |
+| `WAITING_AUTH` | Waiting for user authorization to download. |
+| `COMPILING` | Compiling. |
+| `COMPILE_FAILED` | Compile failed. |
+
+> These enums are defined in `interfaces/innerkits/model_download_info.h`.
+
+### Common Error Codes
+
+Error code values are `int32_t`. Frequently used error codes:
+
+| Code | Name | Meaning |
+| --- | --- | --- |
+| 0 | `E_OK` | Success. |
+| 1 | `E_FAULT` | Generic failure. |
+| 28180480 | `E_NULL_POINTER` | Null pointer. |
+| 28180481 | `E_INVALID_PARAM` | Invalid parameter. |
+| 28180483 | `E_INIT_FAILED` | Initialization failed. |
+| 28180484 | `E_NOT_INIT` | Service not initialized. |
+| 28180490 | `E_MODEL_NOT_SUPPORT` | Model not supported. |
+| 28180496 | `E_MODEL_NOT_FOUND` | Model not found (`GetInstallInfo` returns this "not installed" semantics when the model is not installed). |
+| 28180499 | `E_WLAN_UNAVAILABLE` | WLAN unavailable. |
+| 28180502 | `E_NO_PERMISSION` | No permission. |
+| 28180508 | `E_HASH_MISMATCH` | SHA-256 mismatch. |
+| 28192768 | `MANAGE_E_INVALID_MODEL_TYPE` | Invalid model type. |
+| 28192770 | `MANAGE_E_MODEL_CONFIG_EMPTY` | Model config empty. |
+| 28192883 | `MANAGE_E_MODEL_INSTALL_FAILED` | Model install failed. |
+
+> The full list is in `common/include/mms_error_code.h`. On an IPC transport failure, low-level IPC codes may also be returned, e.g. `5` (`ERR_INVALID_DATA`, data/serialization error).
+
+### Permission and Authorization
 
 Model download interfaces are protected by a system permission. Each interface verifies the calling token's permission before executing:
 
 | Permission | Associated interfaces |
 |---|---|
 | `ohos.permission.DCAS_OTA_PERMISSION` | `Download`, `CheckUpdate`, `Pause`, `Resume`, `Cancel`, `GetInstallInfo`, `RegisterStatusCallback`, `UnregisterStatusCallback` |
+| `ohos.permission.AUTH_MODEL_DOWNLOAD` | `DownloadByAuth` |
 
 ## Model Server Specification
 
@@ -132,12 +193,12 @@ https://example.com/model_server/models/ml_face_isface/v1/ml_face_isface.zip
 ### Server directory format
 
 ```
-support_models.json                          # Support list (a single file at the root)
-models/
-└── <modelName>/
-    └── v<major>/                            # One directory per major version
-        ├── <modelName>.zip                  # Model package
-        └── version.json                     # Descriptor of this release
+support_models.json                          # Supported model list (a single file at the root)
+models/                                      # Model storage directory
+└── <modelName>/                             # Model name
+    └── v<major>/                            # Major-version directory of the model
+        ├── <modelName>.zip                  # Model package (compressed)
+        └── version.json                     # Descriptor of the model
 ```
 
 Corresponding to the example above, the on-server layout is:
@@ -158,6 +219,17 @@ model_server/
 - `<modelName>` must be identical everywhere: the directory name, the ZIP file name, the single member name inside the ZIP, and the `modelName` field in the JSON files.
 - **One directory per major version** (`v1`, `v2`, ...). Each major directory publishes only the **latest version** of that major. No minor/patch directories and no history retention are required.
 - The canonical version has three segments, `v<major>.<minor>.<patch>`; the two-segment spelling `v<major>.<minor>` is also accepted, with the patch treated as `0` (see "Version and update rules" below).
+
+Files and directories:
+
+| Path | Type | Description |
+| --- | --- | --- |
+| `support_models.json` | File | The list of models currently supported by the server; the **single** file at the root. The device reads model names, available versions and update types from it (see "`support_models.json`" below for fields). |
+| `models/` | Directory | Root directory holding all downloadable models, located under the server root. |
+| `models/<modelName>/` | Directory | Directory for a single model; its name is the model name `<modelName>` and must match the list and package name. |
+| `models/<modelName>/v<major>/` | Directory | Directory for one **major version** of the model, one per major, publishing only the latest build of that major; no minor/patch subdirectories. |
+| `<modelName>.zip` | File | The model package inside the corresponding major directory. The ZIP contains only one file with the same name as the model and no extension (see "Model package" below). |
+| `version.json` | File | Descriptor of the release published in that major directory: exact version, whole-package SHA-256, package size, etc. (see "`version.json`" below). |
 
 ### `support_models.json`
 
@@ -214,7 +286,7 @@ Served at `<serverBaseUrl>models/<modelName>/v<major>/version.json`, describing 
 ### Model package
 
 - The ZIP contains **a single file whose name is exactly `<modelName>` with no extension** (for example `ml_face_isface`).
-- In the install path, the dots of the version are replaced with underscores, i.e. the package is extracted to `models/<modelName>/v<major>_<minor>_<patch>/`.
+- After the download completes and the model is installed, the dots of the version are replaced with underscores, i.e. the model is installed to `models/<modelName>/v<major>_<minor>_<patch>/`.
 
 ### Version and update rules
 
@@ -230,16 +302,43 @@ In other words: **within the same major, a newer minor/patch version is compatib
 - The target version is chosen from `supportVersions`:
   - **Not installed**: the global latest version (compare major, then minor, then patch); downloading a higher major is allowed.
   - **Installed at major N**: an update check selects the latest version only within major N. A larger minor or a larger patch counts as an update; there is no automatic cross-major upgrade.
-- Support-list fetching is subject to a **24h throttle**:
-  - Periodic/triggered fetches happen at most once in any 24h window; when not due, the current local list is used for this check.
-  - On **first init**, if the local list is missing, one fetch is forced immediately (not subject to the 24h limit).
-  - When a fetch fails, the current local list is used for this check.
-- The installed version and the last-fetch timestamp are kept in device preferences and preserved across refreshes.
-- A model removed from the support list is retained locally and simply no longer receives updates.
+
+## Extension Download Adapter
+
+The service uses the built-in HTTPS download channel by default. To use a private protocol/download channel, an **optional extension adapter SO** can be plugged in. Enablement is determined solely by the SO's presence: when present, the extension download implementation is loaded; when absent the service runs normally with built-in HTTPS only. **There is no extra JSON switch field.**
+
+### 1. SO Name and Location
+
+- Fixed file name: `libmms_extend.z.so` (the service calls `dlopen` with this exact name at startup; it cannot be customized).
+- Place it in the device's dynamic-library search path (a system library directory such as `/system/lib64/`) so it can be `dlopen`ed directly.
+
+### 2. Factory Symbols to Export
+
+The SO creates/destroys adapter objects through C-style factory symbols; their signatures must match the loader side:
+
+| Symbol | Signature | Required |
+| --- | --- | --- |
+| `CreateModelDownloadAdapter` | `IModelDownloadAdapter*()` | Required when providing a download adapter |
+| `DestroyModelDownloadAdapter` | `void(IModelDownloadAdapter*)` | Recommended, for release |
+
+Factory symbols must be exported with `extern "C"` to avoid C++ name mangling. A missing symbol only produces a warning and does not affect other capabilities.
+
+### 3. Implement the Download Adapter Interface
+
+A download adapter must implement all pure virtual methods in `interfaces/adapter/i_model_download_adapter.h`:
+
+- `CheckModelInfo`: queries available versions and fills `ModelVersionInfo` (including `pluginVersionCode`, `pluginChecksum`, `pluginPackageSize`, etc.).
+- `Download`: performs the download and reports progress and `ModelUpgradeStatus` via `ModelDownloadCallback`.
+- `Pause` / `Cancel` / `Delete`: pause, cancel, and delete the download.
+- `Install`: installs the provided packages (as fds).
+- `GetUpdateInfo`: fills `ModelDownloadInfo`.
+- `RegisterAutoUpgrade` / `RegisterDownloadCallback`: auto-upgrade registration and callback registration.
 
 ## Usage
 
 MMS is a C++ innerkit. System services can call it through the `MMSClient` singleton, for example:
+
+> A complete runnable sample project is located at `test/demo/` (entry: `test/demo/mms_download_demo.cpp`). It is a **download-and-run** demo: it first uses MMS to check for updates and download/install the model over HTTPS, then loads the downloaded model file with MindSpore Lite, runs one inference and verifies the result. The code snippets below are simplified versions.
 
 ```c++
 #include "mms_client.h"
