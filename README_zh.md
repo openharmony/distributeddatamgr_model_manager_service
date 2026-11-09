@@ -282,7 +282,7 @@ model_server/
 
 | 字段 | 类型 | 是否必填 | 说明 |
 | --- | --- | --- | --- |
-| `modelType` | string | 是 | 模型格式。当前仅支持 `"MSL"`，缺失或为其它值时该版本不可用。 |
+| `modelType` | string | 是 | 模型格式。当前仅支持 `"MSL"`，对应Mindspore Lite格式模型，缺失或为其它值时该版本不可用。 |
 | `versionCode` | string | 是 | 模型包的确切版本，接受三段 `v<major>.<minor>.<patch>` 或两段 `v<major>.<minor>`（两段按 patch=0 处理）。 |
 | `checksum` | string | **生产环境必填** | 整个 ZIP 的 SHA-256，小写十六进制串；设备据此校验下载字节。缺失/为空时设备会**跳过完整性校验**，下载到损坏或被篡改的包也无法识别，因此生产环境必须提供；仅允许在受控的调试环境留空。 |
 | `packageSize` | number | 建议填写 | ZIP 大小（字节，非负整数），用于展示与空间预估；缺失不影响下载。 |
