@@ -11,7 +11,7 @@ Model Manager Service (MMS) is a functional component of the OpenHarmony distrib
 The modules are described below.
 
 - **Framework layer (SystemAPI)**
-  - **Client interface**: the entry point exposed as a System API. It wraps "check update / download / pause / resume / cancel / query install info / register status callback" and talks to the MMS SA over IPC; it carries no business logic itself. System applications integrate through the ArkTS `@ohos.data.modelManager` module (exported by the ArkData Kit); a C++ innerkit is additionally kept for service-side reuse.
+  - **Client interface**: the entry point exposed as a System API. It wraps "check update / download / pause / resume / cancel / query install info / register status callback" and talks to the MMS SA over IPC; it carries no business logic itself. System applications integrate through the ArkTS `@ohos.data.modelManager` module (exported by the ArkData Kit).
 - **System service layer (Model Manager Service)**
   - **File management**
     - **Config management**: manages the support list and installed versions; different config modes can be selected (local list or cloud list).
@@ -42,8 +42,7 @@ The SA runs in an independent process named `dcas_service`. It starts with the s
 │   ├── common                 # Common event subscription
 │   └── native                 # Model manager
 ├── interfaces                 # Public interfaces
-│   ├── adapter                # Download adapter interfaces
-│   └── innerkits              # C++ interfaces for system services
+│   └── adapter                # Download adapter interfaces
 ├── client                     # Model manager client implementation
 ├── services                   # MMS SA implementation and IPC interfaces
 ├── test                       # Unit tests, fuzz tests and download samples
@@ -123,7 +122,7 @@ Deployment status (download/install flow):
 | `COMPILING` | Compiling. |
 | `COMPILE_FAILED` | Compile failed. |
 
-> These enums are defined in `interfaces/innerkits/model_download_info.h`.
+> These enums are defined in `model_download_info.h`.
 
 ### Common Error Codes
 
@@ -165,7 +164,7 @@ MMS serves two kinds of users: **system application developers** (who consume th
 
 System applications integrate through the ArkTS SystemAPI `@ohos.data.modelManager` (exported by the ArkData Kit). The module is visible only to system applications using the Stage model on devices that declare `SystemCapability.DistributedDataManager.ModelManager.Core`.
 
-> A complete runnable download sample project is located at `test/demo/` (entry: `test/demo/mms_download_demo.cpp`): it first uses MMS to check for updates and download/install the model over HTTPS, then loads the model with MindSpore Lite and runs one inference.
+The currently supported models can be viewed in the default model repository [openharmony-models/MMS_Model_Repository](https://gitcode.com/openharmony-models/MMS_Model_Repository), and new models can also be added in that repository.
 
 ```typescript
 import { modelManager } from '@kit.ArkData';
@@ -209,8 +208,6 @@ modelManager.getInstallModelInfo(MODEL_NAME)
 // 6. Unsubscribe when no longer needed (e.g. on page destruction).
 // modelManager.off('modelStatusChange', MODEL_NAME, callback);
 ```
-
-> For a cellular-network model without prior user authorization, calling `downloadModel` triggers the system authorization dialog. The authorization handler then calls `downloadWithAuthorization` to continue or cancel the download based on the user's choice; the business application observes the result through the `on` callback.
 
 ### 2. System Developers: Capability Decisions and Trimming Scope
 

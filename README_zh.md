@@ -11,7 +11,7 @@
 各模块职责如下。
 
 - **框架层（SystemAPI）**
-  - **客户端接口**：以系统 API（SystemAPI）形式提供的客户端入口，封装“检查更新 / 下载 / 暂停 / 恢复 / 取消 / 查询安装信息 / 注册状态回调”等能力，经 IPC 与模型管理 SA 通信，本身不做具体业务。系统应用通过 ArkTS `@ohos.data.modelManager`（随 ArkData Kit 导出）接入；底层另有 C++ innerkit 供服务侧复用。
+  - **客户端接口**：以系统 API（SystemAPI）形式提供的客户端入口，封装“检查更新 / 下载 / 暂停 / 恢复 / 取消 / 查询安装信息 / 注册状态回调”等能力，经 IPC 与模型管理 SA 通信，本身不做具体业务。系统应用通过 ArkTS `@ohos.data.modelManager`（随 ArkData Kit 导出）接入。
 - **系统服务层（模型管理服务）**
   - **文件管理**
     - **配置管理**：管理模型支持清单与已安装版本，可选择不同配置模式（本地清单或云端清单）。
@@ -43,8 +43,7 @@
 │   ├── common                 # 公共事件订阅
 │   └── native                 # 模型管理
 ├── interfaces                 # 对外接口
-│   ├── adapter                # 下载适配接口
-│   └── innerkits              # 对系统服务提供的 C++ 接口
+│   └── adapter                # 下载适配接口
 ├── client                     # 模型管理客户端实现
 ├── services                   # 模型管理 SA 服务实现与 IPC 接口
 ├── test                       # 单元测试、模糊测试与下载示例
@@ -126,7 +125,7 @@
 | `COMPILING` | 编译中。 |
 | `COMPILE_FAILED` | 编译失败。 |
 
-> 上述枚举定义见 `interfaces/innerkits/model_download_info.h`。
+> 上述枚举定义见 `model_download_info.h`。
 
 ### 常见错误码
 
@@ -169,7 +168,7 @@
 
 系统应用通过 ArkTS SystemAPI `@ohos.data.modelManager`（随 ArkData Kit 导出）接入。该模块仅对系统应用、Stage 模型可见，运行在声明了 `SystemCapability.DistributedDataManager.ModelManager.Core` 的设备上。
 
-> 完整可运行的下载示例工程位于 `test/demo/`（入口为 `test/demo/mms_download_demo.cpp`）：先经 MMS 完成检查更新与 HTTPS 下载安装，再用 MindSpore Lite 加载模型并执行一次推理。
+当前已支持的模型可在默认模型仓库 [openharmony-models/MMS_Model_Repository](https://gitcode.com/openharmony-models/MMS_Model_Repository) 中查看，也可在该仓库中新增模型。
 
 ```typescript
 import { modelManager } from '@kit.ArkData';
@@ -212,8 +211,6 @@ modelManager.getInstallModelInfo(MODEL_NAME)
 // 6. 不再需要时反订阅（如页面销毁）
 // modelManager.off('modelStatusChange', MODEL_NAME, callback);
 ```
-
-> 蜂窝网络模型在未获用户授权时调用 `downloadModel` 会触发系统授权弹窗；授权处理方根据用户选择调用 `downloadWithAuthorization` 继续或取消下载，业务应用通过 `on` 回调观察结果即可。
 
 ### 二、系统开发者：能力裁决与可裁剪范围
 
