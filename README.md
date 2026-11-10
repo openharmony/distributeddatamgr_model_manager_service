@@ -209,7 +209,7 @@ modelManager.getInstallModelInfo(MODEL_NAME)
 // modelManager.off('modelStatusChange', MODEL_NAME, callback);
 ```
 
-### 2. System Developers: Capability Trimming Scope
+### 2. System Developers: Open Capabilities and Trimming Scope
 
 System developers define the capability profile of this component on a specific product. The following two are **trimmable/replaceable points** and must be aligned with product delivery.
 
@@ -219,26 +219,21 @@ The device selects the cloud server through a read-only descriptor preinstalled 
 
 - **Model repository (config and integration guide)**: [openharmony-models/MMS_Model_Repository](https://gitcode.com/openharmony-models/MMS_Model_Repository)
 
-Trimming points:
-
-- The device descriptor path is `/system/etc/cloud_config/mms_cloud_server.json` (in-repo source file: `etc/cloud_config/mms_cloud_server.json`). Its `serverBaseUrl` points to the model server root. To integrate a custom server, only replace this URL and ensure it is reachable over HTTPS with anonymous GET.
-- Whether the descriptor is preinstalled is controlled by the component feature `model_manager_service_enable_cloud_config`. When preinstalled and valid, the cloud list is used; when absent, the local ROM/OTA list is used as the fallback.
-
 #### 2. Custom Extensions: Model Config and Download Method
 
 Current default implementation:
 
-- **Config**: the built-in HTTPS cloud config (`CloudConfigManager`) and the local config (`LocalModelConfigManager`) are selected as alternatives; the cloud config periodically pulls the support list.
+- **Config**: the built-in HTTPS cloud config (`CloudConfigManager`) and the local config (`LocalModelConfigManager`) are selected as alternatives; the cloud config periodically pulls the model support list.
 - **Download**: the built-in HTTPS download adapter (`HttpDownloadAdapter`, based on libcurl) directly connects to the real model URL and supports breakpoint resume.
 - **Model format**: currently `MSL` (MindSpore Lite) is supported.
 
 Trimmable / replaceable scope:
 
-- **Build-time master switch `use_cloud_config`**: when `true` (default), the built-in HTTPS download and cloud config are compiled and libcurl is linked; when `false`, the two are not compiled, leaving only the local config and the vendor extension download path.
-- **Replace the download channel**: an optional extension adapter SO (fixed name `libmms_extend.z.so`, placed in a system library directory) can be provided. It exports the factory symbols `CreateModelDownloadAdapter` / `DestroyModelDownloadAdapter` and implements the unified download interface defined in `interfaces/adapter/i_model_download_adapter.h`, so a private protocol/channel can take over the download. Enablement is determined solely by the SO's presence (loaded when present, falls back to built-in HTTPS when absent); there is no extra JSON switch.
-- **Extend model config / runtime**: new config sources or runtime adapters can be added through the unified interface surface under `interfaces/adapter/`. Enums such as `modelType` can be extended as needed, while the ABI contract (the factory symbol strings, directory structure and the `mms_adapter_interface` target) must remain unchanged.
+- **Build-time master switch for cloud config `use_cloud_config`**: when `true` (default), the built-in HTTPS download and cloud config are compiled and libcurl is linked; when `false`, the two are not compiled, leaving only the local config and the vendor extension download path.
+- **Extended download channel**: an optional extension adapter SO (fixed name `libmms_extend.z.so`, placed in a system library directory) can be provided. It exports the factory symbols `CreateModelDownloadAdapter` / `DestroyModelDownloadAdapter` and implements the unified download interface defined in `interfaces/adapter/i_model_download_adapter.h`, so a private protocol/channel can take over the download. Enablement is determined solely by the SO's presence (loaded when present, falls back to built-in HTTPS when absent).
+- **Extend model config**: new config sources or runtime adapters can be added through the unified interface surface under `interfaces/adapter/`. Enums such as `modelType` can be extended as needed, while the ABI contract (the factory symbol strings, directory structure and the `mms_adapter_interface` target) must remain unchanged.
 
-> Note: when `use_cloud_config=false` and the vendor provides no extension SO, the device has no online-download capability at all and can only use preinstalled models. Product configuration and vendor delivery must be aligned.
+> Note: when `use_cloud_config=false` and the vendor provides no download-extension SO, the device has no online-download capability at all and can only use preinstalled models. Product configuration and vendor delivery must be aligned.
 
 ## Logs
 

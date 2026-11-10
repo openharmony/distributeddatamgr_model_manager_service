@@ -212,7 +212,7 @@ modelManager.getInstallModelInfo(MODEL_NAME)
 // modelManager.off('modelStatusChange', MODEL_NAME, callback);
 ```
 
-### 二、系统开发者：能力裁剪范围
+### 二、系统开发者：开放能力与裁剪范围
 
 系统开发者决定本部件在具体产品上的能力形态。以下两类均为**可裁剪/可替换点**，须与产品交付对齐。
 
@@ -222,26 +222,21 @@ modelManager.getInstallModelInfo(MODEL_NAME)
 
 - **模型仓库（配置与对接说明）**：[openharmony-models/MMS_Model_Repository](https://gitcode.com/openharmony-models/MMS_Model_Repository)
 
-裁剪要点：
-
-- 设备描述文件路径为 `/system/etc/cloud_config/mms_cloud_server.json`（组件内源文件 `etc/cloud_config/mms_cloud_server.json`），其中 `serverBaseUrl` 指向模型服务器根地址；接入自定义服务器时仅需替换该地址并保证 HTTPS 匿名 GET 可达。
-- 是否预装该描述文件由组件特性 `model_manager_service_enable_cloud_config` 控制：预装且文件有效时使用云端清单，缺失时回退本地 ROM/OTA 清单。
-
 #### 2. 自定义扩展：模型配置与下载方式
 
 当前默认实现：
 
-- **配置**：默认内置 HTTPS 云端配置（`CloudConfigManager`）与本地配置（`LocalModelConfigManager`）二选一，云端按周期拉取支持清单。
+- **配置**：默认内置 HTTPS 云端配置（`CloudConfigManager`）与本地配置（`LocalModelConfigManager`）二选一，云端按周期拉取模型支持清单。
 - **下载**：默认使用内置 HTTPS 下载适配（`HttpDownloadAdapter`，基于 libcurl，直连模型真实地址，支持断点续传）。
 - **模型格式**：当前支持 `MSL`（MindSpore Lite）。
 
 可裁剪 / 可替换的改动范围：
 
-- **编译期总闸 `use_cloud_config`**：为 `true`（默认）时编入内置 HTTPS 下载与云端配置并链接 libcurl；为 `false` 时两者不参与编译，产物只剩本地配置 + 厂商扩展下载路径。
-- **替换下载通道**：可提供可选的扩展适配 SO（固定名 `libmms_extend.z.so`，置于系统库目录），经工厂符号 `CreateModelDownloadAdapter` / `DestroyModelDownloadAdapter` 导出，实现 `interfaces/adapter/i_model_download_adapter.h` 定义的统一下载接口，即可用私有协议/私有通道接管下载。是否启用完全由该 SO 是否存在决定（存在即加载、缺失即回退内置 HTTPS），无额外 JSON 开关。
-- **扩展模型配置 / 运行时**：可在 `interfaces/adapter/` 的统一接口面新增配置来源或运行时适配；`modelType` 等枚举可按需扩展，但须同步保持 ABI 契约（工厂符号串、目录结构、`mms_adapter_interface` target）不变。
+- **云端配置编译期总开关 `use_cloud_config`**：为 `true`（默认）时编入内置 HTTPS 下载与云端配置并链接 libcurl；为 `false` 时两者不参与编译，产物只剩本地配置 + 厂商扩展下载路径。
+- **扩展下载通道**：可提供可选的扩展适配 SO（固定名 `libmms_extend.z.so`，置于系统库目录），经工厂符号 `CreateModelDownloadAdapter` / `DestroyModelDownloadAdapter` 导出，实现 `interfaces/adapter/i_model_download_adapter.h` 定义的统一下载接口，即可用私有协议/私有通道接管下载。是否启用完全由该 SO 是否存在决定（存在即加载、缺失即回退内置 HTTPS）。
+- **扩展模型配置**：可在 `interfaces/adapter/` 的统一接口面新增配置来源或运行时适配；`modelType` 等枚举可按需扩展，但须同步保持 ABI 契约（工厂符号串、目录结构、`mms_adapter_interface` target）不变。
 
-> 注意：当 `use_cloud_config=false` 且厂商又未提供扩展 SO 时，设备无任何联网下载能力，只能使用预装模型；产品配置与厂商交付必须对齐。
+> 注意：当 `use_cloud_config=false` 且厂商又未提供下载扩展的 SO 时，设备无任何联网下载能力，只能使用预装模型；产品配置与厂商交付必须对齐。
 
 
 ## 日志
