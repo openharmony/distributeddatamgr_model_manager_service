@@ -162,7 +162,7 @@
 
 ## 使用说明
 
-模型管理能力面向两类使用者：**系统应用开发者**（消费能力）与**系统开发者**（裁决并裁剪能力）。
+模型管理能力面向两类使用者：**系统应用开发者**（消费能力）与**系统开发者**（裁剪能力）。
 
 ### 一、系统应用开发者：基于 SystemAPI 接入
 
@@ -212,7 +212,7 @@ modelManager.getInstallModelInfo(MODEL_NAME)
 // modelManager.off('modelStatusChange', MODEL_NAME, callback);
 ```
 
-### 二、系统开发者：能力裁决与可裁剪范围
+### 二、系统开发者：能力裁剪范围
 
 系统开发者决定本部件在具体产品上的能力形态。以下两类均为**可裁剪/可替换点**，须与产品交付对齐。
 
@@ -222,7 +222,7 @@ modelManager.getInstallModelInfo(MODEL_NAME)
 
 - **模型仓库（配置与对接说明）**：[openharmony-models/MMS_Model_Repository](https://gitcode.com/openharmony-models/MMS_Model_Repository)
 
-裁决要点：
+裁剪要点：
 
 - 设备描述文件路径为 `/system/etc/cloud_config/mms_cloud_server.json`（组件内源文件 `etc/cloud_config/mms_cloud_server.json`），其中 `serverBaseUrl` 指向模型服务器根地址；接入自定义服务器时仅需替换该地址并保证 HTTPS 匿名 GET 可达。
 - 是否预装该描述文件由组件特性 `model_manager_service_enable_cloud_config` 控制：预装且文件有效时使用云端清单，缺失时回退本地 ROM/OTA 清单。

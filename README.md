@@ -158,7 +158,7 @@ Model download interfaces are protected by a system permission. Each interface v
 
 ## Usage
 
-MMS serves two kinds of users: **system application developers** (who consume the capabilities) and **system developers** (who decide and trim the capabilities).
+MMS serves two kinds of users: **system application developers** (who consume the capabilities) and **system developers** (who trim the capabilities).
 
 ### 1. System Application Developers: Integrate Through SystemAPI
 
@@ -209,7 +209,7 @@ modelManager.getInstallModelInfo(MODEL_NAME)
 // modelManager.off('modelStatusChange', MODEL_NAME, callback);
 ```
 
-### 2. System Developers: Capability Decisions and Trimming Scope
+### 2. System Developers: Capability Trimming Scope
 
 System developers define the capability profile of this component on a specific product. The following two are **trimmable/replaceable points** and must be aligned with product delivery.
 
@@ -219,7 +219,7 @@ The device selects the cloud server through a read-only descriptor preinstalled 
 
 - **Model repository (config and integration guide)**: [openharmony-models/MMS_Model_Repository](https://gitcode.com/openharmony-models/MMS_Model_Repository)
 
-Decision points:
+Trimming points:
 
 - The device descriptor path is `/system/etc/cloud_config/mms_cloud_server.json` (in-repo source file: `etc/cloud_config/mms_cloud_server.json`). Its `serverBaseUrl` points to the model server root. To integrate a custom server, only replace this URL and ensure it is reachable over HTTPS with anonymous GET.
 - Whether the descriptor is preinstalled is controlled by the component feature `model_manager_service_enable_cloud_config`. When preinstalled and valid, the cloud list is used; when absent, the local ROM/OTA list is used as the fallback.
