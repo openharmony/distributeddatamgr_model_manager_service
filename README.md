@@ -278,7 +278,7 @@ Served at `<serverBaseUrl>models/<modelName>/v<major>/version.json`, describing 
 
 | Field | Type | Required | Description |
 | --- | --- | --- | --- |
-| `modelType` | string | Yes | Model format. Currently only `"MSL"` is supported; the version is unavailable when the field is missing or has another value. |
+| `modelType` | string | Yes | Model format. Currently only `"MSL"` is supported, corresponding to the MindSpore Lite model format; the version is unavailable when the field is missing or has another value. |
 | `versionCode` | string | Yes | Exact version of the package; accepts three segments `v<major>.<minor>.<patch>` or two segments `v<major>.<minor>` (two segments are treated as patch=0). |
 | `checksum` | string | **Required in production** | SHA-256 of the whole ZIP as a lowercase hexadecimal string; the device verifies downloaded bytes against it. When it is missing/empty, the device **skips integrity verification**, so a corrupted or tampered package cannot be detected. It must be provided in production and may be left empty only in a controlled debugging environment. |
 | `packageSize` | number | Recommended | ZIP size in bytes (non-negative integer), used for display and space estimation; missing it does not affect the download. |
