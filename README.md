@@ -22,7 +22,6 @@ The modules are described below.
     - **Task scheduling**: queues and serializes download tasks.
     - **Progress reporting**: reports download progress and install state to the caller through callbacks.
     - **Decompression and installation**: verifies, decompresses and installs the downloaded package.
-    - **Authorization management**: handles the user-authorization dialog and the authorization result for cellular-network downloads.
   - **Download interface abstraction layer**: defines a unified model-download capability interface that hides differences between download implementations.
   - **Download adapter layer**: the concrete download implementation. The service default is the built-in HTTPS download adapter; an extended download adapter implementation is also supported.
   - **DFX**: cross-cutting support for logging, exceptions and maintainability.
