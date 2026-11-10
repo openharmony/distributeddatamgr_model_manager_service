@@ -10,16 +10,21 @@
 
 各模块职责如下。
 
-- **框架层（innerkit）**
-  - **客户端接口**：以 C++ innerkit 形式提供的客户端入口，封装“检查更新 / 下载 / 暂停 / 恢复 / 取消 / 查询安装信息 / 注册状态回调”等能力，经 IPC 与模型管理 SA 通信，本身不做具体业务。
+- **框架层（SystemAPI）**
+  - **客户端接口**：以系统 API（SystemAPI）形式提供的客户端入口，封装“检查更新 / 下载 / 暂停 / 恢复 / 取消 / 查询安装信息 / 注册状态回调”等能力，经 IPC 与模型管理 SA 通信，本身不做具体业务。系统应用通过 ArkTS `@ohos.data.modelManager`（随 ArkData Kit 导出）接入；底层另有 C++ innerkit 供服务侧复用。
 - **系统服务层（模型管理服务）**
-  - **配置管理模块**：管理模型支持清单与已安装版本，可选择不同配置模式（本地清单或云端清单）。
-  - **文件管理模块**：维护模型配置、安装目录与已安装文件，校验调用状态。
-  - **下载管理模块**：排队、串行执行下载任务，处理暂停/恢复/取消，并通过回调向调用方上报下载进度与安装状态。
+  - **文件管理**
+    - **配置管理**：管理模型支持清单与已安装版本，可选择不同配置模式（本地清单或云端清单）。
+    - **权限管理**：校验调用方 token 是否持有模型下载相关权限。
+    - **老化清理**：清理过期/冗余的版本目录与临时文件。
+    - **状态管理**：维护各模型的部署状态与状态流转。
+  - **下载管理**
+    - **任务调度**：排队、串行执行下载任务。
+    - **进度上报**：通过回调向调用方上报下载进度与安装状态。
+    - **解压安装**：对下载完成的包执行校验、解压与安装。
+    - **授权管理**：处理蜂窝网络下载的用户授权弹窗与授权结果。
   - **下载接口抽象层**：定义统一的模型下载能力接口，屏蔽不同下载实现差异。
-  - **下载适配层**：下载能力的具体实现。服务默认使用 HTTPS 下载适配, 支持扩展的下载适配实现。
-  - **权限管理**：校验调用方 token 是否持有模型下载相关权限。
-  - **老化清理**：清理过期/冗余的版本目录与临时文件。
+  - **下载适配层**：下载能力的具体实现。服务默认使用内置 HTTPS 下载适配，也支持扩展的下载适配实现。
   - **DFX**：日志、异常与可维护性相关能力的横向支撑。
 
 该 SA 运行在名为 `dcas_service` 的独立进程中：随系统开机启动，若连续 60s 无业务交互则自动退出，待有请求时再按需拉起。
@@ -157,253 +162,90 @@
 | `ohos.permission.AUTH_MODEL_DOWNLOAD` | `DownloadByAuth` |
 
 
-## 模型服务器对接规范
-
-本节是**服务端目录格式契约**：任何模型服务器按此结构提供文件即可被服务消费。
-
-### 设备侧服务器描述文件
-
-服务器基础地址保存在随镜像下发的只读文件中：
-
-- 设备路径：`/system/etc/cloud_config/mms_cloud_server.json`
-- 组件内源文件：`etc/cloud_config/mms_cloud_server.json`
-
-```json
-{
-  "serverBaseUrl": "https://example.com/model_server/"
-}
-```
-
-| 字段 | 类型 | 是否必填 | 说明 |
-| --- | --- | --- | --- |
-| `serverBaseUrl` | string | 是 | 所有资源地址拼接的基础 URL。末尾 `/` 可省略：设备侧读取时会**统一补成以 `/` 结尾**（若末尾不是 `/` 则追加一个），再按相对路径拼接，因此填不填末尾 `/` 效果相同。 |
-
-其余地址都基于它按路径拼接：
-
-```
-<serverBaseUrl>support_models.json
-<serverBaseUrl>models/<modelName>/v<major>/version.json
-<serverBaseUrl>models/<modelName>/v<major>/<modelName>.zip
-```
-
-例如基础地址为 `https://example.com/model_server/`、模型 `ml_face_isface` 的主版本 1 时，实际请求地址为：
-
-```
-https://example.com/model_server/support_models.json
-https://example.com/model_server/models/ml_face_isface/v1/version.json
-https://example.com/model_server/models/ml_face_isface/v1/ml_face_isface.zip
-```
-
-### 服务器目录格式
-
-```
-support_models.json                          # 支持的模型清单（根目录唯一一份）
-models/                                      # 模型存储目录
-└── <modelName>/                             # 模型名称
-    └── v<major>/                            # 模型的主版本目录
-        ├── <modelName>.zip                  # 模型压缩包
-        └── version.json                     # 模型的描述文件
-```
-
-对应上面的样例，服务器上的目录结构为：
-
-```
-model_server/
-├── support_models.json
-└── models/
-    └── ml_face_isface/
-        ├── v1/
-        │   ├── version.json                 # versionCode 为 v1.2.0
-        │   └── ml_face_isface.zip
-        └── v2/
-            ├── version.json                 # versionCode 为 v2.0.0
-            └── ml_face_isface.zip
-```
-
-- `<modelName>` 在各处必须一致：目录名、ZIP 文件名、ZIP 内唯一成员名，以及 JSON 中的 `modelName`。
-- **每个主版本一个目录**（`v1`、`v2`……）。每个主版本目录只发布该主版本的**最新版本**，不按次/修订版本建目录，也没有历史保留要求。
-- 版本号规范格式为三段 `v<major>.<minor>.<patch>`；两段写法 `v<major>.<minor>` 也可接受，此时修订版本按 `0` 处理（版本格式细节见下文「版本与更新规则」）。
-
-各文件与目录说明：
-
-| 路径 | 类型 | 说明 |
-| --- | --- | --- |
-| `support_models.json` | 文件 | 服务器当前支持的模型清单，根目录下**唯一一份**。设备据此获取模型名、可用版本与更新类型；字段细节见下文「`support_models.json`」。 |
-| `models/` | 目录 | 存放所有可下载模型的根目录，位于服务器根目录下。 |
-| `models/<modelName>/` | 目录 | 单个模型的目录，目录名即模型名 `<modelName>`，须与清单及包名一致。 |
-| `models/<modelName>/v<major>/` | 目录 | 该模型某个**主版本**的目录，每个主版本一个，仅发布该主版本的最新构建；不按次版本/修订版本再分目录。 |
-| `<modelName>.zip` | 文件 | 模型包，位于对应主版本目录内；ZIP 内只含一个与模型同名、无扩展名的文件，详见下文「模型包」。 |
-| `version.json` | 文件 | 该主版本目录本次发布的描述文件，给出确切版本号、整包 SHA-256、包大小等，详见下文「`version.json`」。 |
-
-### `support_models.json`
-
-服务地址为 `<serverBaseUrl>support_models.json`。
-
-```json
-{
-  "modellist": [
-    {
-      "modelName": "ml_face_isface",
-      "enable": true,
-      "supportVersions": ["v1.2.0", "v2.0.0"],
-      "updateType": "HTTPS"
-    }
-  ]
-}
-```
-
-顶层字段：
-
-| 字段 | 类型 | 是否必填 | 说明 |
-| --- | --- | --- | --- |
-| `modellist` | array | 是 | 支持的模型条目列表。 |
-
-每个条目只消费以下字段：
-
-| 字段 | 类型 | 是否必填 | 说明 |
-| --- | --- | --- | --- |
-| `modelName` | string | 是 | 唯一模型标识，非空，用于所有路径。名称缺失/非法的条目会被跳过。 |
-| `enable` | bool | 是 | `true` 表示模型可用、支持下载；`false` 表示模型不可用、不支持下载。 |
-| `supportVersions` | string[] | 是 | 可发布版本列表。每个版本串接受三段 `v<major>.<minor>.<patch>` 或两段 `v<major>.<minor>`（两段按 patch=0 处理）；格式错误的版本串会被忽略。**同一主版本列出多个版本时不报错**，设备选择其中版本号最大的一个（先比 minor、再比 patch）；建议但不强制每个主版本只列一个最新版本。 |
-| `updateType` | string | 是 | 必须为 `"HTTPS"`，其它取值的条目会被忽略。 |
-
-### `version.json`
-
-地址为 `<serverBaseUrl>models/<modelName>/v<major>/version.json`，描述该目录中发布的确切构建。
-
-```json
-{
-  "modelType": "MSL",
-  "versionCode": "v1.2.0",
-  "checksum": "173acbe4d2923beb485adda152ea097df7e863b60ff75360e60e0973941128d6",
-  "packageSize": 152
-}
-```
-
-| 字段 | 类型 | 是否必填 | 说明 |
-| --- | --- | --- | --- |
-| `modelType` | string | 是 | 模型格式。当前仅支持 `"MSL"`，对应Mindspore Lite格式模型，缺失或为其它值时该版本不可用。 |
-| `versionCode` | string | 是 | 模型包的确切版本，接受三段 `v<major>.<minor>.<patch>` 或两段 `v<major>.<minor>`（两段按 patch=0 处理）。 |
-| `checksum` | string | **生产环境必填** | 整个 ZIP 的 SHA-256，小写十六进制串；设备据此校验下载字节。缺失/为空时设备会**跳过完整性校验**，下载到损坏或被篡改的包也无法识别，因此生产环境必须提供；仅允许在受控的调试环境留空。 |
-| `packageSize` | number | 建议填写 | ZIP 大小（字节，非负整数），用于展示与空间预估；缺失不影响下载。 |
-
-### 模型包
-
-- ZIP 内只包含**一个文件，文件名恰好为 `<modelName>` 且无扩展名**（例如 `ml_face_isface`）。
-- 下载完成,安装模型时, 会将版本号的 `.` 替换为 `_`，即模型安装到 `models/<modelName>/v<major>_<minor>_<patch>/`。
-
-### 版本与更新规则
-
-版本号格式为 `主版本.次版本.修订版本`（`v<major>.<minor>.<patch>`），各字段含义如下：
-
-- **主版本（major）**：模型架构发生重大变化。新版本与旧版本**互不兼容**，同主版本这一兼容前提不再成立。
-- **次版本（minor）**：模型增加新功能、进行微调或增加超参数等。**新版本兼容旧版本**（同主版本内）。
-- **修订版本（patch）**：修复模型的细微 bug。**新版本兼容旧版本**（同主版本内）。
-
-即：**相同主版本之间，较新的 minor/patch 版本兼容较旧版本；主版本不同则不保证兼容。**
-
-- 规范版本格式为 `v<major>.<minor>.<patch>`（如 `v1.2.0`）；两段写法 `v<major>.<minor>` 按 patch=0 处理；从未安装的模型表示为 `v0.0.0`。
-- 从 `supportVersions` 选择目标版本：
-  - **未安装**：选择全局最新版本（先比 major，再 minor，再 patch），允许下载更高主版本。
-  - **已安装在主版本 N**：检查更新时只在主版本 N 内选择最新版本；次版本或修订版本任一更大都算更新，不自动跨主版本升级。
-
-
-## 扩展适配下载实现
-
-服务默认使用内置 HTTPS 下载通道。如需使用私有协议/私有下载通道，可通过一个**可选的扩展适配 SO** 接入。是否启用完全由该 SO 是否存在决定：存在则加载扩展的下载实现，不存在时服务正常运行、仅使用内置 HTTPS。**没有额外的 JSON 开关字段。**
-
-### 1. SO 名称与放置位置
-
-- 固定文件名：`libmms_extend.z.so`（服务启动时按此名字 `dlopen`，名字不可自定义）。
-- 放置到设备的动态库搜索路径（系统库目录，如 `/system/lib64/`），使其可被直接 `dlopen` 到。
-
-### 2. 需要导出的工厂符号
-
-SO 通过 C 风格工厂符号创建/销毁适配对象，符号签名须与加载侧一致：
-
-| 符号 | 签名 | 是否必选 |
-| --- | --- | --- |
-| `CreateModelDownloadAdapter` | `IModelDownloadAdapter*()` | 提供下载适配时必选 |
-| `DestroyModelDownloadAdapter` | `void(IModelDownloadAdapter*)` | 建议导出，用于释放 |
-
-工厂符号需以 `extern "C"` 导出，避免 C++ 名字改编；缺失的符号只产生告警、不影响其它能力。
-
-### 3. 实现下载适配接口
-
-下载适配需实现 `interfaces/adapter/i_model_download_adapter.h` 中的全部纯虚方法：
-
-- `CheckModelInfo`：查询可用版本，回填 `ModelVersionInfo`（含 `pluginVersionCode`、`pluginChecksum`、`pluginPackageSize` 等）。
-- `Download`：执行下载，通过 `ModelDownloadCallback` 上报进度与 `ModelUpgradeStatus` 状态。
-- `Pause` / `Cancel` / `Delete`：暂停、取消、删除下载。
-- `Install`：安装传入的包（fd 形式）。
-- `GetUpdateInfo`：回填 `ModelDownloadInfo`。
-- `RegisterAutoUpgrade` / `RegisterDownloadCallback`：自动升级登记、回调登记。
-
-
 ## 使用说明
 
-模型管理为 C++ innerkit，系统服务可通过 `MMSClient` 单例调用。使用示例：
+模型管理能力面向两类使用者：**系统应用开发者**（消费能力）与**系统开发者**（裁决并裁剪能力）。
 
-> 完整可运行的示例工程位于 `test/demo/`（入口为 `test/demo/mms_download_demo.cpp`），是一个**下载 + 运行**的 demo：先通过 MMS 完成模型的检查更新与 HTTPS 下载安装，再使用 MindSpore Lite 加载下载到的模型文件、执行一次推理并校验结果。下面为精简后的调用片段。
+### 一、系统应用开发者：基于 SystemAPI 接入
 
-```c++
-#include "mms_client.h"
-#include "mms_error_code.h"
-#include "model_download_info.h"
+系统应用通过 ArkTS SystemAPI `@ohos.data.modelManager`（随 ArkData Kit 导出）接入。该模块仅对系统应用、Stage 模型可见，运行在声明了 `SystemCapability.DistributedDataManager.ModelManager.Core` 的设备上。
 
-using namespace OHOS::ModelManagerService;
+> 完整可运行的下载示例工程位于 `test/demo/`（入口为 `test/demo/mms_download_demo.cpp`）：先经 MMS 完成检查更新与 HTTPS 下载安装，再用 MindSpore Lite 加载模型并执行一次推理。
 
-// 1. 获取客户端单例
-MMSClient &client = MMSClient::GetInstance();
+```typescript
+import { modelManager } from '@kit.ArkData';
+import { BusinessError } from '@kit.BasicServicesKit';
 
-// 2. 构造模型信息（只需填 name）
-ModelDownloadInfo info;
-info.SetName("demo_model");
+const MODEL_NAME = 'ml_face_isface';
 
-// 3. 检查是否有更新（CheckUpdate 为同步调用）
-bool isUpdateAvailable = false;
-int32_t ret = client.CheckUpdate(info, isUpdateAvailable);
-if (ret == static_cast<int32_t>(MMSError::E_OK) && isUpdateAvailable) {
-    // 4. 触发下载：Download 是异步接口，E_OK 只代表任务已入队，
-    //    后续进度与结果通过状态回调接收，此处不会阻塞到下载完成。
-    ret = client.Download(info);
-}
-
-// 5. 暂停 / 恢复 / 取消（按需，同样只需填 name）
-// client.Pause(info);
-// client.Resume(info);
-// client.Cancel(info);
-
-// 6. 查询安装信息（installInfo 为出参，由服务端回填）
-ModelDownloadInfo installInfo;
-client.GetInstallInfo("demo_model", installInfo);
-```
-
-注册状态回调以监听下载进度与安装结果：
-
-```c++
-#include "refbase.h"                  // sptr / MakeSptr 所在头文件
-#include "mms_error_code.h"
-#include "mms_model_status_callback.h"
-
-class ModelStatusCallbackImpl : public IModelStatusCallback {
-public:
-    int32_t OnModelStatusChanged(int32_t error, const ModelDownloadInfo &info) override
-    {
-        // 根据 info.GetStatus() 与 info.GetProgress() 处理状态变更
-        return static_cast<int32_t>(MMSError::E_OK);
-    }
+// 1. 订阅状态变化（进度 / 安装结果均通过回调送达）
+let callback = (info: modelManager.ModelStatusInfo): void => {
+  console.info(`status=${info.status}, progress=${info.progress}`);
+  if (info.status === modelManager.ModelStatus.READY) {
+    console.info('模型已安装就绪');
+  }
 };
+modelManager.on('modelStatusChange', MODEL_NAME, callback);
 
-// sptr 是 OpenHarmony 的引用计数智能指针（来自 refbase.h）。
-// 回调对象必须保持常驻：需由调用方持有一个长期有效的 sptr 成员，
-// 不要写成函数内的局部变量后立即返回，否则对象被回收后将收不到状态。
-sptr<IModelStatusCallback> callback = sptr<ModelStatusCallbackImpl>::MakeSptr();
-client.RegisterStatusCallback(info, callback);
+// 2. 检查更新（同步语义，Promise 返回是否有更新）
+modelManager.checkModelUpdate({ modelName: MODEL_NAME })
+  .then((hasUpdate: boolean) => {
+    if (hasUpdate) {
+      // 3. 触发下载：Promise 仅代表任务已被接受，不代表下载完成
+      return modelManager.downloadModel({ modelName: MODEL_NAME });
+    }
+  })
+  .catch((err: BusinessError) => {
+    console.error(`failed, code=${err.code}, message=${err.message}`);
+  });
 
-// 不再需要时解注册回调
-client.UnregisterStatusCallback(info);
+// 4. 按需暂停 / 恢复 / 取消
+// modelManager.pauseDownload({ modelName: MODEL_NAME });
+// modelManager.resumeDownload({ modelName: MODEL_NAME });
+// modelManager.cancelDownload({ modelName: MODEL_NAME });
+
+// 5. 查询安装信息
+modelManager.getInstallModelInfo(MODEL_NAME)
+  .then((info: modelManager.ModelStatusInfo) => {
+    console.info(`version=${info.modelVersion}, path=${info.modelPath}`);
+  });
+
+// 6. 不再需要时反订阅（如页面销毁）
+// modelManager.off('modelStatusChange', MODEL_NAME, callback);
 ```
+
+> 蜂窝网络模型在未获用户授权时调用 `downloadModel` 会触发系统授权弹窗；授权处理方根据用户选择调用 `downloadWithAuthorization` 继续或取消下载，业务应用通过 `on` 回调观察结果即可。
+
+### 二、系统开发者：能力裁决与可裁剪范围
+
+系统开发者决定本部件在具体产品上的能力形态。以下两类均为**可裁剪/可替换点**，须与产品交付对齐。
+
+#### 1. 接入自定义模型服务器（云端配置）
+
+设备通过随镜像预装的只读描述文件选择云端服务器；服务端目录格式契约（描述文件、目录结构、`support_models.json`、`version.json`、模型包与版本规则）统一由模型仓库维护，本组件不再重复：
+
+- **模型仓库（配置与对接说明）**：[openharmony-models/MMS_Model_Repository](https://gitcode.com/openharmony-models/MMS_Model_Repository)
+
+裁决要点：
+
+- 设备描述文件路径为 `/system/etc/cloud_config/mms_cloud_server.json`（组件内源文件 `etc/cloud_config/mms_cloud_server.json`），其中 `serverBaseUrl` 指向模型服务器根地址；接入自定义服务器时仅需替换该地址并保证 HTTPS 匿名 GET 可达。
+- 是否预装该描述文件由组件特性 `model_manager_service_enable_cloud_config` 控制：预装且文件有效时使用云端清单，缺失时回退本地 ROM/OTA 清单。
+
+#### 2. 自定义扩展：模型配置与下载方式
+
+当前默认实现：
+
+- **配置**：默认内置 HTTPS 云端配置（`CloudConfigManager`）与本地配置（`LocalModelConfigManager`）二选一，云端按周期拉取支持清单。
+- **下载**：默认使用内置 HTTPS 下载适配（`HttpDownloadAdapter`，基于 libcurl，直连模型真实地址，支持断点续传）。
+- **模型格式**：当前支持 `MSL`（MindSpore Lite）。
+
+可裁剪 / 可替换的改动范围：
+
+- **编译期总闸 `use_cloud_config`**：为 `true`（默认）时编入内置 HTTPS 下载与云端配置并链接 libcurl；为 `false` 时两者不参与编译，产物只剩本地配置 + 厂商扩展下载路径。
+- **替换下载通道**：可提供可选的扩展适配 SO（固定名 `libmms_extend.z.so`，置于系统库目录），经工厂符号 `CreateModelDownloadAdapter` / `DestroyModelDownloadAdapter` 导出，实现 `interfaces/adapter/i_model_download_adapter.h` 定义的统一下载接口，即可用私有协议/私有通道接管下载。是否启用完全由该 SO 是否存在决定（存在即加载、缺失即回退内置 HTTPS），无额外 JSON 开关。
+- **扩展模型配置 / 运行时**：可在 `interfaces/adapter/` 的统一接口面新增配置来源或运行时适配；`modelType` 等枚举可按需扩展，但须同步保持 ABI 契约（工厂符号串、目录结构、`mms_adapter_interface` target）不变。
+
+> 注意：当 `use_cloud_config=false` 且厂商又未提供扩展 SO 时，设备无任何联网下载能力，只能使用预装模型；产品配置与厂商交付必须对齐。
 
 
 ## 日志
@@ -420,3 +262,7 @@ hilog | grep model_manager_service
 **分布式数据管理子系统**
 
 - [distributeddatamgr_model_manager_service](https://gitcode.com/openharmony-sig/distributeddatamgr_model_manager_service)
+
+**模型仓库**
+
+- [MMS_Model_Repository](https://gitcode.com/openharmony-models/MMS_Model_Repository)
