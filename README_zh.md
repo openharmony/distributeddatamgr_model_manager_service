@@ -232,11 +232,11 @@ modelManager.getInstallModelInfo(MODEL_NAME)
 
 可裁剪 / 可替换的改动范围：
 
-- **云端配置编译期总开关 `use_cloud_config`**：为 `true`（默认）时编入内置 HTTPS 下载与云端配置并链接 libcurl；为 `false` 时两者不参与编译，产物只剩本地配置 + 厂商扩展下载路径。
+- **云端配置编译期总开关 `use_cloud_config`**：为 `true`（默认）时编入内置 HTTPS 下载与云端配置并链接 libcurl；为 `false` 时两者不参与编译，产物只剩本地配置 + 扩展下载路径。
 - **扩展下载通道**：可提供可选的扩展适配 SO（固定名 `libmms_extend.z.so`，置于系统库目录），经工厂符号 `CreateModelDownloadAdapter` / `DestroyModelDownloadAdapter` 导出，实现 `interfaces/adapter/i_model_download_adapter.h` 定义的统一下载接口，即可用私有协议/私有通道接管下载。是否启用完全由该 SO 是否存在决定（存在即加载、缺失即回退内置 HTTPS）。
 - **扩展模型配置**：可在 `interfaces/adapter/` 的统一接口面新增配置来源或运行时适配；`modelType` 等枚举可按需扩展，但须同步保持 ABI 契约（工厂符号串、目录结构、`mms_adapter_interface` target）不变。
 
-> 注意：当 `use_cloud_config=false` 且厂商又未提供下载扩展的 SO 时，设备无任何联网下载能力，只能使用预装模型；产品配置与厂商交付必须对齐。
+> 注意：当 `use_cloud_config=false` 且又未提供下载扩展的 SO 时，设备无任何联网下载能力，只能使用预装模型；产品配置必须对齐。
 
 
 ## 日志

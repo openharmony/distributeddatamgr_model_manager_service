@@ -229,11 +229,11 @@ Current default implementation:
 
 Trimmable / replaceable scope:
 
-- **Build-time master switch for cloud config `use_cloud_config`**: when `true` (default), the built-in HTTPS download and cloud config are compiled and libcurl is linked; when `false`, the two are not compiled, leaving only the local config and the vendor extension download path.
+- **Build-time master switch for cloud config `use_cloud_config`**: when `true` (default), the built-in HTTPS download and cloud config are compiled and libcurl is linked; when `false`, the two are not compiled, leaving only the local config and the extension download path.
 - **Extended download channel**: an optional extension adapter SO (fixed name `libmms_extend.z.so`, placed in a system library directory) can be provided. It exports the factory symbols `CreateModelDownloadAdapter` / `DestroyModelDownloadAdapter` and implements the unified download interface defined in `interfaces/adapter/i_model_download_adapter.h`, so a private protocol/channel can take over the download. Enablement is determined solely by the SO's presence (loaded when present, falls back to built-in HTTPS when absent).
 - **Extend model config**: new config sources or runtime adapters can be added through the unified interface surface under `interfaces/adapter/`. Enums such as `modelType` can be extended as needed, while the ABI contract (the factory symbol strings, directory structure and the `mms_adapter_interface` target) must remain unchanged.
 
-> Note: when `use_cloud_config=false` and the vendor provides no download-extension SO, the device has no online-download capability at all and can only use preinstalled models. Product configuration and vendor delivery must be aligned.
+> Note: when `use_cloud_config=false` and no download-extension SO is provided, the device has no online-download capability at all and can only use preinstalled models. Product configuration must be aligned.
 
 ## Logs
 
