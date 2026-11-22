@@ -16,78 +16,18 @@
 #ifndef I_MODEL_DOWNLOAD_ADAPTER_H
 #define I_MODEL_DOWNLOAD_ADAPTER_H
 
-#include <functional>
 #include <string>
 #include <vector>
-#include "model_config_manager.h"
-#include "model_download_info.h"
+#include "model_download_types.h"
 
 namespace OHOS {
 namespace ModelManagerService {
 
-struct ModelUpdateInfo {
-    std::string bundleName;
-    std::string abilityName;
-    std::string packageName;
-    std::string pluginName;
-    std::string pluginVersion;
-    std::string compatibleVersion;
-    NetworkType network;
-    UpdateType updateType = UpdateType::PLUGIN;
-    std::string romPath;
-    std::string otaPath;
-};
-
-struct ModelVersionInfo {
-    std::string packageName;
-    std::string pluginName;
-    std::string pluginVersionCode;
-    std::string pluginVersionId;
-    std::string pluginChecksum;
-    uint64_t pluginPackageSize = 0;
-};
-
-enum class ModelUpgradeStatus {
-    INIT = 0,
-    DOWNLOAD_START,
-    DOWNLOADING,
-    DOWNLOAD_PAUSE,
-    DOWNLOAD_CANCEL,
-    DOWNLOAD_FAIL,
-    DOWNLOAD_SUCCESS,
-    PACKAGE_TRANSING,
-    PACKAGE_TRANS_FAIL,
-    PACKAGE_TRANS_SUCCESS,
-    INSTALLING,
-    INSTALL_FAILED,
-    INSTALL_SUCCESS,
-    // Cloud descriptor shows no newer version; no transfer is started.
-    NO_UPDATE
-};
-
-struct ModelUpdateCallbackInfo {
-    std::string pluginVersionId;
-    std::string pluginName;
-    std::string compatibleVersion;
-    std::string currentPluginVersion;
-    std::string pluginType;
-    std::string packageName;
-    std::string cachePath;
-    ModelUpgradeStatus status = ModelUpgradeStatus::INIT;
-    int32_t progress = 0;
-    bool operator == (const ModelUpdateCallbackInfo &other) const
-    {
-        return pluginVersionId == other.pluginVersionId;
-    }
-};
-
-using ModelDownloadCallback = std::function<void(const ModelUpdateCallbackInfo& info)>;
-
 // Pure download/install lifecycle boundary. It is intentionally independent
-// of IModelConfigManager: configuration management and downloading are two
-// separate selection dimensions (config backend by cloud server descriptor,
-// download backend by extend SO). A concrete implementation, such as
-// the built-in HttpDownloadAdapter, may implement both interfaces.
+// of configuration management: configuration and downloading are two separate
+// selection dimensions (config backend by cloud server descriptor, download
+// backend by the adapter SO). A concrete adapter implements this interface and
+// is exposed through the factory symbols in the adapter component.
 class IModelDownloadAdapter {
 public:
     virtual ~IModelDownloadAdapter() = default;

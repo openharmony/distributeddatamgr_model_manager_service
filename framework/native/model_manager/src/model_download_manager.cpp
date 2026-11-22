@@ -32,9 +32,6 @@
 #include "mms_sha256_hasher.h"
 #include "file_utils.h"
 #include "model_download_info.h"
-#ifdef MMS_USE_CLOUD_CONFIG
-#include "cloud_config_manager.h"
-#endif
 #include "model_status_manager.h"
 #include "parameters.h"
 
@@ -93,7 +90,6 @@ void DeleteOldVersionDir(const fs::path &dirPath)
 // Deletes version directories that are older than the installed version
 // within the SAME major (a smaller minor, or a smaller patch at the same
 // minor); other majors are left intact.
-#ifdef MMS_USE_CLOUD_CONFIG
 void CleanupSameMajorOldMinors(const std::string &modelDir, const ModelVersion &installedVersion)
 {
     std::error_code ec;
@@ -117,16 +113,13 @@ void CleanupSameMajorOldMinors(const std::string &modelDir, const ModelVersion &
         }
     }
 }
-#endif
 }  // namespace
 
 ModelDownloadManager::ModelDownloadManager() : isDownloading_(false)
 {
-    // Default download backend: the built-in HTTP download (HTTPS). When the
-    // vendor extend SO is present, SetDownloadExtend replaces it.
-#ifdef MMS_USE_CLOUD_CONFIG
-    downloadAdapter_ = static_cast<IModelDownloadAdapter *>(&HttpDownloadAdapter::GetInstance());
-#endif
+    // The concrete download backend is supplied at runtime by the
+    // model_download_adapter component (libmms_download_adapter.z.so) loaded
+    // through MmsExtendLoader; there is no built-in download adapter.
     auto callback = [](MmsCommonEvent event) {
         ModelDownloadManager::GetInstance().CommEventCallback(event);
     };
@@ -340,12 +333,13 @@ void ModelDownloadManager::ProcessDownloadSuccess(ModelDownloadInfo &modelInfo, 
         }
     }
 
-    if (downloadConfig.updateType == UpdateType::PLUGIN || !hasDownloadExtend_) {
+    if (downloadConfig.updateType == UpdateType::PLUGIN ||
+        downloadConfig.updateType == UpdateType::HTTPS) {
         auto task = [this, downloadConfig](const std::string &name) {
-            // The built-in HTTP download already produced the zip at the final path:
-            // go straight to verification/extraction instead of the vendor
-            // extend's copy step.
-            if (!hasDownloadExtend_) {
+            // A direct-download (HTTPS) adapter already produced the zip at the
+            // final path: go straight to verification/extraction instead of the
+            // PLUGIN adapter's copy step.
+            if (downloadConfig.updateType == UpdateType::HTTPS) {
                 this->InstallModel(downloadConfig);
                 return;
             }
@@ -555,12 +549,14 @@ int32_t ModelDownloadManager::GetModelUpdateInfo(const ModelConfig &modelConfig,
         .SetVersion(modelConfig.modelVersionCode)
         .SetIsEnabled(modelConfig.modelEnable);
 
-#ifdef MMS_USE_CLOUD_CONFIG
-    // HTTPS models: update info is derived locally by the built-in HTTP download.
-    if (modelConfig.updateType == UpdateType::HTTPS && !hasDownloadExtend_) {
+    // HTTPS models: update info is derived by the loaded download adapter.
+    if (modelConfig.updateType == UpdateType::HTTPS) {
+        if (downloadAdapter_ == nullptr) {
+            MMS_LOGE("downloadAdapter_ is null");
+            return static_cast<int32_t>(MMSError::E_NULL_POINTER);
+        }
         return downloadAdapter_->GetUpdateInfo(modelConfig, info);
     }
-#endif
     return GetExtendUpdateInfo(modelConfig, info);
 }
 
@@ -649,8 +645,8 @@ int32_t ModelDownloadManager::VerifyAndExtractModel(const ModelConfig &modelConf
         MMS_LOGE("Create directory failed.");
         return static_cast<int32_t>(MMSError::E_DIRECTORY_CREATE_FAILED);
     }
-    // 3. check hash. When no expected checksum is available (e.g. a built-in
-    //    HTTP download without a version query), skip verification rather than
+    // 3. check hash. When no expected checksum is available (e.g. a direct
+    //    HTTPS download that verifies itself), skip verification rather than
     //    comparing against an empty string.
     std::string zipHash = GetTargetZipHash(modelConfig);
     if (!zipHash.empty()) {
@@ -672,12 +668,7 @@ int32_t ModelDownloadManager::VerifyAndExtractModel(const ModelConfig &modelConf
     // HTTPS packages do not carry a versionInfo.xml; finalize without
     // any XML compatibility check.
     if (modelConfig.updateType == UpdateType::HTTPS) {
-#ifdef MMS_USE_CLOUD_CONFIG
         return FinalizeHttpsInstall(modelConfig, modelInfo, zipFile);
-#else
-        MMS_LOGE("HTTPS update type unavailable when cloud config is disabled");
-        return static_cast<int32_t>(MMSError::E_MODEL_NOT_SUPPORT);
-#endif
     }
     return VerifyXmlAndInstallModel(modelConfig, modelInfo, zipFile);
 }
@@ -830,10 +821,10 @@ int32_t ModelDownloadManager::VerifyZipHash(const std::string &filePath, const s
 
 std::string ModelDownloadManager::GetTargetZipHash(const ModelConfig &modelConfig)
 {
-    // The built-in HTTP download verifies the resolved checksum itself right after
-    // download. Returning empty here makes the manager's extraction-time check
-    // skip, avoiding a double verification.
-    if (!hasDownloadExtend_) {
+    // A direct-download (HTTPS) adapter verifies the resolved checksum itself
+    // right after download. Returning empty here makes the manager's
+    // extraction-time check skip, avoiding a double verification.
+    if (modelConfig.updateType == UpdateType::HTTPS) {
         return "";
     }
     if (downloadAdapter_ == nullptr) {
@@ -907,7 +898,6 @@ int32_t ModelDownloadManager::ExecuteDownloadModel(const ModelConfig &config)
     return downloadAdapter_->Download(config, callback);
 }
 
-#ifdef MMS_USE_CLOUD_CONFIG
 int32_t ModelDownloadManager::FinalizeHttpsInstall(const ModelConfig &newConfig, ModelDownloadInfo &modelInfo,
     const std::string &zipPath)
 {
@@ -947,7 +937,6 @@ void ModelDownloadManager::ScheduleOldMinorCleanup(const std::string &modelDir,
             CleanupSameMajorOldMinors(normalizedDir, installedVersion);
         });
 }
-#endif // MMS_USE_CLOUD_CONFIG
 
 int32_t ModelDownloadManager::ExecuteNextDownload()
 {
@@ -1008,8 +997,8 @@ int32_t ModelDownloadManager::ExecuteNextDownload()
 std::string ModelDownloadManager::GetZipFile(const ModelConfig &modelConfig)
 {
     std::string modelName = modelConfig.modelName;
-    // HTTP downloads stage the ZIP in the unified package directory; the
-    // extend path keeps the ZIP next to the install directory.
+    // Direct HTTPS downloads stage the ZIP in the unified package directory;
+    // the PLUGIN path keeps the ZIP next to the install directory.
     const std::string &dir = modelConfig.packagePath.empty() ? modelConfig.downloadPath : modelConfig.packagePath;
     return FileUtils::NormalizePath(dir + "/" + modelName + ".zip");
 }

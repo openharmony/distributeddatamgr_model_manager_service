@@ -27,7 +27,9 @@
 #include "ipc_skeleton.h"
 #include "model_file_manager.h"
 #include "model_download_manager.h"
+#ifdef MMS_USE_CLOUD_CONFIG
 #include "cloud_config_manager.h"
+#endif
 #include "model_status_manager.h"
 #include "model_config_manager.h"
 #include "mms_event_subscriber.h"
@@ -54,14 +56,14 @@ int32_t ModelManagerService::Init()
     //    and require instance_ to be non-null.
     MmsCommonEventManager::GetInstance().Subscribe();
 
-    // 2. Load extend SOs
+    // 2. Load the download adapter SO
     int32_t ret = MmsExtendLoader::GetInstance().LoadExtends();
     if (ret != 0) {
         MMS_LOGE("Load extends failed");
         return ret;
     }
 
-    // 3. Inject download extend into ModelDownloadManager
+    // 3. Inject the loaded download adapter into ModelDownloadManager
     auto *downloadExtend = MmsExtendLoader::GetInstance().GetDownloadExtend();
     if (downloadExtend != nullptr) {
         ModelDownloadManager::GetInstance().SetDownloadExtend(downloadExtend);
