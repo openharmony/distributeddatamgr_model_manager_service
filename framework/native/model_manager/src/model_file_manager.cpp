@@ -27,7 +27,6 @@
 #include "mms_logger.h"
 #include "file_utils.h"
 #include "model_download_manager.h"
-#include "cloud_config_manager.h"
 #include "model_status_manager.h"
 #include "preference_manager.h"
 #include "parameters.h"
@@ -436,22 +435,22 @@ int32_t ModelFileManager::DownloadModelInner(const ModelDownloadInfo &info, bool
         return static_cast<int32_t>(MMSError::E_OK);
     }
 
-    bool isHttpDownload = !ModelDownloadManager::GetInstance().HasDownloadExtend();
+    bool isHttpDownload = (romConfig.updateType == UpdateType::HTTPS);
     ModelDownloadInfo modelInfo(info.GetName());
     if (isHttpDownload) {
         FillInstalledBaseline(romConfig, info.GetName());
-        if (romConfig.updateType == UpdateType::HTTPS) {
-            ret = PrepareHttpsTarget(romConfig, info.GetName());
-            if (ret != static_cast<int32_t>(MMSError::E_OK)) {
-                return ret;
-            }
-        } else {
-            // Cloud descriptor may overwrite the running target in async prepare.
-            modelNewVersions_[info.GetName()] = romConfig.modelVersionCode;
+        ret = PrepareHttpsTarget(romConfig, info.GetName());
+        if (ret != static_cast<int32_t>(MMSError::E_OK)) {
+            return ret;
         }
-    } else if (modelNewVersions_[info.GetName()].empty() && !CheckModelNeedUpdate(modelInfo)) {
-        MMS_LOGE("No new version model to download");
-        return static_cast<int32_t>(MMSError::MANAGE_E_MODEL_NO_NEW_VERSION);
+    } else {
+        // The cloud descriptor may overwrite the running target in async
+        // prepare; keep the runtime target in sync before the update check.
+        modelNewVersions_[info.GetName()] = romConfig.modelVersionCode;
+        if (modelNewVersions_[info.GetName()].empty() && !CheckModelNeedUpdate(modelInfo)) {
+            MMS_LOGE("No new version model to download");
+            return static_cast<int32_t>(MMSError::MANAGE_E_MODEL_NO_NEW_VERSION);
+        }
     }
 
     ret = EnsureCellularAuth(info, romConfig, skipAuth, callerPid, callerTokenId);
@@ -640,13 +639,11 @@ int32_t ModelFileManager::Resume(const ModelDownloadInfo &info)
     }
     romConfig.modelVersionCode = modelNewVersions_[info.GetName()];
 
-    bool isHttpDownload = !ModelDownloadManager::GetInstance().HasDownloadExtend();
+    bool isHttpDownload = (romConfig.updateType == UpdateType::HTTPS);
     ret = ResolveDownloadPaths(romConfig, isHttpDownload);
     MMS_CHECK_RETURN_LOGE(ret == static_cast<int32_t>(MMSError::E_OK), ret, "Resolve download paths failed");
-    if (romConfig.updateType == UpdateType::HTTPS) {
-        RetargetHttpsResume(romConfig);
-    }
     if (isHttpDownload) {
+        RetargetHttpsResume(romConfig);
         PrepareHttpResume(romConfig, info.GetName());
     }
     ret = ModelDownloadManager::GetInstance().Resume(romConfig);

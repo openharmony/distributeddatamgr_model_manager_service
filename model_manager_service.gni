@@ -14,16 +14,18 @@
 import("//build/ohos.gni")
 
 # Component feature (see bundle.json): controls whether the cloud server
-# descriptor is preinstalled. Its runtime presence selects the built-in HTTPS
-# download extend config; absence selects the local manager.
+# descriptor is preinstalled. Its runtime presence selects the HTTPS cloud
+# config backend; absence selects the local manager.
 declare_args() {
   model_manager_service_enable_cloud_config = true
 }
 
-# Build-time switch: when true the built-in HTTP(S) HttpDownloadAdapter and
-# the CloudConfigManager support-list refresh are compiled and the macro
-# MMS_USE_CLOUD_CONFIG is defined. When false they are excluded from the build
-# and only LocalModelConfigManager plus the vendor extend download path are used.
+# Build-time switch: when true the HTTPS CloudConfigManager support-list
+# refresh is compiled and the macro MMS_USE_CLOUD_CONFIG is defined. When
+# false only LocalModelConfigManager is compiled. The concrete HTTP(S)
+# download implementation is no longer built here; it lives in the separate
+# model_download_adapter component and is loaded at runtime as
+# libmms_download_adapter.z.so.
 declare_args() {
   use_cloud_config = true
 }

@@ -21,7 +21,7 @@
 namespace OHOS {
 namespace ModelManagerService {
 
-static const std::string EXTEND_SO_PATH = "libmms_extend.z.so";
+static const std::string EXTEND_SO_PATH = "libmms_download_adapter.z.so";
 
 // Factory function types (used in UnloadExtends)
 using DestroyDownloadExtendFunc = void (*)(IModelDownloadAdapter*);
@@ -88,12 +88,12 @@ int32_t MmsExtendLoader::LoadExtends()
         return static_cast<int32_t>(MMSError::E_OK);
     }
 
-    // Load merged extend SO. It is optional: if the extend SO is absent, the
-    // service can still start and serve models configured with a real cloud
-    // downloadUrl via the built-in HTTP downloader.
+    // Load the download adapter SO produced by the separate
+    // model_download_adapter component. It is optional: if absent the service
+    // still starts but no concrete download backend is available.
     extendHandle_ = LoadSo(EXTEND_SO_PATH);
     if (extendHandle_ == nullptr) {
-        MMS_LOGW("Extend SO not found, built-in HTTP download only");
+        MMS_LOGW("Download adapter SO not found, no download backend available");
         extendsLoaded_ = true;
         return static_cast<int32_t>(MMSError::E_OK);
     }
@@ -102,7 +102,7 @@ int32_t MmsExtendLoader::LoadExtends()
     downloadAdapter_ = CreateExtend<IModelDownloadAdapter>(
         extendHandle_, "CreateModelDownloadAdapter", "download adapter");
     if (downloadAdapter_ == nullptr) {
-        MMS_LOGW("Download adapter unavailable, built-in HTTP download only");
+        MMS_LOGW("Download adapter unavailable, no download backend available");
     }
 
     // Create runtime extend (optional — failure only warns, does not block init)
