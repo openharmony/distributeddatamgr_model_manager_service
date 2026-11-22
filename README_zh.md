@@ -23,7 +23,7 @@
     - **进度上报**：通过回调向调用方上报下载进度与安装状态。
     - **解压安装**：对下载完成的包执行校验、解压与安装。
   - **下载接口抽象层**：定义统一的模型下载能力接口，屏蔽不同下载实现差异。
-  - **下载适配层**：下载能力的具体实现。服务默认使用内置 HTTPS 下载适配，也支持扩展的下载适配实现。
+  - **下载适配层**：下载能力的具体实现不内置在服务内，而位于独立部件 `model_download_adapter`（产物 `libmms_download_adapter.z.so`），由服务在运行时加载。默认为基于 libcurl 的 HTTPS 适配，也支持以相同固定 SONAME 与工厂 ABI 替换的适配实现。
   - **DFX**：日志、异常与可维护性相关能力的横向支撑。
 
 该 SA 运行在名为 `dcas_service` 的独立进程中：随系统开机启动，若连续 60s 无业务交互则自动退出，待有请求时再按需拉起。
@@ -71,6 +71,14 @@
 ```
 
 > `wukong100` 是本仓默认使用的 OpenHarmony 标准系统产品名，并非强制只能在该产品上编译。在其他标准系统产品（如 `rk3568`）上编译时，把 `--product-name` 替换为对应产品名即可。
+
+具体下载后端不在本部件内编译，而由独立部件 `model_download_adapter`（同级目录 `foundation/distributeddatamgr/model_download_adapter`）提供，产出运行时加载的 `libmms_download_adapter.z.so`：
+
+```bash
+./build.sh --product-name wukong100 -ccache --build-target model_download_adapter
+```
+
+默认产品镜像会同时包含两个部件，从而在运行时具备 `libmms_download_adapter.z.so`。
 
 
 ## 接口说明
@@ -227,16 +235,17 @@ modelManager.getInstallModelInfo(MODEL_NAME)
 当前默认实现：
 
 - **配置**：默认内置 HTTPS 云端配置（`CloudConfigManager`）与本地配置（`LocalModelConfigManager`）二选一，云端按周期拉取模型支持清单。
-- **下载**：默认使用内置 HTTPS 下载适配（`HttpDownloadAdapter`，基于 libcurl，直连模型真实地址，支持断点续传）。
+- **下载**：默认 HTTPS 下载适配（`HttpDownloadAdapter`，基于 libcurl，直连模型真实地址，支持断点续传）由独立部件 `model_download_adapter` 提供，产物为 `libmms_download_adapter.z.so`；服务核心不内置任何下载后端。
 - **模型格式**：当前支持 `MSL`（MindSpore Lite）。
 
 可裁剪 / 可替换的改动范围：
 
-- **云端配置编译期总开关 `use_cloud_config`**：为 `true`（默认）时编入内置 HTTPS 下载与云端配置并链接 libcurl；为 `false` 时两者不参与编译，产物只剩本地配置 + 扩展下载路径。
-- **扩展下载通道**：可提供可选的扩展适配 SO（固定名 `libmms_extend.z.so`，置于系统库目录），经工厂符号 `CreateModelDownloadAdapter` / `DestroyModelDownloadAdapter` 导出，实现 `interfaces/adapter/i_model_download_adapter.h` 定义的统一下载接口，即可用私有协议/私有通道接管下载。是否启用完全由该 SO 是否存在决定（存在即加载、缺失即回退内置 HTTPS）。
+- **云端配置编译期总开关 `use_cloud_config`**：为 `true`（默认）时编入 HTTPS 云端配置（`CloudConfigManager`）并为云端配置链接 libcurl；为 `false` 时仅不编入云端配置，保留本地配置。具体下载后端与该开关无关，位于独立部件 `model_download_adapter`。
+- **下载适配部件**：默认后端为 `model_download_adapter` 部件（`libmms_download_adapter.z.so`，置于系统库目录），经工厂符号 `CreateModelDownloadAdapter` / `DestroyModelDownloadAdapter` 导出，实现 `interfaces/adapter/i_model_download_adapter.h` 定义的统一下载接口（跨边界数据类型见 `interfaces/adapter/model_download_types.h`）。如需使用私有协议/私有通道，可由另一个部件产出同名固定 SONAME、相同工厂 ABI 的 SO 接管，服务核心无需改动。是否启用仅取决于该 SO 是否存在（存在即加载）。
+- **能力裁剪**：不需要模型下载的产品可不提供适配 SO；SO 缺失时服务仍可启动，仅打印告警，但无具体下载后端可用，下载类操作返回错误。
 - **扩展模型配置**：可在 `interfaces/adapter/` 的统一接口面新增配置来源或运行时适配；`modelType` 等枚举可按需扩展，但须同步保持 ABI 契约（工厂符号串、目录结构、`mms_adapter_interface` target）不变。
 
-> 注意：当 `use_cloud_config=false` 且又未提供下载扩展的 SO 时，设备无任何联网下载能力，只能使用预装模型；产品配置必须对齐。
+> 注意：服务核心不内置下载后端。当未提供 `libmms_download_adapter.z.so` 适配部件时（无论 `use_cloud_config` 取值如何），设备均无联网下载能力，只能使用预装模型；产品配置必须对齐。
 
 
 ## 日志

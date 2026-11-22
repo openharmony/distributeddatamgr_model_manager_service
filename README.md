@@ -23,7 +23,7 @@ The modules are described below.
     - **Progress reporting**: reports download progress and install state to the caller through callbacks.
     - **Decompression and installation**: verifies, decompresses and installs the downloaded package.
   - **Download interface abstraction layer**: defines a unified model-download capability interface that hides differences between download implementations.
-  - **Download adapter layer**: the concrete download implementation. The service default is the built-in HTTPS download adapter; an extended download adapter implementation is also supported.
+  - **Download adapter layer**: the concrete download implementation is not built into the service; it lives in a separate component (`model_download_adapter`, packaged as `libmms_download_adapter.z.so`) and is loaded by the service at run time. The default is the libcurl-backed HTTPS adapter, and a replacement adapter with the same fixed SONAME and factory ABI is also supported.
   - **DFX**: cross-cutting support for logging, exceptions and maintainability.
 
 The SA runs in an independent process named `dcas_service`. It starts with the system, exits automatically after being idle for 60 seconds, and is started again on demand when a new request arrives.
@@ -69,6 +69,14 @@ Build the test cases (unit tests + fuzz tests):
 ```
 
 > `wukong100` is the OpenHarmony standard-system product name used by default in this repo; it is not a hard requirement. When building for another standard-system product (such as `rk3568`), replace `--product-name` with the corresponding product name.
+
+The concrete download backend is not built in this component; it is provided by the separate `model_download_adapter` component (sibling directory `foundation/distributeddatamgr/model_download_adapter`), which produces the `libmms_download_adapter.z.so` loaded at run time:
+
+```bash
+./build.sh --product-name wukong100 -ccache --build-target model_download_adapter
+```
+
+Default product images include both components so that `libmms_download_adapter.z.so` is present at run time.
 
 ## Available Interfaces
 
@@ -224,16 +232,17 @@ The device selects the cloud server through a read-only descriptor preinstalled 
 Current default implementation:
 
 - **Config**: the built-in HTTPS cloud config (`CloudConfigManager`) and the local config (`LocalModelConfigManager`) are selected as alternatives; the cloud config periodically pulls the model support list.
-- **Download**: the built-in HTTPS download adapter (`HttpDownloadAdapter`, based on libcurl) directly connects to the real model URL and supports breakpoint resume.
+- **Download**: the default HTTPS download adapter (`HttpDownloadAdapter`, based on libcurl, direct connection to the real model URL, breakpoint resume) is provided by the separate `model_download_adapter` component and packaged as `libmms_download_adapter.z.so`; the service core builds in no download backend.
 - **Model format**: currently `MSL` (MindSpore Lite) is supported.
 
 Trimmable / replaceable scope:
 
-- **Build-time master switch for cloud config `use_cloud_config`**: when `true` (default), the built-in HTTPS download and cloud config are compiled and libcurl is linked; when `false`, the two are not compiled, leaving only the local config and the extension download path.
-- **Extended download channel**: an optional extension adapter SO (fixed name `libmms_extend.z.so`, placed in a system library directory) can be provided. It exports the factory symbols `CreateModelDownloadAdapter` / `DestroyModelDownloadAdapter` and implements the unified download interface defined in `interfaces/adapter/i_model_download_adapter.h`, so a private protocol/channel can take over the download. Enablement is determined solely by the SO's presence (loaded when present, falls back to built-in HTTPS when absent).
+- **Build-time master switch for cloud config `use_cloud_config`**: when `true` (default), the HTTPS cloud config (`CloudConfigManager`) is compiled and libcurl is linked for cloud config; when `false`, only the cloud config is not compiled and the local config remains. The concrete download backend is independent of this switch and lives in the separate `model_download_adapter` component.
+- **Download adapter component**: the default backend is the `model_download_adapter` component (`libmms_download_adapter.z.so`, placed in a system library directory). It exports the factory symbols `CreateModelDownloadAdapter` / `DestroyModelDownloadAdapter` and implements the unified download interface defined in `interfaces/adapter/i_model_download_adapter.h` (cross-boundary data types are in `interfaces/adapter/model_download_types.h`). To use a private protocol/channel, provide another component producing an SO with the same fixed SONAME and factory ABI; no change to the service core is required. Enablement is determined solely by the SO's presence (loaded when present).
+- **Capability trimming**: products that do not need model download may omit the adapter SO. When it is absent the service still starts and only logs a warning, but no concrete download backend is available and download operations return an error.
 - **Extend model config**: new config sources or runtime adapters can be added through the unified interface surface under `interfaces/adapter/`. Enums such as `modelType` can be extended as needed, while the ABI contract (the factory symbol strings, directory structure and the `mms_adapter_interface` target) must remain unchanged.
 
-> Note: when `use_cloud_config=false` and no download-extension SO is provided, the device has no online-download capability at all and can only use preinstalled models. Product configuration must be aligned.
+> Note: the service core has no built-in download backend. When the `libmms_download_adapter.z.so` adapter component is not provided (whether or not `use_cloud_config` is set), the device has no online-download capability and can only use preinstalled models. Product configuration must be aligned.
 
 ## Logs
 
