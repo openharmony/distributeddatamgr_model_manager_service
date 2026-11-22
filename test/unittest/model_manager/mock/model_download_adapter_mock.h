@@ -39,7 +39,6 @@ public:
     MOCK_METHOD(int32_t, GetUpdateInfo, (const ModelConfig &config, ModelDownloadInfo &info), (override));
     MOCK_METHOD(int32_t, RegisterDownloadCallback,
         (const ModelConfig &config, const ModelDownloadCallback &callback), (override));
-    MOCK_METHOD(std::string, GetAuthAppName, (), (override));
 };
 
 }  // namespace ModelManagerService

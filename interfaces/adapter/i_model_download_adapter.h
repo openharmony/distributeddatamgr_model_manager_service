@@ -42,8 +42,6 @@ public:
     virtual int32_t Install(const std::vector<ModelConfig> &configs, const std::vector<int32_t> &fds) = 0;
     virtual int32_t GetUpdateInfo(const ModelConfig &config, ModelDownloadInfo &info) = 0;
     virtual int32_t RegisterDownloadCallback(const ModelConfig &config, const ModelDownloadCallback &callback) = 0;
-
-    virtual std::string GetAuthAppName() = 0;
 };
 
 } // namespace ModelManagerService
