@@ -1,121 +1,138 @@
 <?xml version="1.0" encoding="UTF-8"?>
-<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 871 922" font-family="Noto Sans CJK SC, sans-serif">
-  <defs>
-    <marker id="arrowNavy" markerWidth="10" markerHeight="10" refX="8" refY="5" orient="auto" markerUnits="strokeWidth">
-      <path d="M0,0 L10,5 L0,10 z" fill="#101843"/>
-    </marker>
-    <marker id="arrowGreen" markerWidth="10" markerHeight="10" refX="8" refY="5" orient="auto" markerUnits="strokeWidth">
-      <path d="M0,0 L10,5 L0,10 z" fill="#3aa669"/>
-    </marker>
-  </defs>
-  <rect x="0" y="0" width="871" height="922" fill="#ffffff"/>
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 871 1012" font-family="Noto Sans CJK SC, sans-serif">
+  <rect x="0" y="0" width="871" height="1012" fill="#ffffff"/>
 
-  <!-- ============ 应用层 ============ -->
-  <rect x="16" y="14" width="839" height="82" fill="#ebebeb" stroke="#101843" stroke-width="1.6"/>
-  <rect x="16" y="14" width="40" height="82" fill="#d4d4d4" stroke="#101843" stroke-width="1.2"/>
-  <text x="36" y="32" font-size="19" fill="#101843" text-anchor="middle">
-    <tspan x="36" dy="0">应</tspan><tspan x="36" dy="22">用</tspan><tspan x="36" dy="22">层</tspan>
+  <!-- ===================== 应用层 ===================== -->
+  <rect x="1" y="1" width="869" height="116" fill="#ebebeb" stroke="#101843" stroke-width="1.2"/>
+  <text x="33" y="42" font-size="25" fill="#101843" text-anchor="middle">
+    <tspan x="33" dy="0">应</tspan><tspan x="33" dy="34">用</tspan><tspan x="33" dy="34">层</tspan>
   </text>
-  <rect x="66" y="26" width="777" height="58" fill="#e3e3e3" stroke="#8a8a8a" stroke-width="1.2"/>
-  <rect x="82" y="34" width="150" height="42" fill="#d9d9d9" stroke="#555555" stroke-width="1.3"/>
-  <text x="157" y="55" font-size="18" fill="#111111" text-anchor="middle" dominant-baseline="central">系统应用</text>
-  <rect x="250" y="34" width="104" height="42" fill="#d9d9d9" stroke="#555555" stroke-width="1.3"/>
-  <text x="302" y="55" font-size="18" fill="#111111" text-anchor="middle" dominant-baseline="central">图库</text>
-  <rect x="370" y="34" width="104" height="42" fill="#d9d9d9" stroke="#555555" stroke-width="1.3"/>
-  <text x="422" y="55" font-size="18" fill="#111111" text-anchor="middle" dominant-baseline="central">壁纸</text>
-  <text x="520" y="56" font-size="24" fill="#666666" text-anchor="middle" dominant-baseline="central">....</text>
+  <rect x="69" y="26" width="751" height="91" fill="none" stroke="#101843" stroke-width="1.2"/>
+  <rect x="110" y="64" width="153" height="39" fill="none" stroke="#101843" stroke-width="1.2"/>
+  <text x="186" y="84" font-size="22" fill="#101843" text-anchor="middle" dominant-baseline="central">系统应用</text>
+  <rect x="268" y="64" width="101" height="39" fill="none" stroke="#101843" stroke-width="1.2"/>
+  <text x="318" y="84" font-size="22" fill="#101843" text-anchor="middle" dominant-baseline="central">图库</text>
+  <rect x="435" y="64" width="101" height="39" fill="none" stroke="#101843" stroke-width="1.2"/>
+  <text x="485" y="84" font-size="22" fill="#101843" text-anchor="middle" dominant-baseline="central">壁纸</text>
+  <rect x="605" y="64" width="101" height="39" fill="none" stroke="#101843" stroke-width="1.2"/>
+  <text x="655" y="84" font-size="22" fill="#101843" text-anchor="middle" dominant-baseline="central">....</text>
 
-  <!-- ============ Model Manager System Kit ============ -->
-  <line x1="16" y1="120" x2="314" y2="120" stroke="#999999" stroke-width="1.4"/>
-  <line x1="556" y1="120" x2="855" y2="120" stroke="#999999" stroke-width="1.4"/>
-  <text x="435" y="120" font-size="18" fill="#555555" text-anchor="middle" dominant-baseline="central">Model Manager System Kit</text>
+  <!-- ============ Model Manager System Kit（虚线分隔） ============ -->
+  <g stroke="#191919" stroke-width="1.4">
+    <line x1="8" y1="146" x2="330" y2="146" stroke-dasharray="11 5"/>
+    <line x1="540" y1="146" x2="864" y2="146" stroke-dasharray="11 5"/>
+  </g>
+  <text x="435" y="146" font-family="Noto Serif CJK SC" font-size="20" fill="#191919" text-anchor="middle" dominant-baseline="central"
+        style="paint-order:stroke;stroke:#ffffff;stroke-width:5px;stroke-linejoin:round;">Model Manager System Kit</text>
 
-  <!-- ============ 框架层 ============ -->
-  <rect x="16" y="136" width="839" height="88" fill="#dbe8fb" stroke="#7a8db0" stroke-width="1.6"/>
-  <rect x="16" y="136" width="40" height="88" fill="#c2d4f5" stroke="#7a8db0" stroke-width="1.2"/>
-  <text x="36" y="152" font-size="19" fill="#101843" text-anchor="middle">
-    <tspan x="36" dy="0">框</tspan><tspan x="36" dy="21">架</tspan><tspan x="36" dy="21">层</tspan>
+  <!-- ===================== 框架层 ===================== -->
+  <rect x="1" y="176" width="869" height="224" fill="#dbe8ff" stroke="#101843" stroke-width="1.2"/>
+  <text x="33" y="252" font-size="25" fill="#101843" text-anchor="middle">
+    <tspan x="33" dy="0">框</tspan><tspan x="33" dy="34">架</tspan><tspan x="33" dy="34">层</tspan>
   </text>
-  <g font-size="18" fill="#111111" text-anchor="middle" dominant-baseline="central">
-    <rect x="68"  y="156" width="119" height="48" fill="#ffffff" stroke="#333333" stroke-width="1.3"/><text x="127.5" y="180">下载</text>
-    <rect x="198" y="156" width="119" height="48" fill="#ffffff" stroke="#333333" stroke-width="1.3"/><text x="257.5" y="180">更新</text>
-    <rect x="328" y="156" width="119" height="48" fill="#ffffff" stroke="#333333" stroke-width="1.3"/><text x="387.5" y="180">暂停</text>
-    <rect x="458" y="156" width="119" height="48" fill="#ffffff" stroke="#333333" stroke-width="1.3"/><text x="517.5" y="180">取消</text>
-    <rect x="588" y="156" width="119" height="48" fill="#ffffff" stroke="#333333" stroke-width="1.3"/><text x="647.5" y="180">恢复</text>
-    <rect x="718" y="156" width="119" height="48" fill="#ffffff" stroke="#333333" stroke-width="1.3"/><text x="777.5" y="180">版本查询…</text>
+  <g fill="none" stroke="#101843" stroke-width="1.2">
+    <rect x="92"  y="252" width="152" height="28"/>
+    <rect x="355" y="252" width="152" height="28"/>
+    <rect x="595" y="252" width="152" height="28"/>
+    <rect x="92"  y="329" width="152" height="28"/>
+    <rect x="355" y="329" width="152" height="28"/>
+    <rect x="595" y="329" width="152" height="28"/>
+  </g>
+  <g font-size="21" fill="#101843" text-anchor="middle" dominant-baseline="central">
+    <text x="168" y="266">下载</text>
+    <text x="431" y="266">更新</text>
+    <text x="671" y="266">暂停</text>
+    <text x="168" y="343">取消</text>
+    <text x="431" y="343">恢复</text>
+    <text x="671" y="343">版本查询...</text>
   </g>
 
-  <!-- ============ IPC ============ -->
-  <line x1="435" y1="236" x2="435" y2="278" stroke="#101843" stroke-width="3" marker-end="url(#arrowNavy)"/>
-  <text x="452" y="258" font-size="17" fill="#101843" dominant-baseline="central">IPC</text>
+  <!-- ===================== IPC ===================== -->
+  <line x1="435" y1="414" x2="435" y2="450" stroke="#9aa6c4" stroke-width="4"/>
+  <polygon points="435,402 425,416 445,416" fill="#9aa6c4"/>
+  <polygon points="435,462 425,448 445,448" fill="#9aa6c4"/>
+  <text x="452" y="434" font-size="22" fill="#101843" dominant-baseline="central">IPC</text>
 
-  <!-- ============ 系统服务层 ============ -->
-  <rect x="16" y="286" width="839" height="308" fill="#dbe8fb" stroke="#7a8db0" stroke-width="1.6"/>
-  <rect x="16" y="286" width="40" height="308" fill="#c2d4f5" stroke="#7a8db0" stroke-width="1.2"/>
-  <text x="36" y="316" font-size="19" fill="#101843" text-anchor="middle">
-    <tspan x="36" dy="0">系</tspan><tspan x="36" dy="24">统</tspan><tspan x="36" dy="24">服</tspan><tspan x="36" dy="24">务</tspan><tspan x="36" dy="24">层</tspan>
+  <!-- ===================== 系统服务层（核心） ===================== -->
+  <rect x="1" y="478" width="869" height="280" fill="#dbe8ff" stroke="#101843" stroke-width="1.2"/>
+  <text x="33" y="566" font-size="25" fill="#101843" text-anchor="middle">
+    <tspan x="33" dy="0">系</tspan><tspan x="33" dy="32">统</tspan><tspan x="33" dy="32">服</tspan><tspan x="33" dy="32">务</tspan><tspan x="33" dy="32">层</tspan>
   </text>
-  <rect x="56" y="286" width="799" height="42" fill="#101843"/>
-  <text x="72" y="307" font-size="18" font-weight="bold" fill="#ffffff" dominant-baseline="central">模型管理服务（dcas_service · SA 66524）</text>
-  <text x="838" y="307" font-size="14" fill="#b9cdf4" text-anchor="end" dominant-baseline="central">libmms_service.z.so</text>
+  <text x="435" y="478" font-size="23" fill="#101843" text-anchor="middle"
+        style="paint-order:stroke;stroke:#dbe8ff;stroke-width:6px;stroke-linejoin:round;">模型管理服务</text>
 
   <!-- 文件管理 -->
-  <rect x="66" y="342" width="330" height="178" fill="#d7e3f8" stroke="#4a607f" stroke-width="1.5"/>
-  <rect x="66" y="342" width="330" height="32" fill="#c2d4f5"/>
-  <text x="231" y="358" font-size="18" font-weight="bold" fill="#101843" text-anchor="middle" dominant-baseline="central">文件管理</text>
-  <g font-size="17" fill="#111111" text-anchor="middle" dominant-baseline="central">
-    <rect x="78" y="384" width="147" height="56" fill="#ffffff" stroke="#333333" stroke-width="1.3"/><text x="151.5" y="412">配置管理</text>
-    <rect x="237" y="384" width="147" height="56" fill="#ffffff" stroke="#333333" stroke-width="1.3"/><text x="310.5" y="412">老化清理</text>
-    <rect x="78" y="450" width="147" height="56" fill="#ffffff" stroke="#333333" stroke-width="1.3"/><text x="151.5" y="478">鉴权管理</text>
-    <rect x="237" y="450" width="147" height="56" fill="#ffffff" stroke="#333333" stroke-width="1.3"/><text x="310.5" y="478">状态管理</text>
+  <rect x="69" y="524" width="325" height="199" fill="none" stroke="#101843" stroke-width="1.3"/>
+  <text x="231" y="524" font-size="22" fill="#101843" text-anchor="middle"
+        style="paint-order:stroke;stroke:#dbe8ff;stroke-width:6px;stroke-linejoin:round;">文件管理</text>
+  <g fill="none" stroke="#101843" stroke-width="1.2">
+    <rect x="95"  y="565" width="101" height="60"/>
+    <rect x="268" y="565" width="101" height="60"/>
+    <rect x="95"  y="653" width="101" height="60"/>
+    <rect x="268" y="653" width="101" height="60"/>
+  </g>
+  <g font-size="20" fill="#101843" text-anchor="middle" dominant-baseline="central">
+    <text x="145" y="595">配置管理</text>
+    <text x="318" y="595">老化清理</text>
+    <text x="145" y="683">鉴权管理</text>
+    <text x="318" y="683">状态管理</text>
   </g>
 
   <!-- 下载管理 -->
-  <rect x="408" y="342" width="330" height="178" fill="#d7e3f8" stroke="#4a607f" stroke-width="1.5"/>
-  <rect x="408" y="342" width="330" height="32" fill="#c2d4f5"/>
-  <text x="573" y="358" font-size="18" font-weight="bold" fill="#101843" text-anchor="middle" dominant-baseline="central">下载管理</text>
-  <g font-size="17" fill="#111111" text-anchor="middle" dominant-baseline="central">
-    <rect x="420" y="384" width="147" height="56" fill="#ffffff" stroke="#333333" stroke-width="1.3"/><text x="493.5" y="412">任务调度</text>
-    <rect x="579" y="384" width="147" height="56" fill="#ffffff" stroke="#333333" stroke-width="1.3"/><text x="652.5" y="412">进度上报</text>
-    <rect x="420" y="450" width="306" height="56" fill="#ffffff" stroke="#333333" stroke-width="1.3"/><text x="573" y="478">解压安装 · 版本收尾</text>
+  <rect x="424" y="524" width="325" height="199" fill="none" stroke="#101843" stroke-width="1.3"/>
+  <text x="586" y="524" font-size="22" fill="#101843" text-anchor="middle"
+        style="paint-order:stroke;stroke:#dbe8ff;stroke-width:6px;stroke-linejoin:round;">下载管理</text>
+  <g fill="none" stroke="#101843" stroke-width="1.2">
+    <rect x="450" y="565" width="101" height="60"/>
+    <rect x="623" y="565" width="101" height="60"/>
+    <rect x="450" y="653" width="274" height="60"/>
+  </g>
+  <g font-size="20" fill="#101843" text-anchor="middle" dominant-baseline="central">
+    <text x="500" y="595">任务调度</text>
+    <text x="673" y="595">进度上报</text>
+    <text x="587" y="683">解压安装 · 版本收尾</text>
   </g>
 
   <!-- DFX -->
-  <rect x="750" y="342" width="88" height="178" fill="#d7e3f8" stroke="#4a607f" stroke-width="1.5"/>
-  <text x="794" y="431" font-size="24" font-weight="bold" fill="#101843" text-anchor="middle" dominant-baseline="central" transform="rotate(-90 794 431)">DFX</text>
+  <rect x="791" y="524" width="57" height="199" fill="#ffffff" stroke="#101843" stroke-width="1.3"/>
+  <text x="819" y="623" font-size="26" fill="#101843" text-anchor="middle" dominant-baseline="central"
+        transform="rotate(-90 819 623)">DFX</text>
 
-  <!-- 下载接口契约 -->
-  <rect x="66" y="534" width="772" height="46" fill="#ffffff" stroke="#4a607f" stroke-width="1.5"/>
-  <text x="86" y="557" font-size="18" font-weight="bold" fill="#101843" dominant-baseline="central">下载接口契约</text>
-  <text x="824" y="557" font-size="14" fill="#555555" text-anchor="end" dominant-baseline="central">IModelDownloadAdapter · model_download_types.h</text>
+  <!-- 下载接口抽象层 -->
+  <rect x="69" y="727" width="680" height="25" fill="#ffffff" stroke="#101843" stroke-width="1.2"/>
+  <text x="409" y="740" font-size="18" fill="#101843" text-anchor="middle" dominant-baseline="central">下载接口抽象层（IModelDownloadAdapter）</text>
 
-  <!-- ============ 运行时装配 ============ -->
-  <line x1="250" y1="600" x2="250" y2="646" stroke="#3aa669" stroke-width="3" marker-end="url(#arrowGreen)"/>
-  <rect x="290" y="604" width="548" height="38" rx="14" ry="14" fill="#f3f7ff" stroke="#7a8db0" stroke-width="1.2"/>
-  <text x="564" y="623" font-size="15" fill="#34507e" text-anchor="middle" dominant-baseline="central">运行时 dlopen 装配：固定 SONAME，存在即加载；缺失仅告警，可做能力裁剪</text>
+  <!-- ===================== 运行时 dlopen 装配 ===================== -->
+  <line x1="150" y1="764" x2="150" y2="806" stroke="#101843" stroke-width="2"/>
+  <polygon points="150,814 142,802 158,802" fill="#101843"/>
+  <text x="435" y="790" font-size="15" fill="#101843" text-anchor="middle" dominant-baseline="central">运行时 dlopen 装配：固定 SONAME，存在即加载；缺失仅告警，可做能力裁剪</text>
 
-  <!-- ============ 下载适配实现（独立部件） ============ -->
-  <rect x="16" y="662" width="839" height="246" fill="#f5f8ff" stroke="#3aa669" stroke-width="1.8" stroke-dasharray="7 5"/>
-  <text x="36" y="690" font-size="20" font-weight="bold" fill="#2a8a55" dominant-baseline="central">下载适配实现（独立部件）</text>
+  <!-- ===================== 适配层（独立部件） ===================== -->
+  <rect x="1" y="826" width="869" height="152" fill="#dbe8ff" stroke="#101843" stroke-width="1.2"/>
+  <text x="33" y="876" font-size="25" fill="#101843" text-anchor="middle">
+    <tspan x="33" dy="0">适</tspan><tspan x="33" dy="34">配</tspan><tspan x="33" dy="34">层</tspan>
+  </text>
+  <text x="435" y="826" font-size="21" fill="#101843" text-anchor="middle"
+        style="paint-order:stroke;stroke:#dbe8ff;stroke-width:6px;stroke-linejoin:round;">下载适配实现（独立部件）</text>
+  <text x="855" y="846" font-size="13" fill="#33507e" text-anchor="end" dominant-baseline="central">libmms_download_adapter.z.so</text>
 
   <!-- 默认实现 -->
-  <rect x="56" y="704" width="360" height="148" fill="#ffffff" stroke="#3aa669" stroke-width="1.5"/>
-  <rect x="56" y="704" width="360" height="32" fill="#eafaf0"/>
-  <text x="236" y="720" font-size="18" font-weight="bold" fill="#2a8a55" text-anchor="middle" dominant-baseline="central">默认实现</text>
-  <text x="236" y="758" font-size="20" font-weight="bold" fill="#111111" text-anchor="middle" dominant-baseline="central">HTTPS 下载适配</text>
-  <text x="236" y="798" font-size="16" fill="#444444" text-anchor="middle" dominant-baseline="central">HttpDownloadAdapter · libcurl</text>
-  <text x="236" y="830" font-size="16" fill="#444444" text-anchor="middle" dominant-baseline="central">断点续传 · SHA-256 校验</text>
+  <rect x="69" y="850" width="325" height="92" fill="none" stroke="#101843" stroke-width="1.3"/>
+  <text x="231" y="850" font-size="20" fill="#101843" text-anchor="middle"
+        style="paint-order:stroke;stroke:#dbe8ff;stroke-width:6px;stroke-linejoin:round;">默认实现</text>
+  <text x="231" y="880" font-size="19" fill="#101843" text-anchor="middle" dominant-baseline="central">HTTPS 下载适配</text>
+  <text x="231" y="906" font-size="15" fill="#333333" text-anchor="middle" dominant-baseline="central">HttpDownloadAdapter · libcurl</text>
+  <text x="231" y="928" font-size="15" fill="#333333" text-anchor="middle" dominant-baseline="central">断点续传 · SHA-256 校验</text>
 
-  <text x="436" y="778" font-size="22" fill="#555555" text-anchor="middle" dominant-baseline="central">或</text>
+  <text x="409" y="896" font-size="20" fill="#101843" text-anchor="middle" dominant-baseline="central">或</text>
 
   <!-- 扩展实现 -->
-  <rect x="456" y="704" width="360" height="148" fill="#ffffff" stroke="#7a5fd0" stroke-width="1.5"/>
-  <rect x="456" y="704" width="360" height="32" fill="#f1eefc"/>
-  <text x="636" y="720" font-size="18" font-weight="bold" fill="#6a4fc0" text-anchor="middle" dominant-baseline="central">扩展实现</text>
-  <text x="636" y="758" font-size="20" font-weight="bold" fill="#111111" text-anchor="middle" dominant-baseline="central">自定义下载适配</text>
-  <text x="636" y="798" font-size="16" fill="#444444" text-anchor="middle" dominant-baseline="central">同 SONAME / 同工厂 ABI</text>
-  <text x="636" y="830" font-size="16" fill="#444444" text-anchor="middle" dominant-baseline="central">仅替换实现，核心架构不变</text>
+  <rect x="424" y="850" width="365" height="92" fill="none" stroke="#101843" stroke-width="1.3"/>
+  <text x="606" y="850" font-size="20" fill="#101843" text-anchor="middle"
+        style="paint-order:stroke;stroke:#dbe8ff;stroke-width:6px;stroke-linejoin:round;">扩展实现</text>
+  <text x="606" y="880" font-size="19" fill="#101843" text-anchor="middle" dominant-baseline="central">自定义下载适配</text>
+  <text x="606" y="906" font-size="15" fill="#333333" text-anchor="middle" dominant-baseline="central">同 SONAME / 同工厂符号</text>
+  <text x="606" y="928" font-size="15" fill="#333333" text-anchor="middle" dominant-baseline="central">仅替换实现，核心架构不变</text>
 
-  <text x="435.5" y="878" font-size="15" fill="#2a8a55" text-anchor="middle" dominant-baseline="central">同一工厂符号 CreateModelDownloadAdapter / DestroyModelDownloadAdapter，契约与分层一致</text>
-  <text x="435.5" y="902" font-size="14" fill="#34507e" text-anchor="middle" dominant-baseline="central">构建期单向依赖：适配部件 → 模型管理服务契约与公共库</text>
+  <text x="435" y="996" font-size="14" fill="#101843" text-anchor="middle" dominant-baseline="central">工厂符号 CreateModelDownloadAdapter / DestroyModelDownloadAdapter · 构建期单向依赖：适配部件 → 模型管理服务</text>
 </svg>
