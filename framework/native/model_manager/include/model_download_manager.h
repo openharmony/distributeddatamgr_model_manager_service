@@ -26,6 +26,7 @@
 #include "model_config_manager.h"
 #include "model_xml_parser.h"
 #include "model_download_info.h"
+#include "model_version_utils.h"
 
 namespace OHOS {
 namespace ModelManagerService {
