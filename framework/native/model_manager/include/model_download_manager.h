@@ -26,10 +26,7 @@
 #include "model_config_manager.h"
 #include "model_xml_parser.h"
 #include "model_download_info.h"
-#ifdef MMS_USE_CLOUD_CONFIG
-#include "http_download_adapter.h"
-#include "cloud_config_manager.h"
-#endif
+#include "model_version_utils.h"
 
 namespace OHOS {
 namespace ModelManagerService {
@@ -57,8 +54,8 @@ public:
     void SetDownloadExtend(IModelDownloadAdapter *adapter);
 
     bool IsDownloading() const { return isDownloading_.load(); }
-    // Runtime sole criterion for download routing: true when the vendor extend
-    // SO was loaded and set; false means the built-in HTTP download is used.
+    // Runtime sole criterion for download routing: true when the download
+    // adapter SO was loaded and set; false means no adapter backend is set.
     bool HasDownloadExtend() const { return hasDownloadExtend_; }
 
 private:
@@ -108,14 +105,12 @@ private:
                                ModelConfig &downloadConfig, int32_t &ret);
     void ProcessNoUpdateStatus(const std::string &modelName);
     int32_t ExecuteDownloadModel(const ModelConfig &config);
-#ifdef MMS_USE_CLOUD_CONFIG
-    // HTTPS install finalization (no XML check). Invoked after the built-in
-    // HTTP download has downloaded and the manager extracted the package.
+    // HTTPS install finalization (no XML check). Invoked after the download
+    // adapter has fetched the package and the manager extracted it.
     int32_t FinalizeHttpsInstall(const ModelConfig &modelConfig, ModelDownloadInfo &modelInfo,
                                  const std::string &zipPath);
     int32_t EmitHttpsReady(ModelDownloadInfo &modelInfo);
     void ScheduleOldMinorCleanup(const std::string &modelDir, const ModelVersion &installedVersion);
-#endif
     int32_t GetExtendUpdateInfo(const ModelConfig &modelConfig, ModelDownloadInfo &info);
     void UpdateDownloadConfig(const ModelConfig &config);
     int32_t FindDownloadConfig(const std::string &modelName, ModelConfig &config);
@@ -136,10 +131,10 @@ private:
     DownloadCallbackFunc downloadCallback_;
     AuthCheckFunc authCheckFunc_;
     std::atomic<bool> isDownloading_ = false;
-    // True only while the vendor SO extend is active.
+    // True only while the download adapter SO is active.
     bool hasDownloadExtend_ = false;
-    // Active download backend. When the vendor SO is loaded it points at that
-    // adapter; otherwise it points at the long-lived built-in HttpDownloadAdapter.
+    // Active download backend, always supplied by the adapter SO loaded
+    // through MmsExtendLoader; null when no adapter is available.
     IModelDownloadAdapter *downloadAdapter_ = nullptr;
 };
 }  // namespace ModelManagerService

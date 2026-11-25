@@ -16,12 +16,10 @@
 #ifndef MODEL_CONFIG_MANAGER_H
 #define MODEL_CONFIG_MANAGER_H
 
-#include <map>
-#include <memory>
 #include <mutex>
-#include <cJSON.h>
-#include "model_download_info.h"
-#include "model_runtime_types.h"
+#include <string>
+#include <vector>
+#include "model_download_types.h"
 
 namespace OHOS {
 namespace ModelManagerService {
@@ -32,7 +30,7 @@ namespace ModelManagerService {
 // LocalModelConfigManager. Whether this descriptor is preinstalled is
 // controlled at build time by the component feature
 // model_manager_service_enable_cloud_config. Download routing is independent
-// (by vendor extend SO).
+// (by whether the download adapter SO is loaded).
 
 enum class ConfigFileStatus {
     NOEXIST = 0,
@@ -40,59 +38,10 @@ enum class ConfigFileStatus {
     READY,
 };
 
-enum class NetworkType {
-    NETWORK_ONLY_WIFI = 0,
-    NETWORK_WIFI_AND_CELLULAR = 1,
-};
-
-enum class UpdateType {
-    PLUGIN = 0,
-    CLOUD_ROM = 1,
-    // Models downloaded directly over HTTPS through the built-in adapter.
-    HTTPS = 2,
-};
-
-using ModelParamMap = std::map<std::string, std::string>;
-
-struct ModelConfig {
-    std::string modelName;
-    std::string romPath;
-    std::string otaPath;
-    std::string modelVersionCode;
-    std::string serviceName;
-    std::string cloudVersion;
-    std::string downloadPath = "";
-    // Direct HTTP(S) URL. When set, the built-in HTTP download can fetch the
-    // package directly; the actual download path is selected at runtime by
-    // whether the vendor extend SO is present.
-    std::string downloadUrl = "";
-    std::string versionUrl = "";
-    // Runtime-only staging path of the downloaded ZIP package. Not
-    // serialized; the ZIP is downloaded here then extracted into downloadPath.
-    std::string packagePath = "";
-    // Runtime-only installed version baseline used for update comparison.
-    // Not serialized.
-    std::string installedVersion = "";
-    // Runtime-only expected whole-ZIP SHA256 from the version descriptor.
-    // Not serialized.
-    std::string downloadChecksum = "";
-    std::vector<std::string> modelFiles;
-    std::vector<std::string> usingServices;
-    // HTTPS models only: every published "v<major>_<minor>" (one latest minor
-    // per major). Empty for PLUGIN/CLOUD_ROM models.
-    std::vector<std::string> supportVersions;
-    bool modelEnable = false;
-    bool romInstall = false;
-    NetworkType network = NetworkType::NETWORK_ONLY_WIFI;
-    AdapterFrameworkType modelType = AdapterFrameworkType::FRAMEWORK_UNKNOWN;
-    UpdateType updateType = UpdateType::PLUGIN;
-    std::string hash;  // runtime checksum used for ZIP verification
-};
-
 // Framework-internal configuration-manager interface. It is not part of the
-// vendor extend boundary: the built-in implementations are CloudConfigManager
-// (HTTPS config) and LocalModelConfigManager (ROM/OTA preinstalled). Selection
-// happens at runtime.
+// download-adapter boundary: the built-in implementations are
+// CloudConfigManager (HTTPS config) and LocalModelConfigManager (ROM/OTA
+// preinstalled). Selection happens at runtime.
 class IModelConfigManager {
 public:
     virtual ~IModelConfigManager() = default;
@@ -114,7 +63,7 @@ public:
 //   * descriptor absent  -> LocalModelConfigManager (ROM/OTA preinstalled).
 // Preinstall of the descriptor is gated by the component feature
 // model_manager_service_enable_cloud_config. Download is routed independently
-// by whether libmms_extend.z.so is loaded.
+// by whether libmms_download_adapter.z.so is loaded.
 class ModelConfigManager {
 public:
     static ModelConfigManager &GetInstance();

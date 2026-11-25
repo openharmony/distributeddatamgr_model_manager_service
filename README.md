@@ -10,16 +10,20 @@ Model Manager Service (MMS) is a functional component of the OpenHarmony distrib
 
 The modules are described below.
 
-- **Framework layer (innerkit)**
-  - **Client interface**: the C++ innerkit entry point. It wraps "check update / download / pause / resume / cancel / query install info / register status callback" and talks to the MMS SA over IPC; it carries no business logic itself.
+- **Framework layer (SystemAPI)**
+  - **Client interface**: the entry point exposed as a System API. It wraps "check update / download / pause / resume / cancel / query install info / register status callback" and talks to the MMS SA over IPC; it carries no business logic itself. System applications integrate through the ArkTS `@ohos.data.modelManager` module (exported by the ArkData Kit).
 - **System service layer (Model Manager Service)**
-  - **Config manager**: manages the support list and installed versions; different config modes can be selected (local list or cloud list).
-  - **File manager**: maintains model configs, install directories and installed files, and validates the call state.
-  - **Download manager**: queues and serializes download tasks, handles pause/resume/cancel, and reports download progress and install state to the caller through callbacks.
+  - **File management**
+    - **Config management**: manages the support list and installed versions; different config modes can be selected (local list or cloud list).
+    - **Permission management**: verifies that the calling token holds the model-download permission.
+    - **Aging cleanup**: removes stale/redundant version directories and temporary files.
+    - **Status management**: maintains the deployment status and its transitions for each model.
+  - **Download management**
+    - **Task scheduling**: queues and serializes download tasks.
+    - **Progress reporting**: reports download progress and install state to the caller through callbacks.
+    - **Decompression and installation**: verifies, decompresses and installs the downloaded package.
   - **Download interface abstraction layer**: defines a unified model-download capability interface that hides differences between download implementations.
-  - **Download adapter layer**: the concrete download implementation. The service default is the HTTPS download adapter; an extended download adapter implementation is supported.
-  - **Permission management**: verifies that the calling token holds the model-download permission.
-  - **Aging cleanup**: removes stale/redundant version directories and temporary files.
+  - **Download adapter layer**: the concrete download implementation is not built into the service; it lives in a separate component (`model_download_adapter`, packaged as `libmms_download_adapter.z.so`) and is loaded by the service at run time. The default is the libcurl-backed HTTPS adapter, and a replacement adapter with the same fixed SONAME and factory ABI is also supported.
   - **DFX**: cross-cutting support for logging, exceptions and maintainability.
 
 The SA runs in an independent process named `dcas_service`. It starts with the system, exits automatically after being idle for 60 seconds, and is started again on demand when a new request arrives.
@@ -38,8 +42,7 @@ The SA runs in an independent process named `dcas_service`. It starts with the s
 │   ├── common                 # Common event subscription
 │   └── native                 # Model manager
 ├── interfaces                 # Public interfaces
-│   ├── adapter                # Download adapter interfaces
-│   └── innerkits              # C++ interfaces for system services
+│   └── adapter                # Download adapter interfaces
 ├── client                     # Model manager client implementation
 ├── services                   # MMS SA implementation and IPC interfaces
 ├── test                       # Unit tests, fuzz tests and download samples
@@ -66,6 +69,14 @@ Build the test cases (unit tests + fuzz tests):
 ```
 
 > `wukong100` is the OpenHarmony standard-system product name used by default in this repo; it is not a hard requirement. When building for another standard-system product (such as `rk3568`), replace `--product-name` with the corresponding product name.
+
+The concrete download backend is not built in this component; it is provided by the separate `model_download_adapter` component (sibling directory `foundation/distributeddatamgr/model_download_adapter`), which produces the `libmms_download_adapter.z.so` loaded at run time:
+
+```bash
+./build.sh --product-name wukong100 -ccache --build-target model_download_adapter
+```
+
+Default product images include both components so that `libmms_download_adapter.z.so` is present at run time.
 
 ## Available Interfaces
 
@@ -119,7 +130,7 @@ Deployment status (download/install flow):
 | `COMPILING` | Compiling. |
 | `COMPILE_FAILED` | Compile failed. |
 
-> These enums are defined in `interfaces/innerkits/model_download_info.h`.
+> These enums are defined in `model_download_info.h`.
 
 ### Common Error Codes
 
@@ -153,253 +164,85 @@ Model download interfaces are protected by a system permission. Each interface v
 | `ohos.permission.DCAS_OTA_PERMISSION` | `Download`, `CheckUpdate`, `Pause`, `Resume`, `Cancel`, `GetInstallInfo`, `RegisterStatusCallback`, `UnregisterStatusCallback` |
 | `ohos.permission.AUTH_MODEL_DOWNLOAD` | `DownloadByAuth` |
 
-## Model Server Specification
-
-This section is the **server-side directory-format contract**: any model server that provides files in this structure can be consumed by the service.
-
-### Device-side server descriptor
-
-The server base URL is kept in a read-only file shipped with the image:
-
-- Device path: `/system/etc/cloud_config/mms_cloud_server.json`
-- In-repo source file: `etc/cloud_config/mms_cloud_server.json`
-
-```json
-{
-  "serverBaseUrl": "https://example.com/model_server/"
-}
-```
-
-| Field | Type | Required | Description |
-| --- | --- | --- | --- |
-| `serverBaseUrl` | string | Yes | Base URL used to join every resource address. A trailing `/` is optional: when reading it the device **normalizes the URL to end with `/`** (appending one if it does not), then joins relative paths onto it, so the result is the same either way. |
-
-All other addresses are joined onto it as paths:
-
-```
-<serverBaseUrl>support_models.json
-<serverBaseUrl>models/<modelName>/v<major>/version.json
-<serverBaseUrl>models/<modelName>/v<major>/<modelName>.zip
-```
-
-For example, with the base URL `https://example.com/model_server/` and major version 1 of the model `ml_face_isface`, the requested URLs are:
-
-```
-https://example.com/model_server/support_models.json
-https://example.com/model_server/models/ml_face_isface/v1/version.json
-https://example.com/model_server/models/ml_face_isface/v1/ml_face_isface.zip
-```
-
-### Server directory format
-
-```
-support_models.json                          # Supported model list (a single file at the root)
-models/                                      # Model storage directory
-└── <modelName>/                             # Model name
-    └── v<major>/                            # Major-version directory of the model
-        ├── <modelName>.zip                  # Model package (compressed)
-        └── version.json                     # Descriptor of the model
-```
-
-Corresponding to the example above, the on-server layout is:
-
-```
-model_server/
-├── support_models.json
-└── models/
-    └── ml_face_isface/
-        ├── v1/
-        │   ├── version.json                 # versionCode is v1.2.0
-        │   └── ml_face_isface.zip
-        └── v2/
-            ├── version.json                 # versionCode is v2.0.0
-            └── ml_face_isface.zip
-```
-
-- `<modelName>` must be identical everywhere: the directory name, the ZIP file name, the single member name inside the ZIP, and the `modelName` field in the JSON files.
-- **One directory per major version** (`v1`, `v2`, ...). Each major directory publishes only the **latest version** of that major. No minor/patch directories and no history retention are required.
-- The canonical version has three segments, `v<major>.<minor>.<patch>`; the two-segment spelling `v<major>.<minor>` is also accepted, with the patch treated as `0` (see "Version and update rules" below).
-
-Files and directories:
-
-| Path | Type | Description |
-| --- | --- | --- |
-| `support_models.json` | File | The list of models currently supported by the server; the **single** file at the root. The device reads model names, available versions and update types from it (see "`support_models.json`" below for fields). |
-| `models/` | Directory | Root directory holding all downloadable models, located under the server root. |
-| `models/<modelName>/` | Directory | Directory for a single model; its name is the model name `<modelName>` and must match the list and package name. |
-| `models/<modelName>/v<major>/` | Directory | Directory for one **major version** of the model, one per major, publishing only the latest build of that major; no minor/patch subdirectories. |
-| `<modelName>.zip` | File | The model package inside the corresponding major directory. The ZIP contains only one file with the same name as the model and no extension (see "Model package" below). |
-| `version.json` | File | Descriptor of the release published in that major directory: exact version, whole-package SHA-256, package size, etc. (see "`version.json`" below). |
-
-### `support_models.json`
-
-Served at `<serverBaseUrl>support_models.json`.
-
-```json
-{
-  "modellist": [
-    {
-      "modelName": "ml_face_isface",
-      "enable": true,
-      "supportVersions": ["v1.2.0", "v2.0.0"],
-      "updateType": "HTTPS"
-    }
-  ]
-}
-```
-
-Top-level field:
-
-| Field | Type | Required | Description |
-| --- | --- | --- | --- |
-| `modellist` | array | Yes | List of supported model entries. |
-
-Only the following fields of each entry are consumed:
-
-| Field | Type | Required | Description |
-| --- | --- | --- | --- |
-| `modelName` | string | Yes | Unique non-empty model identifier used in every path. Entries with a missing/invalid name are skipped. |
-| `enable` | bool | Yes | `true` means the model is available and downloadable; `false` means the model is unavailable and cannot be downloaded. |
-| `supportVersions` | string[] | Yes | List of publishable versions. Each string may have three segments `v<major>.<minor>.<patch>` or two segments `v<major>.<minor>` (two segments are treated as patch=0); malformed strings are ignored. **Listing multiple versions of the same major is not an error**: the device picks the one with the largest version (compare minor, then patch). Listing only the latest version per major is recommended but not enforced. |
-| `updateType` | string | Yes | Must be `"HTTPS"`; entries with any other value are ignored. |
-
-### `version.json`
-
-Served at `<serverBaseUrl>models/<modelName>/v<major>/version.json`, describing the exact build published in that directory.
-
-```json
-{
-  "modelType": "MSL",
-  "versionCode": "v1.2.0",
-  "checksum": "173acbe4d2923beb485adda152ea097df7e863b60ff75360e60e0973941128d6",
-  "packageSize": 152
-}
-```
-
-| Field | Type | Required | Description |
-| --- | --- | --- | --- |
-| `modelType` | string | Yes | Model format. Currently only `"MSL"` is supported; the version is unavailable when the field is missing or has another value. |
-| `versionCode` | string | Yes | Exact version of the package; accepts three segments `v<major>.<minor>.<patch>` or two segments `v<major>.<minor>` (two segments are treated as patch=0). |
-| `checksum` | string | **Required in production** | SHA-256 of the whole ZIP as a lowercase hexadecimal string; the device verifies downloaded bytes against it. When it is missing/empty, the device **skips integrity verification**, so a corrupted or tampered package cannot be detected. It must be provided in production and may be left empty only in a controlled debugging environment. |
-| `packageSize` | number | Recommended | ZIP size in bytes (non-negative integer), used for display and space estimation; missing it does not affect the download. |
-
-### Model package
-
-- The ZIP contains **a single file whose name is exactly `<modelName>` with no extension** (for example `ml_face_isface`).
-- After the download completes and the model is installed, the dots of the version are replaced with underscores, i.e. the model is installed to `models/<modelName>/v<major>_<minor>_<patch>/`.
-
-### Version and update rules
-
-The version is `major.minor.patch` (`v<major>.<minor>.<patch>`); the fields mean:
-
-- **Major**: the model architecture changed significantly. The new and old versions are **mutually incompatible**; the same-major compatibility premise no longer holds.
-- **Minor**: the model gained features, was fine-tuned, or added hyperparameters. **The new version is compatible with older versions** (within the same major).
-- **Patch**: a small bug fix to the model. **The new version is compatible with older versions** (within the same major).
-
-In other words: **within the same major, a newer minor/patch version is compatible with older ones; compatibility across different majors is not guaranteed.**
-
-- The canonical version format is `v<major>.<minor>.<patch>` (for example `v1.2.0`); the two-segment spelling `v<major>.<minor>` is treated as patch=0; a model that has never been installed is represented as `v0.0.0`.
-- The target version is chosen from `supportVersions`:
-  - **Not installed**: the global latest version (compare major, then minor, then patch); downloading a higher major is allowed.
-  - **Installed at major N**: an update check selects the latest version only within major N. A larger minor or a larger patch counts as an update; there is no automatic cross-major upgrade.
-
-## Extension Download Adapter
-
-The service uses the built-in HTTPS download channel by default. To use a private protocol/download channel, an **optional extension adapter SO** can be plugged in. Enablement is determined solely by the SO's presence: when present, the extension download implementation is loaded; when absent the service runs normally with built-in HTTPS only. **There is no extra JSON switch field.**
-
-### 1. SO Name and Location
-
-- Fixed file name: `libmms_extend.z.so` (the service calls `dlopen` with this exact name at startup; it cannot be customized).
-- Place it in the device's dynamic-library search path (a system library directory such as `/system/lib64/`) so it can be `dlopen`ed directly.
-
-### 2. Factory Symbols to Export
-
-The SO creates/destroys adapter objects through C-style factory symbols; their signatures must match the loader side:
-
-| Symbol | Signature | Required |
-| --- | --- | --- |
-| `CreateModelDownloadAdapter` | `IModelDownloadAdapter*()` | Required when providing a download adapter |
-| `DestroyModelDownloadAdapter` | `void(IModelDownloadAdapter*)` | Recommended, for release |
-
-Factory symbols must be exported with `extern "C"` to avoid C++ name mangling. A missing symbol only produces a warning and does not affect other capabilities.
-
-### 3. Implement the Download Adapter Interface
-
-A download adapter must implement all pure virtual methods in `interfaces/adapter/i_model_download_adapter.h`:
-
-- `CheckModelInfo`: queries available versions and fills `ModelVersionInfo` (including `pluginVersionCode`, `pluginChecksum`, `pluginPackageSize`, etc.).
-- `Download`: performs the download and reports progress and `ModelUpgradeStatus` via `ModelDownloadCallback`.
-- `Pause` / `Cancel` / `Delete`: pause, cancel, and delete the download.
-- `Install`: installs the provided packages (as fds).
-- `GetUpdateInfo`: fills `ModelDownloadInfo`.
-- `RegisterAutoUpgrade` / `RegisterDownloadCallback`: auto-upgrade registration and callback registration.
-
 ## Usage
 
-MMS is a C++ innerkit. System services can call it through the `MMSClient` singleton, for example:
+MMS serves two kinds of users: **system application developers** (who consume the capabilities) and **system developers** (who trim the capabilities).
 
-> A complete runnable sample project is located at `test/demo/` (entry: `test/demo/mms_download_demo.cpp`). It is a **download-and-run** demo: it first uses MMS to check for updates and download/install the model over HTTPS, then loads the downloaded model file with MindSpore Lite, runs one inference and verifies the result. The code snippets below are simplified versions.
+### 1. System Application Developers: Integrate Through SystemAPI
 
-```c++
-#include "mms_client.h"
-#include "mms_error_code.h"
-#include "model_download_info.h"
+System applications integrate through the ArkTS SystemAPI `@ohos.data.modelManager` (exported by the ArkData Kit). The module is visible only to system applications using the Stage model on devices that declare `SystemCapability.DistributedDataManager.ModelManager.Core`.
 
-using namespace OHOS::ModelManagerService;
+The currently supported models can be viewed in the default model repository [openharmony-models/MMS_Model_Repository](https://gitcode.com/openharmony-models/MMS_Model_Repository), and new models can also be added in that repository.
 
-// 1. Get the client singleton.
-MMSClient &client = MMSClient::GetInstance();
+```typescript
+import { modelManager } from '@kit.ArkData';
+import { BusinessError } from '@kit.BasicServicesKit';
 
-// 2. Build the model info (only name is required).
-ModelDownloadInfo info;
-info.SetName("demo_model");
+const MODEL_NAME = 'ml_face_isface';
 
-// 3. Check for an update (CheckUpdate is synchronous).
-bool isUpdateAvailable = false;
-int32_t ret = client.CheckUpdate(info, isUpdateAvailable);
-if (ret == static_cast<int32_t>(MMSError::E_OK) && isUpdateAvailable) {
-    // 4. Trigger the download. Download is asynchronous; E_OK only means the
-    //    task was enqueued. Progress and results arrive via the status
-    //    callback; this call does not block until the download completes.
-    ret = client.Download(info);
-}
-
-// 5. Pause / resume / cancel as needed (again, only name is required).
-// client.Pause(info);
-// client.Resume(info);
-// client.Cancel(info);
-
-// 6. Query the install info (installInfo is an output parameter).
-ModelDownloadInfo installInfo;
-client.GetInstallInfo("demo_model", installInfo);
-```
-
-Register a status callback to observe download progress and install results:
-
-```c++
-#include "refbase.h"                  // sptr / MakeSptr
-#include "mms_error_code.h"
-#include "mms_model_status_callback.h"
-
-class ModelStatusCallbackImpl : public IModelStatusCallback {
-public:
-    int32_t OnModelStatusChanged(int32_t error, const ModelDownloadInfo &info) override
-    {
-        // Handle the state change with info.GetStatus() and info.GetProgress().
-        return static_cast<int32_t>(MMSError::E_OK);
-    }
+// 1. Subscribe to status changes (progress / install result are delivered via the callback).
+let callback = (info: modelManager.ModelStatusInfo): void => {
+  console.info(`status=${info.status}, progress=${info.progress}`);
+  if (info.status === modelManager.ModelStatus.READY) {
+    console.info('The model is installed and ready.');
+  }
 };
+modelManager.on('modelStatusChange', MODEL_NAME, callback);
 
-// sptr is OpenHarmony's reference-counted smart pointer (from refbase.h).
-// The callback object must stay alive: the caller should hold a long-lived
-// sptr member. Do not use a function-local variable and return immediately,
-// otherwise the object is reclaimed and no further states are received.
-sptr<IModelStatusCallback> callback = sptr<ModelStatusCallbackImpl>::MakeSptr();
-client.RegisterStatusCallback(info, callback);
+// 2. Check for an update (the Promise returns whether an update is available).
+modelManager.checkModelUpdate({ modelName: MODEL_NAME })
+  .then((hasUpdate: boolean) => {
+    if (hasUpdate) {
+      // 3. Trigger the download. The Promise only means the task was accepted,
+      //    not that the download finished.
+      return modelManager.downloadModel({ modelName: MODEL_NAME });
+    }
+  })
+  .catch((err: BusinessError) => {
+    console.error(`failed, code=${err.code}, message=${err.message}`);
+  });
 
-// Unregister the callback when it is no longer needed.
-client.UnregisterStatusCallback(info);
+// 4. Pause / resume / cancel as needed.
+// modelManager.pauseDownload({ modelName: MODEL_NAME });
+// modelManager.resumeDownload({ modelName: MODEL_NAME });
+// modelManager.cancelDownload({ modelName: MODEL_NAME });
+
+// 5. Query the install info.
+modelManager.getInstallModelInfo(MODEL_NAME)
+  .then((info: modelManager.ModelStatusInfo) => {
+    console.info(`version=${info.modelVersion}, path=${info.modelPath}`);
+  });
+
+// 6. Unsubscribe when no longer needed (e.g. on page destruction).
+// modelManager.off('modelStatusChange', MODEL_NAME, callback);
 ```
+
+### 2. System Developers: Open Capabilities and Trimming Scope
+
+System developers define the capability profile of this component on a specific product. The following two are **trimmable/replaceable points** and must be aligned with product delivery.
+
+#### 1. Integrate a Custom Model Server (Cloud Config)
+
+The device selects the cloud server through a read-only descriptor preinstalled with the image. The server-side directory-format contract (descriptor, directory layout, `support_models.json`, `version.json`, model package and version rules) is maintained by the model repository and is not duplicated in this component:
+
+- **Model repository (config and integration guide)**: [openharmony-models/MMS_Model_Repository](https://gitcode.com/openharmony-models/MMS_Model_Repository)
+
+#### 2. Custom Extensions: Model Config and Download Method
+
+Current default implementation:
+
+- **Config**: the built-in HTTPS cloud config (`CloudConfigManager`) and the local config (`LocalModelConfigManager`) are selected as alternatives; the cloud config periodically pulls the model support list.
+- **Download**: the default HTTPS download adapter (`HttpDownloadAdapter`, based on libcurl, direct connection to the real model URL, breakpoint resume) is provided by the separate `model_download_adapter` component and packaged as `libmms_download_adapter.z.so`; the service core builds in no download backend.
+- **Model format**: currently `MSL` (MindSpore Lite) is supported.
+
+Trimmable / replaceable scope:
+
+- **Build-time master switch for cloud config `use_cloud_config`**: when `true` (default), the HTTPS cloud config (`CloudConfigManager`) is compiled and libcurl is linked for cloud config; when `false`, only the cloud config is not compiled and the local config remains. The concrete download backend is independent of this switch and lives in the separate `model_download_adapter` component.
+- **Download adapter component**: the default backend is the `model_download_adapter` component (`libmms_download_adapter.z.so`, placed in a system library directory). It exports the factory symbols `CreateModelDownloadAdapter` / `DestroyModelDownloadAdapter` and implements the unified download interface defined in `interfaces/adapter/i_model_download_adapter.h` (cross-boundary data types are in `interfaces/adapter/model_download_types.h`). To use a private protocol/channel, provide another component producing an SO with the same fixed SONAME and factory ABI; no change to the service core is required. Enablement is determined solely by the SO's presence (loaded when present).
+- **Capability trimming**: products that do not need model download may omit the adapter SO. When it is absent the service still starts and only logs a warning, but no concrete download backend is available and download operations return an error.
+- **Extend model config**: new config sources or runtime adapters can be added through the unified interface surface under `interfaces/adapter/`. Enums such as `modelType` can be extended as needed, while the ABI contract (the factory symbol strings, directory structure and the `mms_adapter_interface` target) must remain unchanged.
+
+> Note: the service core has no built-in download backend. When the `libmms_download_adapter.z.so` adapter component is not provided (whether or not `use_cloud_config` is set), the device has no online-download capability and can only use preinstalled models. Product configuration must be aligned.
 
 ## Logs
 
@@ -415,3 +258,7 @@ hilog | grep model_manager_service
 **Distributed Data Management Subsystem**
 
 - [distributeddatamgr_model_manager_service](https://gitcode.com/openharmony-sig/distributeddatamgr_model_manager_service)
+
+**Model Repository**
+
+- [MMS_Model_Repository](https://gitcode.com/openharmony-models/MMS_Model_Repository)

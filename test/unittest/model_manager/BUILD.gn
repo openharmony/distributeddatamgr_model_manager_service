@@ -247,7 +247,6 @@ ohos_unittest("MmsModelConfigManagerTest") {
   ]
   if (use_cloud_config) {
     sources += [
-      "${mms_frameworks_native_path}/download_adapter/src/http_download_adapter.cpp",
       "${mms_frameworks_native_path}/model_manager/src/cloud_config_manager.cpp",
     ]
     defines = [ "MMS_USE_CLOUD_CONFIG" ]
@@ -256,7 +255,6 @@ ohos_unittest("MmsModelConfigManagerTest") {
     "${mms_common_path}/include",
     "${mms_frameworks_native_path}/model_manager/include",
     "${mms_frameworks_native_path}/model_utils/include",
-    "${mms_frameworks_native_path}/download_adapter/include",
     "${mms_interfaces_path}/innerkits",
     "${mms_utils_path}/include",
   ]
@@ -513,7 +511,6 @@ ohos_unittest("ModelDownloadManagerTest") {
   ]
   if (use_cloud_config) {
     sources += [
-      "${mms_frameworks_native_path}/download_adapter/src/http_download_adapter.cpp",
       "${mms_frameworks_native_path}/model_manager/src/cloud_config_manager.cpp",
     ]
     defines = [ "MMS_USE_CLOUD_CONFIG" ]
@@ -525,7 +522,6 @@ ohos_unittest("ModelDownloadManagerTest") {
     "${mms_framework_path}/common/include",
     "${mms_frameworks_native_path}/model_manager/include",
     "${mms_frameworks_native_path}/model_utils/include",
-    "${mms_frameworks_native_path}/download_adapter/include",
     "${mms_utils_path}/include",
   ]
 
@@ -588,10 +584,6 @@ ohos_unittest("ModelDownloadManagerMockTest") {
     "${mms_utils_path}/src/mms_sha256_hasher.cpp",
     "${mms_utils_path}/src/mms_zip_extractor.cpp",
   ]
-  if (use_cloud_config) {
-    sources += [ "${mms_frameworks_native_path}/download_adapter/src/http_download_adapter.cpp" ]
-    defines = [ "MMS_USE_CLOUD_CONFIG" ]
-  }
   # ModelConfigManager/ModelStatusManager/ModelXmlParser are supplied by the mock.
 
   include_dirs = [
@@ -601,7 +593,6 @@ ohos_unittest("ModelDownloadManagerMockTest") {
     "${mms_framework_path}/common/include",
     "${mms_frameworks_native_path}/model_manager/include",
     "${mms_frameworks_native_path}/model_utils/include",
-    "${mms_frameworks_native_path}/download_adapter/include",
     "${mms_utils_path}/include",
     "${mms_service_path}/include",
     "${mms_client_path}/include",
