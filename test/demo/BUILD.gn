@@ -17,10 +17,14 @@ import("//build/test.gni")
 import("../../model_manager_service.gni")
 
 # Built like the TDD unit tests and deployed under the same test directory
-# (tests/unittest/model_manager_service/deployment). It links the real
-# mms_client and exercises CheckUpdate -> RegisterStatusCallback -> Download
-# -> GetInstallInfo against the running service on a device, then loads the
-# downloaded model with MindSpore Lite to verify load/infer/unload.
+# (tests/unittest/model_manager_service/deployment). They link the real
+# mms_client and exercise the download control flow against the running
+# service on a device.
+#  - mms_download_demo: CheckUpdate -> RegisterStatusCallback -> Download
+#    -> GetInstallInfo, then loads the downloaded model with MindSpore Lite
+#    to verify load/infer/unload.
+#  - mms_download_flow_test: combined download/update/pause/resume/cancel
+#    lifecycle (race-tolerant, no inference).
 module_output_path = "model_manager_service/deployment"
 
 ohos_unittest("mms_download_demo") {
@@ -60,8 +64,46 @@ ohos_unittest("mms_download_demo") {
   ]
 }
 
+ohos_unittest("mms_download_flow_test") {
+  module_out_path = module_output_path
+  sanitize = {
+    ubsan = true
+    boundary_sanitize = true
+    cfi = true
+    cfi_cross_dso = true
+    debug = false
+  }
+
+  sources = [ "mms_download_flow_test.cpp" ]
+
+  include_dirs = [
+    "${mms_common_path}/include",
+    "${mms_interfaces_path}/innerkits",
+    "${mms_client_path}/include",
+    "${mms_framework_path}/common/include",
+    "${mms_utils_path}/include",
+  ]
+
+  public_configs = [ "${mms_service_path}:mms_idl_config" ]
+
+  deps = [
+    "${mms_client_path}:mms_client",
+  ]
+
+  external_deps = [
+    "hilog:libhilog",
+    "ipc:ipc_core",
+    "c_utils:utils",
+    "access_token:libaccesstoken_sdk",
+    "access_token:libtoken_setproc",
+  ]
+}
+
 group("demo") {
   testonly = true
-  deps = [ ":mms_download_demo" ]
+  deps = [
+    ":mms_download_demo",
+    ":mms_download_flow_test",
+  ]
 }
 }  # if (!defined(ohos_lite))
