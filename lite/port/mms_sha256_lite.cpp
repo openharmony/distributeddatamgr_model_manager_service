@@ -33,13 +33,15 @@ namespace ModelManagerService {
 
 namespace {
 constexpr size_t HASH_BUFFER_SIZE = 64 * 1024;
+constexpr int SHA256_HEX_WIDTH = 2;
+constexpr size_t SHA256_DIGEST_LEN = 32;
 }
 
 std::string MmsSha256FileHasher::ToHexString(const std::vector<unsigned char> &bytes)
 {
     std::ostringstream oss;
     for (unsigned char b : bytes) {
-        oss << std::hex << std::setw(2) << std::setfill('0') << static_cast<int>(b);
+        oss << std::hex << std::setw(SHA256_HEX_WIDTH) << std::setfill('0') << static_cast<int>(b);
     }
     return oss.str();
 }
@@ -71,14 +73,14 @@ int32_t MmsSha256FileHasher::Calculate(const std::string &filePath, std::string 
         std::streamsize read = file.gcount();
         if (read > 0 &&
             mbedtls_sha256_update(&ctx, reinterpret_cast<const unsigned char *>(buffer.data()),
-                                       read) != 0) {
+                read) != 0) {
             MMS_LOGE("SHA256 update failed");
             mbedtls_sha256_free(&ctx);
             return static_cast<int32_t>(MMSError::MANAGE_E_SHA256_UPDATE_FAILED);
         }
     }
 
-    std::vector<unsigned char> hash(32);
+    std::vector<unsigned char> hash(SHA256_DIGEST_LEN);
     if (mbedtls_sha256_finish(&ctx, hash.data()) != 0) {
         MMS_LOGE("SHA256 finish failed");
         mbedtls_sha256_free(&ctx);

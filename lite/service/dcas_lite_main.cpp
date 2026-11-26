@@ -16,6 +16,7 @@
 // Lite (liteos_a) model manager service process. Registers a samgr_lite
 // DefaultFeatureApi and dispatches IPC to the unchanged C++ business core.
 
+#include <csignal>
 #include <cstdint>
 #include <unistd.h>
 
@@ -34,6 +35,7 @@ using namespace OHOS::ModelManagerService;
 namespace {
 constexpr uint16_t MMS_STACK_SIZE = 0x8000;
 constexpr uint16_t MMS_QUEUE_SIZE = 64;
+constexpr unsigned int MMS_SAMGR_WARMUP_SEC = 2;
 
 struct MmsFeatureApi {
     INHERIT_SERVER_IPROXY;
@@ -94,7 +96,7 @@ MmsService g_mmsService = {
 void InitService()
 {
     // Give samgr a moment, mirroring the ipc small example.
-    sleep(2);
+    sleep(MMS_SAMGR_WARMUP_SEC);
     SAMGR_GetInstance()->RegisterService(reinterpret_cast<Service *>(&g_mmsService));
     SAMGR_GetInstance()->RegisterDefaultFeatureApi(MMS_LITE_SERVICE_NAME, GET_IUNKNOWN(g_mmsService));
     MmsLiteInitCore();
@@ -107,13 +109,24 @@ void __attribute__((weak)) HOS_SystemInit()
     SAMGR_Bootstrap();
 }
 
+// Cleared by SIGINT/SIGTERM so the main loop below exits on request.
+static volatile sig_atomic_t g_keepRunning = 1;
+
+void HandleExitSignal(int sig)
+{
+    (void)sig;
+    g_keepRunning = 0;
+}
+
 int main(int argc, char **argv)
 {
     (void)argc;
     (void)argv;
+    signal(SIGINT, HandleExitSignal);
+    signal(SIGTERM, HandleExitSignal);
     HOS_SystemInit();
     // Keep the service process alive; requests are handled by the samgr task.
-    while (true) {
+    while (g_keepRunning) {
         pause();
     }
     return 0;

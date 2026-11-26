@@ -196,8 +196,8 @@ if (defined(ohos_lite)) {
   executable("dcas_service_lite") {
     configs += [ ":mms_lite_config" ]
     configs += [ ":mms_lite_cpp17" ]
-    # compat ipc_skeleton.h uses include_next to reach the real ipc_single
-    # header exported by the deps below; samgr registry/samgr kit roots are
+    # compat ipc_skeleton.h detects and declares the real ipc_single C API
+    # exported by the deps below; samgr registry/samgr kit roots are
     # needed for the samgr_lite C service macros.
     include_dirs = mms_lite_common_include + mms_lite_ipc_include + [
                     "$MMS_ROOT/lite/ipc",

@@ -39,6 +39,14 @@ using OHOS::sptr;
 using namespace OHOS::ModelManagerService;
 
 namespace {
+// Command line: mms_client_test <command> <modelName>.
+constexpr int MMS_TEST_MIN_ARGS = 3;
+constexpr int MMS_TEST_ARG_COMMAND = 1;
+constexpr int MMS_TEST_ARG_MODEL = 2;
+constexpr unsigned int MMS_TEST_DOWNLOAD_WAIT_SEC = 2;
+constexpr int MMS_TEST_MONITOR_SEC = 60;
+constexpr int MMS_TEST_EXIT_FAILED = 2;
+
 class TestStatusCallback : public IModelStatusCallback {
 public:
     int32_t OnModelStatusChanged(int32_t error, const ModelDownloadInfo &info) override
@@ -58,12 +66,12 @@ void Usage(const char *prog)
 
 int main(int argc, char **argv)
 {
-    if (argc < 3) {
+    if (argc < MMS_TEST_MIN_ARGS) {
         Usage(argv[0]);
         return 1;
     }
-    std::string cmd = argv[1];
-    std::string modelName = argv[2];
+    std::string cmd = argv[MMS_TEST_ARG_COMMAND];
+    std::string modelName = argv[MMS_TEST_ARG_MODEL];
 
     ModelDownloadInfo info(modelName);
     MMSClient &client = MMSClient::GetInstance();
@@ -83,7 +91,7 @@ int main(int argc, char **argv)
         client.RegisterStatusCallback(info, cb);
         rc = client.Download(info);
         printf("[mms-test] Download rc=%d\n", rc);
-        sleep(2);
+        sleep(MMS_TEST_DOWNLOAD_WAIT_SEC);
     } else if (cmd == "pause") {
         rc = client.Pause(info);
         printf("[mms-test] Pause rc=%d\n", rc);
@@ -97,12 +105,12 @@ int main(int argc, char **argv)
         sptr<TestStatusCallback> cb(new TestStatusCallback());
         rc = client.RegisterStatusCallback(info, cb);
         printf("[mms-test] RegisterStatusCallback rc=%d, waiting for events...\n", rc);
-        for (int i = 0; i < 60; ++i) {
+        for (int i = 0; i < MMS_TEST_MONITOR_SEC; ++i) {
             sleep(1);
         }
     } else {
         Usage(argv[0]);
         return 1;
     }
-    return rc == 0 ? 0 : 2;
+    return rc == 0 ? 0 : MMS_TEST_EXIT_FAILED;
 }

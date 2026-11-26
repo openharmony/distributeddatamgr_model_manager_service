@@ -58,6 +58,8 @@ const float OUTPUT_RTOL = 1e-3f;
 // A real MindSpore .ms model for this demo is ~1.4 MB; the old placeholder
 // payload is only tens of bytes. Treat anything below this as not a real model.
 constexpr size_t MIN_VALID_MODEL_BYTES = 64 * 1024;
+// Multiplier that folds one decimal digit into a token id while parsing.
+constexpr uint64_t TOKEN_ID_BASE = 10;
 
 // ---------------------------------------------------------------------------
 // Token setup: borrow a native token that holds the DCAS permissions so this
@@ -87,7 +89,7 @@ public:
         }
         uint64_t tokenID = 0;
         for (char c : numStr) {
-            tokenID = tokenID * 10 + static_cast<uint64_t>(c - '0');
+            tokenID = tokenID * TOKEN_ID_BASE + static_cast<uint64_t>(c - '0');
         }
         return tokenID;
     }

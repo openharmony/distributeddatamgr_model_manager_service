@@ -21,8 +21,8 @@
 #ifndef MMS_LITE_PARCEL_H
 #define MMS_LITE_PARCEL_H
 
+#include <algorithm>
 #include <cstdint>
-#include <cstring>
 #include <string>
 
 namespace OHOS {
@@ -155,7 +155,7 @@ private:
         if (pos_ + len > buffer_.size()) {
             return false;
         }
-        std::memcpy(data, buffer_.data() + pos_, len);
+        std::copy(buffer_.begin() + pos_, buffer_.begin() + pos_ + len, static_cast<char *>(data));
         pos_ += len;
         return true;
     }

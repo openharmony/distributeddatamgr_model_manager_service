@@ -41,7 +41,7 @@ std::string ModelAuthManager::MakeAuthKey(const std::string &modelName, int32_t 
 }
 
 int32_t ModelAuthManager::RequestAuthViaDialog(const ModelDownloadInfo &info, int32_t callerPid,
-                                                uint64_t modelSize, uint32_t callerTokenId)
+                                               uint64_t modelSize, uint32_t callerTokenId)
 {
     (void)info;
     (void)callerPid;

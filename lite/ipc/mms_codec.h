@@ -17,6 +17,7 @@
 #define MMS_LITE_CODEC_H
 
 #include <cstdint>
+#include <string>
 
 #include "serializer.h"
 
@@ -42,38 +43,50 @@ inline bool MmsWriteInfo(IpcIo *io, const ModelDownloadInfo &info)
     return ok;
 }
 
-inline bool MmsReadInfo(IpcIo *io, ModelDownloadInfo &info)
+// Reads one length-prefixed string field; returns false when it is absent.
+inline bool MmsReadStdString(IpcIo *io, std::string &value)
 {
-    int32_t statusInt = 0;
-    if (!ReadInt32(io, &statusInt)) {
+    size_t len = 0;
+    const char *raw = reinterpret_cast<const char *>(ReadString(io, &len));
+    if (raw == nullptr) {
         return false;
     }
+    value.assign(raw, len);
+    return true;
+}
 
-    size_t nameLen = 0;
-    size_t pathLen = 0;
-    size_t versionLen = 0;
-    size_t extLen = 0;
-    const char *name = reinterpret_cast<const char *>(ReadString(io, &nameLen));
-    const char *path = reinterpret_cast<const char *>(ReadString(io, &pathLen));
-    const char *version = reinterpret_cast<const char *>(ReadString(io, &versionLen));
+// Wire fields of ModelDownloadInfo, in writer order.
+struct MmsInfoWire {
+    int32_t statusInt = 0;
+    std::string name;
+    std::string path;
+    std::string version;
     bool isEnable = false;
     uint8_t progress = 0;
     uint64_t modelSize = 0;
-    if (!ReadBool(io, &isEnable) || !ReadUint8(io, &progress) || !ReadUint64(io, &modelSize)) {
+    std::string extParam;
+};
+
+// Reads all wire fields of an info blob in writer order.
+inline bool MmsReadInfoWire(IpcIo *io, MmsInfoWire &w)
+{
+    if (!ReadInt32(io, &w.statusInt) || !MmsReadStdString(io, w.name) || !MmsReadStdString(io, w.path) ||
+        !MmsReadStdString(io, w.version) || !ReadBool(io, &w.isEnable) || !ReadUint8(io, &w.progress) ||
+        !ReadUint64(io, &w.modelSize) || !MmsReadStdString(io, w.extParam)) {
         return false;
     }
-    const char *extParam = reinterpret_cast<const char *>(ReadString(io, &extLen));
-    if (name == nullptr || path == nullptr || version == nullptr || extParam == nullptr) {
+    return true;
+}
+
+inline bool MmsReadInfo(IpcIo *io, ModelDownloadInfo &info)
+{
+    MmsInfoWire w;
+    if (!MmsReadInfoWire(io, w)) {
         return false;
     }
-    std::string nameStr(name, nameLen);
-    std::string pathStr(path, pathLen);
-    std::string versionStr(version, versionLen);
-    std::string extStr(extParam, extLen);
-    // Reuse the progress-aware constructor, then fill size/extParam.
-    info = ModelDownloadInfo(nameStr, pathStr, versionStr, static_cast<ModelStatus>(statusInt),
-                             isEnable, progress);
-    info.SetModelSize(modelSize).SetExtParam(extStr);
+    info = ModelDownloadInfo(w.name, w.path, w.version, static_cast<ModelStatus>(w.statusInt),
+                             w.isEnable, w.progress);
+    info.SetModelSize(w.modelSize).SetExtParam(w.extParam);
     return true;
 }
 

@@ -80,19 +80,27 @@ inline const char *MmsLiteCopyLengthModifier(std::string &out, const char *p)
     return p;
 }
 
-// If a HiLog visibility block {public}/{private} starts at q, re-emits '%',
-// the following length modifier and the conversion char into out, advances p
-// past the whole specifier and returns true; otherwise out and p stay intact.
-inline bool MmsLiteEmitBraceSpec(std::string &out, const char *&p, const char *q)
+// Returns the position of the '}' that closes a HiLog visibility block
+// starting at q, or nullptr when the block is missing or unterminated.
+inline const char *MmsLiteFindCloseBrace(const char *q)
 {
     if (*q != '{') {
-        return false;
+        return nullptr;
     }
     const char *close = q;
     while (*close != '\0' && *close != '}') {
         close++;
     }
-    if (*close != '}') {
+    return (*close == '}') ? close : nullptr;
+}
+
+// If a HiLog visibility block {public}/{private} starts at q, re-emits '%',
+// the following length modifier and the conversion char into out, advances p
+// past the whole specifier and returns true; otherwise out and p stay intact.
+inline bool MmsLiteEmitBraceSpec(std::string &out, const char *&p, const char *q)
+{
+    const char *close = MmsLiteFindCloseBrace(q);
+    if (close == nullptr) {
         return false;
     }
     out.push_back('%');
@@ -114,24 +122,31 @@ inline void MmsLiteEmitPlainSpec(std::string &out, const char *&p, const char *q
     }
 }
 
+// Copies the specifier that starts at p (pointing at '%') into out and
+// advances p past it: brace specs are normalized or dropped, anything else
+// is copied through as a plain printf specifier.
+inline void MmsLiteCopySpecifier(std::string &out, const char *&p)
+{
+    const char *q = p + 1;
+    while (MmsLiteIsFlagOrWidthChar(*q)) {
+        q++;
+    }
+    if (MmsLiteEmitBraceSpec(out, p, q)) {
+        return;
+    }
+    MmsLiteEmitPlainSpec(out, p, q);
+}
+
 // Turns "%{public}s"/"%{private}d" into "%s"/"%d" and drops unknown brace specs.
 inline std::string MmsLiteNormalizeFmt(const char *fmt)
 {
     std::string out;
     for (const char *p = fmt; p != nullptr && *p != '\0';) {
         if (*p != '%') {
-            out.push_back(*p);
-            p++;
+            out.push_back(*p++);
             continue;
         }
-        const char *q = p + 1;
-        while (MmsLiteIsFlagOrWidthChar(*q)) {
-            q++;
-        }
-        if (MmsLiteEmitBraceSpec(out, p, q)) {
-            continue;
-        }
-        MmsLiteEmitPlainSpec(out, p, q);
+        MmsLiteCopySpecifier(out, p);
     }
     return out;
 }

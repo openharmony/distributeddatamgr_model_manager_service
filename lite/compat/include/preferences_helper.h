@@ -39,6 +39,9 @@ constexpr int E_OK = 0;
 constexpr int E_ERROR = -1;
 constexpr int E_KEY_EMPTY = -2;
 
+// Directory mode for the preference store (owner read/write/execute only).
+constexpr mode_t PREFS_DIR_MODE = 0700;
+
 struct Options {
     std::string filePath;
     std::string bundleName;
@@ -52,40 +55,47 @@ struct Options {
     {}
 };
 
+// Appends the escaped form of one character ('\n' -> "\\n", '\\' -> "\\\\").
+inline void PrefEscapeChar(std::string &out, char c)
+{
+    if (c == '\\') {
+        out += "\\\\";
+    } else if (c == '\n') {
+        out += "\\n";
+    } else {
+        out.push_back(c);
+    }
+}
+
 // Escape a single value line: '\n' -> "\\n", '\\' -> "\\\\".
 inline std::string PrefEscape(const std::string &in)
 {
     std::string out;
     out.reserve(in.size());
     for (char c : in) {
-        if (c == '\\') {
-            out += "\\\\";
-        } else if (c == '\n') {
-            out += "\\n";
-        } else {
-            out.push_back(c);
-        }
+        PrefEscapeChar(out, c);
     }
     return out;
+}
+
+// Appends the unescaped form of the character or pair starting at in[i] and
+// returns true when a '\' pair was consumed ('\\'+n -> '\n', '\\'+x -> x).
+inline bool PrefUnescapePair(const std::string &in, size_t i, std::string &out)
+{
+    if (in[i] != '\\' || i + 1 >= in.size()) {
+        out.push_back(in[i]);
+        return false;
+    }
+    char n = in[i + 1];
+    out.push_back(n == 'n' ? '\n' : n);
+    return true;
 }
 
 inline std::string PrefUnescape(const std::string &in)
 {
     std::string out;
     for (size_t i = 0; i < in.size(); ++i) {
-        if (in[i] == '\\' && i + 1 < in.size()) {
-            char n = in[i + 1];
-            if (n == 'n') {
-                out.push_back('\n');
-            } else if (n == '\\') {
-                out.push_back('\\');
-            } else {
-                out.push_back(n);
-            }
-            ++i;
-        } else {
-            out.push_back(in[i]);
-        }
+        i += PrefUnescapePair(in, i, out) ? 1 : 0;
     }
     return out;
 }
@@ -230,10 +240,10 @@ private:
         for (size_t i = 0; i < dir.size(); ++i) {
             cur.push_back(dir[i]);
             if (dir[i] == '/' && cur.size() > 1) {
-                mkdir(cur.c_str(), 0700);
+                mkdir(cur.c_str(), PREFS_DIR_MODE);
             }
         }
-        mkdir(dir.c_str(), 0700);
+        mkdir(dir.c_str(), PREFS_DIR_MODE);
     }
 
     std::string path_;

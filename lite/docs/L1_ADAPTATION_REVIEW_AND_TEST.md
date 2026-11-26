@@ -1,11 +1,11 @@
-# L1（liteos_a）模型管理适配 — 修改方案与测试指引
+# liteos_a（小系统）模型管理适配 — 修改方案与测试指引
 
 > 用途：当前环境无 liteos_a 真机/QEMU，无法运行端到端用例。本文供在**标准系统（L2）**
-> 上先做回归验证，确认本次 L1 适配对 L2 零影响；并给出 L1 侧的构建/测试方法供后续上机。
+> 上先做回归验证，确认本次 liteos_a 适配对 L2 零影响；并给出 liteos_a 侧的构建/测试方法供后续上机。
 
 ## 0. 一句话背景
 
-为模型管理新增 **L1（small system / liteos_a）** 形态支持，复用 L2 同一份云端
+为模型管理新增 **liteos_a（small system）** 形态支持，复用 L2 同一份云端
 HTTPS 下载/更新业务核心，新增的代码全部隔离在 `lite/` 目录；对现有文件只加
 `if (defined(ohos_lite))` 形态守卫，**不改 L2 业务逻辑**。
 
@@ -13,8 +13,8 @@ HTTPS 下载/更新业务核心，新增的代码全部隔离在 `lite/` 目录�
 
 | 仓库 | commit | 说明 |
 |---|---|---|
-| `foundation/distributeddatamgr/model_manager_service` | `074d909` | L1 服务/客户端/垫片/平台 port/测试 |
-| `foundation/distributeddatamgr/model_download_adapter` | `6d295f6` | L1 下载适配器（libcurl+mbedtls，同名 .z.so） |
+| `foundation/distributeddatamgr/model_manager_service` | `074d909` | liteos_a 服务/客户端/垫片/平台 port/测试 |
+| `foundation/distributeddatamgr/model_download_adapter` | `6d295f6` | liteos_a 下载适配器（libcurl+mbedtls，同名 .z.so） |
 
 > 另有**板级产品配置**改动在 vendor 仓（未提交，见 §4），L2 回归不依赖它。
 
@@ -24,25 +24,25 @@ HTTPS 下载/更新业务核心，新增的代码全部隔离在 `lite/` 目录�
 
 ### 1.1 形态隔离开关
 
-- L1 构建（liteos_a/liteos_m）会定义 `ohos_lite=true`（`build/lite/ohos_var.gni`）；
+- liteos_a/liteos_m 构建会定义 `ohos_lite=true`（`build/lite/ohos_var.gni`）；
   L2 无此变量。
 - 所有既有 `BUILD.gn` 统一改成：
   ```gn
   if (defined(ohos_lite)) {
-    group("<同名target>") {}        # L1: 空 group 占位，保持 bundle label 可解析
+    group("<同名target>") {}        # liteos_a: 空 group 占位，保持 bundle label 可解析
   } else {
     ohos_shared_library/ohos_unittest/idl ...   # L2: 原有内容原样保留
   }
   ```
-- L1 真实实现放在新增的 `lite/BUILD.gn`，自身也做形态守卫，L2 下解析为空 group。
+- liteos_a 真实实现放在新增的 `lite/BUILD.gn`，自身也做形态守卫，L2 下解析为空 group。
 
-### 1.2 L1 新增代码结构（仅在 model_manager_service 仓）
+### 1.2 liteos_a 新增代码结构（仅在 model_manager_service 仓）
 
 ```
 lite/
-├── BUILD.gn                 # L1 target：core/client/service/test/云配置
+├── BUILD.gn                 # liteos_a target：core/client/service/test/云配置
 ├── README.md                # 详细架构文档（优先阅读）
-├── compat/include/          # 同名头垫片：顶替 L1 缺失的标准系统库
+├── compat/include/          # 同名头垫片：顶替 liteos_a 缺失的标准系统库
 │   ├── parcel.h refbase.h iremote_*.h ipc_skeleton.h
 │   ├── ffrt.h preferences_helper.h hilog/log.h errors.h parameters.h
 │   ├── openssl/sha.h （-> mbedtls） ...
@@ -60,9 +60,9 @@ lite/
 └── test/host/               # 可在编译机直接跑的纯逻辑单测
 ```
 
-### 1.3 L1 与 L2 能力差异（预期内的裁剪）
+### 1.3 liteos_a 与 L2 能力差异（预期内的裁剪）
 
-| 能力 | L2 | L1 |
+| 能力 | L2 | liteos_a |
 |---|---|---|
 | HTTPS 云端下载/更新/暂停/恢复/取消/状态回调 | ✅ | ✅（完整保留） |
 | IPC | C++ Binder(IDL) | samgr_lite + ipc_single（C） |
@@ -76,14 +76,14 @@ lite/
 | DownloadByAuth / DownloadByCaller | ✅ | ❌ 返回 E_MODEL_NOT_SUPPORT（方法签名保留） |
 | 多用户 / 鉴权弹窗 / DataShare 开关 | ✅ | userId 恒 0 / 放行 / 不查询开关 |
 
-> 关键：L1 没有任何硬编码 IP/端口；联网与事件都走真实 `wifi_sdk`，系统参数走真实
+> 关键：liteos_a 没有任何硬编码 IP/端口；联网与事件都走真实 `wifi_sdk`，系统参数走真实
 > `libbegetutil`。
 
 ---
 
 ## 2. 在 L2（标准系统）上的回归测试【本次重点】
 
-目标：证明新增 L1 适配**没有改变 L2 的编译产物与行为**。所有验证都在标准产品
+目标：证明新增 liteos_a 适配**没有改变 L2 的编译产物与行为**。所有验证都在标准产品
 （如本树的 `wukong100`）进行。
 
 ### 2.1 编译回归（必做）
@@ -107,13 +107,13 @@ lite/
   - `out/wukong100/.../libmms_service.z.so`
   - `out/wukong100/.../libmms_client.z.so`
   - `libmms_download_adapter.z.so`
-- **不应**出现 `dcas_service_lite`、`libmms_lite_core.a`、`libmms_client.so`(lite) 等 L1 产物；
+- **不应**出现 `dcas_service_lite`、`libmms_lite_core.a`、`libmms_client.so`(lite) 等 liteos_a 产物；
 - `lite/` 目录下任何 `.cpp` 都不应被 L2 编译（可查 ninja，见下）。
 
 ```bash
 # 反向核查：L2 编译不得触碰 lite 源 / 不得带 lite/compat 头路径
 find out/wukong100 -path "*model_manager_service*" -name "*.o" | grep -E "/lite/|_lite\.o"   # 期望：无输出
-grep -rn "lite/compat" out/wukong100/obj/foundation/distributeddatamgr/model_manager_service 2>/dev/null  # 期望：无输出
+grep -r -n "lite/compat" out/wukong100/obj/foundation/distributeddatamgr/model_manager_service 2>/dev/null  # 期望：无输出
 ```
 
 > 已知、与本次无关的预存问题：`mms_download_adapter` 在 L2 有一个 deps-validation
@@ -149,7 +149,7 @@ L2 已有完整 gtest 套件（本次未改其源码）。构建并运行：
 `MmsFfrtTest`、`PreferenceManagerTest`、`MMSSha256HasherTest`、
 `MmsEventSubscriberTest`、`ModelAuthManagerTest`、`ModelFileManagerTest`。
 
-### 2.3 host 侧纯逻辑单测（L1/L2 共享代码，编译机可直接跑）
+### 2.3 host 侧纯逻辑单测（liteos_a/L2 共享代码，编译机可直接跑）
 
 版本解析/比较是下载更新判断的核心，纯 C++ 无系统依赖，新增了不依赖设备的 host 测试：
 
@@ -170,7 +170,7 @@ git diff 074d909^ 074d909 -- '*.cpp' '*.h' | grep -v "^+++\|^---"  # 业务 .cpp
 
 ---
 
-## 3. L1 构建与测试方法（供后续 liteos_a 设备/QEMU）
+## 3. liteos_a 构建与测试方法（供后续小系统设备/QEMU）
 
 ### 3.1 产品配置（板级，vendor 仓）
 
@@ -219,7 +219,7 @@ mms_client_test cancel   <modelName>
 mms_client_test monitor  <modelName>   # 注册回调并等待状态推送
 ```
 关注点：状态回调能收到下载进度/完成事件；SHA256 校验、zip 解压落盘、旧版本清理。
-PLUGIN/HOTA/鉴权接口在 L1 调用应返回不支持（`E_MODEL_NOT_SUPPORT`）。
+PLUGIN/HOTA/鉴权接口在 liteos_a 调用应返回不支持（`E_MODEL_NOT_SUPPORT`）。
 
 ---
 
@@ -243,5 +243,5 @@ PLUGIN/HOTA/鉴权接口在 L1 调用应返回不支持（`E_MODEL_NOT_SUPPORT`�
 1. L2：`model_manager_service` / `mms_client` 构建成功，既有全部单测 PASS，
    且 L2 不编译任何 `lite/` 源、不带 `lite/compat` 头；业务 .cpp/.h 零 diff。
 2. host：`run_host_tests.sh` 23/23 通过。
-3. L1（上机阶段）：三端产物与依赖库齐备，`mms_client_test download` 端到端通过；
+3. liteos_a（上机阶段）：三端产物与依赖库齐备，`mms_client_test download` 端到端通过；
    PLUGIN/HOTA/鉴权接口返回 NOT_SUPPORT。

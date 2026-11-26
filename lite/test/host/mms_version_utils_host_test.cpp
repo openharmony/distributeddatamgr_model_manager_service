@@ -75,22 +75,33 @@ void EqStr(const std::string &actual, const std::string &expected, const std::st
 
 void TestParse()
 {
+    constexpr int64_t canonicalMinor = 2; // "v1.2.3"
+    constexpr int64_t canonicalPatch = 3; // "v1.2.3"
     ModelVersion v = ParseModelVersion("v1.2.3");
     Check(v.valid, "parse v1.2.3 valid");
     EqInt(v.major, 1, "parse major");
-    EqInt(v.minor, 2, "parse minor");
-    EqInt(v.patch, 3, "parse patch");
+    EqInt(v.minor, canonicalMinor, "parse minor");
+    EqInt(v.patch, canonicalPatch, "parse patch");
 
+    constexpr int64_t upperMajor = 10; // "V10.20.30"
+    constexpr int64_t upperMinor = 20;
+    constexpr int64_t upperPatch = 30;
     ModelVersion upper = ParseModelVersion("V10.20.30");
-    Check(upper.valid && upper.major == 10 && upper.minor == 20 && upper.patch == 30,
-          "uppercase V and two digits");
+    Check(upper.valid, "uppercase V and two digits");
+    EqInt(upper.major, upperMajor, "uppercase major");
+    EqInt(upper.minor, upperMinor, "uppercase minor");
+    EqInt(upper.patch, upperPatch, "uppercase patch");
 
+    constexpr int64_t shortMajor = 2; // "v2.5"
+    constexpr int64_t shortMinor = 5;
     ModelVersion shortVer = ParseModelVersion("v2.5");
-    Check(shortVer.valid && shortVer.major == 2 && shortVer.minor == 5 && shortVer.patch == 0,
+    Check(shortVer.valid && shortVer.major == shortMajor && shortVer.minor == shortMinor &&
+              shortVer.patch == 0,
           "short v2.5 defaults patch to 0");
 
+    constexpr int64_t legacyMinor = 2; // "v1_2_0"
     ModelVersion underscore = ParseModelVersion("v1_2_0");
-    Check(underscore.valid && underscore.major == 1 && underscore.minor == 2,
+    Check(underscore.valid && underscore.major == 1 && underscore.minor == legacyMinor,
           "legacy underscore spelling parses");
 
     ModelVersion invalid1 = ParseModelVersion("");
@@ -105,28 +116,35 @@ void TestParse()
 
 void TestFormat()
 {
-    EqStr(FormatModelVersion(1, 2, 3), "v1.2.3", "format canonical");
-    EqStr(FormatModelVersion(2, 5), "v2.5.0", "format defaults patch");
-    EqStr(FormatModelVersionDir(1, 2, 0), "v1_2_0", "format install dir spelling");
+    constexpr int64_t minorTwo = 2;
+    constexpr int64_t patchThree = 3;
+    constexpr int64_t minorFive = 5;
+    EqStr(FormatModelVersion(1, minorTwo, patchThree), "v1.2.3", "format canonical");
+    EqStr(FormatModelVersion(minorTwo, minorFive), "v2.5.0", "format defaults patch");
+    EqStr(FormatModelVersionDir(1, minorTwo, 0), "v1_2_0", "format install dir spelling");
 }
 
 void TestGetLatest()
 {
+    constexpr int64_t latestMajor = 2; // "v2.0.0" wins over v1.x
     std::vector<std::string> versions = { "v1.0.0", "v1.5.0", "v1.5.2", "v2.0.0" };
     ModelVersion latest = GetLatestVersion(versions);
-    Check(latest.valid && latest.major == 2 && latest.minor == 0, "latest picks highest major");
+    Check(latest.valid && latest.major == latestMajor && latest.minor == 0, "latest picks highest major");
 
+    constexpr int64_t majorThree = 3; // same-major family
+    constexpr int64_t minorFour = 4; // "v3.4.0" wins within major 3
     std::vector<std::string> sameMajor = { "v3.1.0", "v3.4.0", "v3.2.9" };
     ModelVersion latestMinor = GetLatestVersion(sameMajor);
-    Check(latestMinor.valid && latestMinor.major == 3 && latestMinor.minor == 4,
+    Check(latestMinor.valid && latestMinor.major == majorThree && latestMinor.minor == minorFour,
           "latest within major picks highest minor");
 
     ModelVersion empty = GetLatestVersion({});
     Check(!empty.valid, "latest of empty list invalid");
 
-    ModelVersion forMajor = GetLatestVersionForMajor(sameMajor, 3);
-    Check(forMajor.valid && forMajor.minor == 4, "latest-for-major hit");
-    ModelVersion wrongMajor = GetLatestVersionForMajor(sameMajor, 9);
+    ModelVersion forMajor = GetLatestVersionForMajor(sameMajor, majorThree);
+    Check(forMajor.valid && forMajor.minor == minorFour, "latest-for-major hit");
+    constexpr int64_t missingMajor = 9;
+    ModelVersion wrongMajor = GetLatestVersionForMajor(sameMajor, missingMajor);
     Check(!wrongMajor.valid, "latest-for-missing-major invalid");
 }
 

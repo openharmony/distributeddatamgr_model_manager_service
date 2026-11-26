@@ -90,6 +90,10 @@ constexpr int32_t SERVICE_RESTART_WAIT_SECONDS = 90;
 constexpr int32_t DOWNLOAD_TIMEOUT_SECONDS = 180;
 constexpr int32_t CONTROL_SETTLE_SECONDS = 60;
 constexpr int32_t POLL_INTERVAL_MS = 500;
+// Grace period after killing the service process before polling it again.
+constexpr int32_t SERVICE_KILL_WAIT_SECONDS = 2;
+// Multiplier that folds one decimal digit into a token id while parsing.
+constexpr uint64_t TOKEN_ID_BASE = 10;
 const char *DEFAULT_MODEL = "ml_face_isface";
 const char *SERVICE_BOX_PATH = "/data/service/el1/public/dcas_service";
 const char *SERVICE_PROCESS = "dcas_service";
@@ -122,7 +126,7 @@ public:
         }
         uint64_t tokenID = 0;
         for (char c : numStr) {
-            tokenID = tokenID * 10 + static_cast<uint64_t>(c - '0');
+            tokenID = tokenID * TOKEN_ID_BASE + static_cast<uint64_t>(c - '0');
         }
         return tokenID;
     }
@@ -164,7 +168,7 @@ struct StatusEvent {
 // after that cursor, so history from earlier operations never matches.
 //
 // While waiting, the loop keeps sending a light GetInstallInfo every
-// KEEPALIVE_INTERVAL_SECONDS: the on-demand SA is stopped by samgr after a
+// keepaliveIntervalSeconds: the on-demand SA is stopped by samgr after a
 // short idle window with no IPC traffic, which would kill an in-flight
 // redownload (observed: "SA stopping while deployment active").
 class FlowStatusCallback : public ModelStatusCallbackStub {
@@ -204,7 +208,7 @@ public:
             bool matched = false;
             {
                 std::unique_lock<std::mutex> lock(mutex_);
-                matched = cond_.wait_for(lock, std::chrono::seconds(KEEPALIVE_INTERVAL_SECONDS), [&] {
+                matched = cond_.wait_for(lock, std::chrono::seconds(keepaliveIntervalSeconds), [&] {
                     return FindMatchLocked(startIdx, pred, out);
                 });
             }
@@ -221,7 +225,7 @@ public:
     }
 
 private:
-    static constexpr int32_t KEEPALIVE_INTERVAL_SECONDS = 5;
+    static constexpr int32_t keepaliveIntervalSeconds = 5;
 
     bool FindMatchLocked(size_t startIdx, bool (*pred)(const StatusEvent &), StatusEvent &out)
     {
@@ -303,7 +307,6 @@ bool RunShell(const std::string &cmd)
 // this removes the install directory (which also holds the staged ZIP, see
 // MMS_MODEL_PACKAGE_PATH) plus the persisted status preference and kills the
 // service process; samgr re-spawns it on the next IPC call.
-//
 // The chown guard restores ownership of the service data tree: a shell-spawned
 // root process may have created files/dirs under the service box (a known
 // environment pitfall on shared devices), which would make the download
@@ -317,7 +320,7 @@ void UninstallModelForTest(const std::string &modelName)
     RunShell(std::string("rm -rf ") + SERVICE_BOX_PATH + "/preference");
     RunShell(std::string("chown -R dcas_service:dcas_service ") + SERVICE_BOX_PATH + "/models");
     RunShell(std::string("for p in $(pidof ") + SERVICE_PROCESS + "); do kill $p; done");
-    std::this_thread::sleep_for(std::chrono::seconds(2));
+    std::this_thread::sleep_for(std::chrono::seconds(SERVICE_KILL_WAIT_SECONDS));
 }
 
 // Waits until the restarted service answers GetInstallInfo again. Accepts
@@ -361,10 +364,10 @@ enum class ReadyOutcome { READY, FAILED_EVENT, RESUMES_EXHAUSTED, TIMED_OUT };
 ReadyOutcome WaitForReadyToleratingPauses(const sptr<FlowStatusCallback> &callback, size_t startIdx,
     const ModelDownloadInfo &control, int32_t timeoutSeconds)
 {
-    constexpr int32_t MAX_RESUME_ATTEMPTS = 4;
+    constexpr int32_t maxResumeAttempts = 4;
     size_t waitIdx = startIdx;
     StatusEvent event;
-    for (int32_t attempt = 0; attempt <= MAX_RESUME_ATTEMPTS; ++attempt) {
+    for (int32_t attempt = 0; attempt <= maxResumeAttempts; ++attempt) {
         int idx = callback->WaitForEvent(waitIdx, timeoutSeconds, PredPausedReadyOrError, event);
         if (idx < 0) {
             return ReadyOutcome::TIMED_OUT;
@@ -383,7 +386,7 @@ ReadyOutcome WaitForReadyToleratingPauses(const sptr<FlowStatusCallback> &callba
                 static_cast<int>(event.status));
             return ReadyOutcome::FAILED_EVENT;
         }
-        if (attempt == MAX_RESUME_ATTEMPTS) {
+        if (attempt == maxResumeAttempts) {
             return ReadyOutcome::RESUMES_EXHAUSTED;
         }
         int32_t ret = MMSClient::GetInstance().Resume(control);
@@ -488,9 +491,9 @@ HWTEST_F(MmsDownloadFlowTest, PauseResumeFlow_PauseDuringDownload, TestSize.Leve
         // winding down the paused transfer; resume again in that case (the
         // goal of the case is to prove the paused model can be resumed to
         // READY, however many times the pause side surfaces).
-        constexpr int32_t MAX_RESUME_ATTEMPTS = 3;
+        constexpr int32_t maxResumeAttempts = 3;
         size_t waitIdx = static_cast<size_t>(pauseIdx) + 1;
-        for (int32_t attempt = 0; attempt < MAX_RESUME_ATTEMPTS; ++attempt) {
+        for (int32_t attempt = 0; attempt < maxResumeAttempts; ++attempt) {
             ASSERT_EQ(MMSClient::GetInstance().Resume(downloadInfo), E_OK_VALUE);
             int idx = callback->WaitForEvent(waitIdx, DOWNLOAD_TIMEOUT_SECONDS,
                 PredPausedOrReady, event);

@@ -16,6 +16,7 @@
 #include <cstring>
 #include <condition_variable>
 #include <chrono>
+#include <functional>
 #include <unistd.h>
 
 #include <iunknown.h>
@@ -38,6 +39,7 @@ constexpr size_t MMS_CLIENT_BUF_SIZE = 16 * 1024;
 constexpr size_t MMS_CLIENT_OBJ_NUM = 8;
 constexpr int32_t WAIT_SERVER_RETRY = 50;
 constexpr int32_t WAIT_SERVER_INTERVAL_SEC = 1;
+constexpr int32_t SYNC_REPLY_WAIT_SEC = 30;
 
 // Local callback stub populated by the status push OnRemoteRequest below.
 struct LiteClientCallback {
@@ -148,7 +150,7 @@ IpcIo *SyncInvoke(uint32_t code, const std::function<void(IpcIo *)> &buildReq, i
         return nullptr;
     }
     std::unique_lock<std::mutex> lock(ctx.mutex);
-    ctx.cond.wait_for(lock, std::chrono::seconds(30), [&ctx]() { return ctx.done; });
+    ctx.cond.wait_for(lock, std::chrono::seconds(SYNC_REPLY_WAIT_SEC), [&ctx]() { return ctx.done; });
     if (!ctx.done) {
         retOut = static_cast<int32_t>(MMSError::E_TIMEOUT_OVERFLOW);
         return nullptr;
@@ -186,7 +188,7 @@ int32_t MMSClient::CheckUpdate(ModelDownloadInfo &modelInfo, bool &isUpdateAvail
 }
 
 int32_t MMSClient::RegisterStatusCallback(const ModelDownloadInfo &info,
-                                           const sptr<IModelStatusCallback> &statusCallback)
+                                          const sptr<IModelStatusCallback> &statusCallback)
 {
     MmsLiteClientCallbackCenter::GetInstance().Register(info.GetName(), statusCallback);
 

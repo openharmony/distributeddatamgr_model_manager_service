@@ -11,7 +11,16 @@
 # See the License for the specific language governing permissions and
 # limitations under the License.
 
-if (!defined(ohos_lite)) {
+if (defined(ohos_lite)) {
+  # Placeholder groups keep the bundle test labels resolvable on lite
+  # (small system); the deployment tests target the standard system only.
+  group("mms_download_demo") {
+  }
+  group("mms_download_flow_test") {
+  }
+  group("demo") {
+  }
+} else {
 
 import("//build/test.gni")
 import("../../model_manager_service.gni")
@@ -106,4 +115,4 @@ group("demo") {
     ":mms_download_flow_test",
   ]
 }
-}  # if (!defined(ohos_lite))
+}  # if (defined(ohos_lite))

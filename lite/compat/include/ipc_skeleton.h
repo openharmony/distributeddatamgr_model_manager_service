@@ -14,25 +14,56 @@
  */
 
 // Lite (liteos_a) ipc_skeleton shim. For targets that depend on ipc_single,
-// include_next pulls in the real lite IPC C API (SvcIdentity/SendRequest);
-// targets without it (the business core) fall back to declarations guarded
-// by __MMS_HAVE_NATIVE_IPC. In both cases the small C++ IPCSkeleton/Ashmem
-// surface used by shared data headers is provided below.
+// the subset of the lite IPC C API (ipc_skeleton.h of ipc_single) used by
+// this component is declared below; a plain #include cannot pull the real
+// header in because it resolves back to this shim, so the declarations
+// mirror it instead. Targets without it (the business core) fall back to
+// the stubs guarded by MMS_HAVE_NATIVE_IPC. In both cases the small C++
+// IPCSkeleton/Ashmem surface used by shared data headers is provided below.
 
 #ifndef MMS_LITE_IPC_SKELETON_H
 #define MMS_LITE_IPC_SKELETON_H
 
 #include <cstdint>
 #include <new>
+#include <sys/types.h>
 
 #if defined(__has_include_next)
 #if __has_include_next("ipc_skeleton.h")
 #define MMS_HAVE_NATIVE_IPC 1
-#include_next "ipc_skeleton.h"
 #endif
 #endif
 
+#ifdef MMS_HAVE_NATIVE_IPC
+#include "serializer.h"
+#endif
+
 #include "refbase.h"
+
+#ifdef MMS_HAVE_NATIVE_IPC
+// Subset of the ipc_single C API (its ipc_skeleton.h), kept in sync with it.
+extern "C" {
+// Mirrors MessageOption of ipc_single's ipc_skeleton.h.
+typedef struct {
+    uint32_t flags;
+    uint32_t waitTime;
+    void *args;
+} MessageOption;
+typedef int32_t (*OnRemoteRequest)(uint32_t code, IpcIo *data, IpcIo *reply, MessageOption option);
+// Mirrors IpcObjectStub of ipc_single's ipc_skeleton.h.
+typedef struct {
+    OnRemoteRequest func;
+    void *args;
+    bool isRemote;
+} IpcObjectStub;
+
+pid_t GetCallingPid(void);
+pid_t GetCallingUid(void);
+int32_t SendRequest(SvcIdentity target, uint32_t code, IpcIo *data, IpcIo *reply,
+    MessageOption option, uintptr_t *buffer);
+int32_t MessageOptionInit(MessageOption *option);
+}
+#endif
 
 namespace OHOS {
 
