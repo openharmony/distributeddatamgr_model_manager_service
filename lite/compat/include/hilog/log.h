@@ -56,54 +56,82 @@ inline const char *MmsLiteLevelPrefix(LogLevel level)
     }
 }
 
+// True for printf flag/width/precision characters understood by vprintf.
+inline bool MmsLiteIsFlagOrWidthChar(char c)
+{
+    return c == '-' || c == '+' || c == ' ' || c == '#' || c == '0' ||
+        (c >= '0' && c <= '9') || c == '.' || c == '*';
+}
+
+// True for C printf length-modifier characters (l, h, z, j, t, L).
+inline bool MmsLiteIsLengthModifier(char c)
+{
+    return c == 'l' || c == 'h' || c == 'z' || c == 'j' || c == 't' || c == 'L';
+}
+
+// Copies the run of length modifiers starting at p into out; returns the
+// position just past the run.
+inline const char *MmsLiteCopyLengthModifier(std::string &out, const char *p)
+{
+    while (*p != '\0' && MmsLiteIsLengthModifier(*p)) {
+        out.push_back(*p);
+        p++;
+    }
+    return p;
+}
+
+// If a HiLog visibility block {public}/{private} starts at q, re-emits '%',
+// the following length modifier and the conversion char into out, advances p
+// past the whole specifier and returns true; otherwise out and p stay intact.
+inline bool MmsLiteEmitBraceSpec(std::string &out, const char *&p, const char *q)
+{
+    if (*q != '{') {
+        return false;
+    }
+    const char *close = q;
+    while (*close != '\0' && *close != '}') {
+        close++;
+    }
+    if (*close != '}') {
+        return false;
+    }
+    out.push_back('%');
+    const char *r = MmsLiteCopyLengthModifier(out, close + 1);
+    out.push_back(*r == '\0' ? 's' : *r);
+    p = (*r == '\0') ? r : r + 1;
+    return true;
+}
+
+// Copies an ordinary printf specifier: q points just past '%'; emits '%',
+// the length modifier and the conversion char, then advances p.
+inline void MmsLiteEmitPlainSpec(std::string &out, const char *&p, const char *q)
+{
+    out.push_back('%');
+    p = MmsLiteCopyLengthModifier(out, q);
+    if (*p != '\0') {
+        out.push_back(*p);
+        p++;
+    }
+}
+
 // Turns "%{public}s"/"%{private}d" into "%s"/"%d" and drops unknown brace specs.
 inline std::string MmsLiteNormalizeFmt(const char *fmt)
 {
     std::string out;
-    for (const char *p = fmt; p && *p != '\0';) {
-        if (*p == '%') {
-            const char *q = p + 1;
-            // copy any flags/width/precision that printf understands
-            while (*q == '-' || *q == '+' || *q == ' ' || *q == '#' || *q == '0' ||
-                   (*q >= '0' && *q <= '9') || *q == '.' || *q == '*') {
-                q++;
-            }
-            // Skip a HiLog visibility block {public}/{private} right after '%'.
-            if (*q == '{') {
-                const char *close = q;
-                while (*close != '\0' && *close != '}') {
-                    close++;
-                }
-                if (*close == '}') {
-                    out.push_back('%');
-                    // Re-emit any length modifier that follows the brace block.
-                    const char *r = close + 1;
-                    while (*r == 'l' || *r == 'h' || *r == 'z' || *r == 'j' || *r == 't' || *r == 'L') {
-                        out.push_back(*r);
-                        r++;
-                    }
-                    out.push_back(*r == '\0' ? 's' : *r);
-                    p = (*r == '\0') ? r : r + 1;
-                    continue;
-                }
-            }
-            // Ordinary printf specifier: copy through the conversion char.
-            out.push_back('%');
-            p = q;
-            const char *len = p;
-            while (*len == 'l' || *len == 'h' || *len == 'z' || *len == 'j' || *len == 't' || *len == 'L') {
-                out.push_back(*len);
-                len++;
-            }
-            p = len;
-            if (*p != '\0') {
-                out.push_back(*p);
-                p++;
-            }
-        } else {
+    for (const char *p = fmt; p != nullptr && *p != '\0';) {
+        if (*p != '%') {
             out.push_back(*p);
             p++;
+            continue;
         }
+        const char *q = p + 1;
+        while (MmsLiteIsFlagOrWidthChar(*q)) {
+            q++;
+        }
+        if (MmsLiteEmitBraceSpec(out, p, q)) {
+            continue;
+        }
+        MmsLiteEmitPlainSpec(out, p, q);
     }
     return out;
 }
