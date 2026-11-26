@@ -39,6 +39,8 @@
 #include "include/c_api/model_c.h"
 #include "include/c_api/tensor_c.h"
 #include "include/c_api/types_c.h"
+#include "accesstoken_kit.h"
+#include "token_setproc.h"
 
 using namespace testing::ext;
 
@@ -56,6 +58,65 @@ const float OUTPUT_RTOL = 1e-3f;
 // A real MindSpore .ms model for this demo is ~1.4 MB; the old placeholder
 // payload is only tens of bytes. Treat anything below this as not a real model.
 constexpr size_t MIN_VALID_MODEL_BYTES = 64 * 1024;
+
+// ---------------------------------------------------------------------------
+// Token setup: borrow a native token that holds the DCAS permissions so this
+// shell-spawned demo can call the service (same approach as the client SDK
+// test in test/unittest/client/mms_sdk_test.cpp, which impersonates "msdp").
+// ---------------------------------------------------------------------------
+class MockNativeToken {
+public:
+    static uint64_t GetNativeTokenIdFromProcess(const std::string &process)
+    {
+        std::string dumpInfo;
+        OHOS::Security::AccessToken::AtmToolsParamInfo info;
+        info.processName = process;
+        OHOS::Security::AccessToken::AccessTokenKit::DumpTokenInfo(info, dumpInfo);
+        size_t pos = dumpInfo.find("\"tokenID\": ");
+        if (pos == std::string::npos) {
+            return 0;
+        }
+        pos += std::string("\"tokenID\": ").length();
+        std::string numStr;
+        while (pos < dumpInfo.length() && dumpInfo[pos] >= '0' && dumpInfo[pos] <= '9') {
+            numStr += dumpInfo[pos];
+            ++pos;
+        }
+        if (numStr.empty()) {
+            return 0;
+        }
+        uint64_t tokenID = 0;
+        for (char c : numStr) {
+            tokenID = tokenID * 10 + static_cast<uint64_t>(c - '0');
+        }
+        return tokenID;
+    }
+
+    static void Mock(const std::string &process)
+    {
+        uint64_t mockTokenId = GetNativeTokenIdFromProcess(process);
+        SetSelfTokenID(mockTokenId);
+        printf("[infer demo] using token of '%s': %llu\n", process.c_str(),
+            static_cast<unsigned long long>(mockTokenId));
+    }
+};
+
+class DemoTokenEnvironment : public ::testing::Environment {
+public:
+    void SetUp() override
+    {
+        MockNativeToken::Mock("msdp");
+    }
+};
+
+namespace {
+struct DemoTokenEnvironmentRegister {
+    DemoTokenEnvironmentRegister()
+    {
+        ::testing::AddGlobalTestEnvironment(new DemoTokenEnvironment());
+    }
+} g_demoTokenEnvRegister;
+}
 
 // Receives download/install status pushed by the service and unblocks the
 // test once a terminal status is reached.
