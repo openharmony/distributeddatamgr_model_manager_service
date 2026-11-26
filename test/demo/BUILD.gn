@@ -11,6 +11,8 @@
 # See the License for the specific language governing permissions and
 # limitations under the License.
 
+if (!defined(ohos_lite)) {
+
 import("//build/test.gni")
 import("../../model_manager_service.gni")
 
@@ -60,3 +62,4 @@ group("demo") {
   testonly = true
   deps = [ ":mms_download_demo" ]
 }
+}  # if (!defined(ohos_lite))

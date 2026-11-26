@@ -11,6 +11,11 @@
 # See the License for the specific language governing permissions and
 # limitations under the License.
 
+if (defined(ohos_lite)) {
+  group("unittest") {
+  }
+} else {
+
 import("//build/test.gni")
 import("../../../model_manager_service.gni")
 
@@ -234,3 +239,4 @@ group("unittest") {
     ":MmsSdkTest",
   ]
 }
+}  # if (defined(ohos_lite))

@@ -11,6 +11,17 @@
 # See the License for the specific language governing permissions and
 # limitations under the License.
 
+if (defined(ohos_lite)) {
+  group("mms_idl_interface") {
+  }
+  group("mms_service_idl") {
+  }
+  group("mms_service") {
+  }
+  group("mms_client_idl") {
+  }
+} else {
+
 import("//build/config/components/idl_tool/idl.gni")
 import("//build/ohos.gni")
 import("../model_manager_service.gni")
@@ -220,3 +231,4 @@ config("mms_idl_config") {
     "${mms_utils_path}/include",
   ]
 }
+}  # if (defined(ohos_lite))

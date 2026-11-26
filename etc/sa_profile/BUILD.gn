@@ -11,6 +11,11 @@
 # See the License for the specific language governing permissions and
 # limitations under the License.
 
+if (defined(ohos_lite)) {
+  group("dcas_service_sa_profile") {
+  }
+} else {
+
 import("//build/ohos.gni")
 import("//build/ohos/sa_profile/sa_profile.gni")
 
@@ -18,3 +23,4 @@ ohos_sa_profile("dcas_service_sa_profile") {
   sources = [ "dcas_service.json" ]
   part_name = "model_manager_service"
 }
+}  # if (defined(ohos_lite))
