@@ -18,6 +18,7 @@
 
 #include <csignal>
 #include <cstdint>
+#include <cstdio>
 #include <unistd.h>
 
 #include <ohos_init.h>
@@ -118,12 +119,23 @@ void HandleExitSignal(int sig)
     g_keepRunning = 0;
 }
 
+// Registers the SIGINT/SIGTERM exit handlers. On failure the process keeps
+// serving until killed; only the graceful exit path is lost.
+void InstallExitSignalHandlers()
+{
+    if (signal(SIGINT, HandleExitSignal) == SIG_ERR) {
+        printf("[mms-lite] register SIGINT handler failed\n");
+    }
+    if (signal(SIGTERM, HandleExitSignal) == SIG_ERR) {
+        printf("[mms-lite] register SIGTERM handler failed\n");
+    }
+}
+
 int main(int argc, char **argv)
 {
     (void)argc;
     (void)argv;
-    signal(SIGINT, HandleExitSignal);
-    signal(SIGTERM, HandleExitSignal);
+    InstallExitSignalHandlers();
     HOS_SystemInit();
     // Keep the service process alive; requests are handled by the samgr task.
     while (g_keepRunning) {
