@@ -21,6 +21,7 @@
 #include <algorithm>
 #include <fstream>
 #include <mutex>
+#include <set>
 #include <string>
 #include <thread>
 #include <unistd.h>
@@ -53,6 +54,13 @@ constexpr int32_t DOWNLOAD_TIMEOUT_SECONDS = 180;
 constexpr int32_t POLL_INTERVAL_MS = 1000;
 const char *DEFAULT_MODEL = "ml_face_isface";
 const char *RESOURCE_DIR = "/data/test/resource/";
+// The concurrent-download test needs three distinct cloud models.
+const char *CONCURRENT_MODEL_A = "ml_face_isface";
+const char *CONCURRENT_MODEL_B = "ml_face_gesture";
+const char *CONCURRENT_MODEL_C = "ml_face_pose";
+const char *SERVICE_BOX_PATH = "/data/service/el1/public/dcas_service";
+const char *SERVICE_PROCESS = "dcas_service";
+constexpr int32_t SERVICE_KILL_WAIT_SECONDS = 3;
 const float OUTPUT_ATOL = 1e-3f;
 const float OUTPUT_RTOL = 1e-3f;
 // A real MindSpore .ms model for this demo is ~1.4 MB; the old placeholder
@@ -167,6 +175,100 @@ private:
     uint8_t lastProgress_ = 0;
 };
 
+// One status event as seen by the client, tagged with the receiving time.
+struct ConcurrentEvent {
+    std::string model;
+    ModelStatus status;
+    int32_t error;
+    std::chrono::steady_clock::time_point when;
+};
+
+// Collects the status stream of several models at once and keeps a timeline
+// so the test can prove that the downloads were actually in flight at the
+// same time (see ConcurrentDownloads_ThreeModels).
+class ConcurrentStatusCollector : public ModelStatusCallbackStub {
+public:
+    ErrCode OnModelStatusChanged(int32_t error, const ModelDownloadInfo &info) override
+    {
+        std::lock_guard<std::mutex> lock(mutex_);
+        events_.push_back({info.GetName(), info.GetStatus(), error, std::chrono::steady_clock::now()});
+        if (IsTerminal(info.GetStatus(), error)) {
+            finishedModels_.insert(info.GetName());
+            cond_.notify_all();
+        }
+        return ERR_NONE;
+    }
+
+    bool WaitAllFinished(int32_t timeoutSeconds, const std::vector<std::string> &models)
+    {
+        std::unique_lock<std::mutex> lock(mutex_);
+        return cond_.wait_for(lock, std::chrono::seconds(timeoutSeconds), [&models, this] {
+            for (const std::string &model : models) {
+                if (finishedModels_.count(model) == 0) {
+                    return false;
+                }
+            }
+            return true;
+        });
+    }
+
+    // True when the first READY event of "first" arrived before the first
+    // READY event of "second". Used for the completion-order concurrency
+    // proof (see ConcurrentDownloads_ThreeModels): client-side DOWNLOADING
+    // timestamps are unreliable because the callback for a large package is
+    // delayed by its network time-to-first-byte, while the READY callback
+    // fires directly when the service finishes the model.
+    bool ReadyBefore(const std::string &first, const std::string &second)
+    {
+        std::lock_guard<std::mutex> lock(mutex_);
+        auto firstReady = FirstReadyTimeLocked(first);
+        auto secondReady = FirstReadyTimeLocked(second);
+        if (firstReady == none_ || secondReady == none_) {
+            return false;
+        }
+        return firstReady < secondReady;
+    }
+
+    void DumpTimeline()
+    {
+        std::lock_guard<std::mutex> lock(mutex_);
+        printf("[concurrent] event timeline:\n");
+        for (const ConcurrentEvent &event : events_) {
+            printf("[concurrent] model=%s status=%d error=%d\n", event.model.c_str(),
+                static_cast<int>(event.status), event.error);
+        }
+    }
+
+private:
+    bool IsTerminal(ModelStatus status, int32_t error)
+    {
+        if (error != E_OK_VALUE) {
+            return true;
+        }
+        if (status == ModelStatus::READY || status == ModelStatus::DOWNLOAD_FAILED ||
+            status == ModelStatus::DOWNLOAD_PAUSED || status == ModelStatus::INSTALL_FAILED) {
+            return true;
+        }
+        return false;
+    }
+
+    std::chrono::steady_clock::time_point FirstReadyTimeLocked(const std::string &model)
+    {
+        for (const ConcurrentEvent &event : events_) {
+            if (event.model == model && event.error == E_OK_VALUE && event.status == ModelStatus::READY) {
+                return event.when;
+            }
+        }
+        return none_;
+    }
+
+    std::chrono::steady_clock::time_point none_ = std::chrono::steady_clock::time_point::min();
+    std::mutex mutex_;
+    std::condition_variable cond_;
+    std::vector<ConcurrentEvent> events_;
+    std::set<std::string> finishedModels_;
+};
+
 // Waits until the service recognizes the model. On first boot the support list
 // is refreshed asynchronously over Wi-Fi, so the model may be unknown briefly.
 bool WaitUntilModelSupported(const std::string &modelName, int32_t waitSeconds)
@@ -176,6 +278,48 @@ bool WaitUntilModelSupported(const std::string &modelName, int32_t waitSeconds)
         int32_t ret = MMSClient::GetInstance().GetInstallInfo(modelName, probe);
         if (ret == static_cast<int32_t>(MMSError::E_OK) ||
             ret == static_cast<int32_t>(MMSError::MANAGE_E_MODEL_NOT_PRE_INSTALL)) {
+            return true;
+        }
+        std::this_thread::sleep_for(std::chrono::milliseconds(POLL_INTERVAL_MS));
+    }
+    return false;
+}
+
+// Runs a shell command quietly and reports whether it exited with 0.
+bool RunShellCommand(const std::string &cmd)
+{
+    std::string full = cmd + " >/dev/null 2>&1";
+    return system(full.c_str()) == 0;
+}
+
+// Resets the given models to not-installed and restarts the on-demand service
+// so it reloads its state from disk. There is no client-side Uninstall API;
+// this mirrors the flow test's reset (remove install dirs plus the persisted
+// status preference, fix ownership, kill the service process; samgr re-spawns
+// it on the next IPC call). The restart also re-fetches the cloud support
+// list, so newly added models are recognized.
+void ResetModelsToNotInstalled(const std::vector<std::string> &models)
+{
+    for (const std::string &model : models) {
+        RunShellCommand(std::string("rm -rf ") + SERVICE_BOX_PATH + "/models/" + model);
+    }
+    RunShellCommand(std::string("rm -rf ") + SERVICE_BOX_PATH + "/preference_xml");
+    RunShellCommand(std::string("chown -R dcas_service:dcas_service ") + SERVICE_BOX_PATH + "/models");
+    RunShellCommand(std::string("for p in $(pidof ") + SERVICE_PROCESS + "); do kill $p; done");
+    std::this_thread::sleep_for(std::chrono::seconds(SERVICE_KILL_WAIT_SECONDS));
+}
+
+// Polls CheckUpdate until the model reports an available update. The service
+// refreshes the cloud support list asynchronously after restart, so a newly
+// added model may take a moment to be recognized.
+bool WaitUntilUpdateAvailable(const std::string &modelName, int32_t waitSeconds)
+{
+    for (int32_t elapsed = 0; elapsed < waitSeconds; ++elapsed) {
+        ModelDownloadInfo checkInfo;
+        checkInfo.SetName(modelName);
+        bool updateAvailable = false;
+        int32_t ret = MMSClient::GetInstance().CheckUpdate(checkInfo, updateAvailable);
+        if (ret == E_OK_VALUE && updateAvailable) {
             return true;
         }
         std::this_thread::sleep_for(std::chrono::milliseconds(POLL_INTERVAL_MS));
@@ -609,6 +753,70 @@ HWTEST_F(MmsDownloadDemo, DownloadedModel_LoadInferUnload, TestSize.Level1)
     EXPECT_FALSE(installInfo.GetPath().empty());
 
     ASSERT_TRUE(RunMindSporeInference(installInfo, modelName));
+}
+
+// Triggers three distinct model downloads in one burst and verifies that the
+// service runs them concurrently: model A is a real multi-megabyte package,
+// while B and C are small packages that finish quickly. The concurrency proof
+// uses completion order instead of DOWNLOADING timestamps, which are
+// unreliable on the client side (the callback for a large package is delayed
+// by its network time-to-first-byte): pose is the last task in both the
+// submission order (A, B, C) and the dictionary order (B, A, C) the pending
+// queue picks heads by, so on a serial pipeline pose can never finish before
+// the large model; gesture finishing before A additionally rules out
+// submission-order serial execution. Both small models reaching READY before
+// A proves all three downloads ran at the same time.
+HWTEST_F(MmsDownloadDemo, ConcurrentDownloads_ThreeModels, TestSize.Level1)
+{
+    const std::vector<std::string> models = {CONCURRENT_MODEL_A, CONCURRENT_MODEL_B, CONCURRENT_MODEL_C};
+
+    // Reset all three to not-installed; the service restart also refreshes
+    // the cloud support list so the newly added model is recognized.
+    ResetModelsToNotInstalled(models);
+    for (const std::string &model : models) {
+        ASSERT_TRUE(WaitUntilUpdateAvailable(model, SUPPORT_WAIT_SECONDS))
+            << "model " << model << " not recognized or no update available";
+    }
+
+    // One shared collector receives the status stream of all three models.
+    sptr<ConcurrentStatusCollector> collector = sptr<ConcurrentStatusCollector>::MakeSptr();
+    for (const std::string &model : models) {
+        ModelDownloadInfo regInfo;
+        regInfo.SetName(model);
+        ASSERT_EQ(MMSClient::GetInstance().RegisterStatusCallback(regInfo, collector), E_OK_VALUE);
+    }
+
+    // Trigger the three downloads back to back; each Download IPC returns
+    // immediately, so all three tasks enter the pipeline within milliseconds.
+    for (const std::string &model : models) {
+        ModelDownloadInfo downloadInfo;
+        downloadInfo.SetName(model);
+        ASSERT_EQ(MMSClient::GetInstance().Download(downloadInfo), E_OK_VALUE);
+    }
+    printf("[concurrent] three downloads triggered\n");
+
+    // Every model must end READY.
+    ASSERT_TRUE(collector->WaitAllFinished(DOWNLOAD_TIMEOUT_SECONDS, models));
+    for (const std::string &model : models) {
+        ModelDownloadInfo info;
+        int32_t ret = MMSClient::GetInstance().GetInstallInfo(model, info);
+        EXPECT_EQ(ret, E_OK_VALUE);
+        if (ret == E_OK_VALUE) {
+            EXPECT_EQ(info.GetStatus(), ModelStatus::READY);
+        }
+    }
+
+    // Concurrency proof via completion order: both small packages must have
+    // reached READY before the large one. On any serial schedule (submission
+    // order or dictionary order) pose is always the last task to finish, so
+    // it can never precede the large model.
+    if (!collector->ReadyBefore(CONCURRENT_MODEL_C, CONCURRENT_MODEL_A) ||
+        !collector->ReadyBefore(CONCURRENT_MODEL_B, CONCURRENT_MODEL_A)) {
+        printf("[concurrent] a small model did not finish before the large one\n");
+        collector->DumpTimeline();
+        FAIL();
+    }
+    printf("[concurrent] both small models finished before the large one\n");
 }
 }  // namespace ModelManagerService
 }  // namespace OHOS
