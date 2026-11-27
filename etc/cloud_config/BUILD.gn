@@ -11,6 +11,11 @@
 # See the License for the specific language governing permissions and
 # limitations under the License.
 
+if (defined(ohos_lite)) {
+  group("mms_cloud_server_config") {
+  }
+} else {
+
 import("//build/ohos.gni")
 import("../../model_manager_service.gni")
 
@@ -32,3 +37,4 @@ if (model_manager_service_enable_cloud_config) {
     subsystem_name = "distributeddatamgr"
   }
 }
+}  # if (defined(ohos_lite))

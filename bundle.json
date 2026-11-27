@@ -11,7 +11,8 @@
     "name": "model_manager_service",
     "subsystem": "distributeddatamgr",
     "adapted_system_type": [
-      "standard"
+      "standard",
+      "small"
     ],
     "hisysevent_config": [],
     "syscap": [],
@@ -72,7 +73,8 @@
         "//foundation/distributeddatamgr/model_manager_service/client:mms_client",
         "//foundation/distributeddatamgr/model_manager_service/etc/init:dcas_service.cfg",
         "//foundation/distributeddatamgr/model_manager_service/etc/sa_profile:dcas_service_sa_profile",
-        "//foundation/distributeddatamgr/model_manager_service/etc/cloud_config:mms_cloud_server_config"
+        "//foundation/distributeddatamgr/model_manager_service/etc/cloud_config:mms_cloud_server_config",
+        "//foundation/distributeddatamgr/model_manager_service/lite:mms_lite"
       ],
       "inner_kits": [
         {
@@ -150,7 +152,8 @@
       "test": [
         "//foundation/distributeddatamgr/model_manager_service/test/unittest/model_manager:unittest",
         "//foundation/distributeddatamgr/model_manager_service/test/unittest/client:unittest",
-        "//foundation/distributeddatamgr/model_manager_service/test/fuzztest:fuzztest"
+        "//foundation/distributeddatamgr/model_manager_service/test/fuzztest:fuzztest",
+        "//foundation/distributeddatamgr/model_manager_service/test/demo:demo"
       ]
     }
   }

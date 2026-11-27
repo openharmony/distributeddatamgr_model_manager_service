@@ -11,6 +11,11 @@
 # See the License for the specific language governing permissions and
 # limitations under the License.
 
+if (defined(ohos_lite)) {
+  group("dcas_service.cfg") {
+  }
+} else {
+
 import("//build/ohos.gni")
 
 ohos_prebuilt_etc("dcas_service.cfg") {
@@ -19,3 +24,4 @@ ohos_prebuilt_etc("dcas_service.cfg") {
   part_name = "model_manager_service"
   subsystem_name = "distributeddatamgr"
 }
+}  # if (defined(ohos_lite))

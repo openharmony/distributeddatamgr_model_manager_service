@@ -11,6 +11,11 @@
 # See the License for the specific language governing permissions and
 # limitations under the License.
 
+if (defined(ohos_lite)) {
+  group("mms_client") {
+  }
+} else {
+
 import("//build/ohos.gni")
 import("../model_manager_service.gni")
 
@@ -83,3 +88,4 @@ ohos_shared_library("mms_client") {
   innerapi_tags = [ "platformsdk" ]
   part_name = "model_manager_service"
 }
+}  # if (defined(ohos_lite))

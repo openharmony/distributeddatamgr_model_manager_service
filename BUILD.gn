@@ -1,6 +1,5 @@
 # Copyright (c) 2026 Huawei Device Co., Ltd.
 # Licensed under the Apache License, Version 2.0 (the "License");
-# you may not use this file except in compliance with the License.
 # You may obtain a copy of the License at
 #
 #     http://www.apache.org/licenses/LICENSE-2.0
@@ -11,13 +10,27 @@
 # See the License for the specific language governing permissions and
 # limitations under the License.
 
-group("model_manager_service") {
-  deps = [
-    "utils:mms_common",
-    "utils:mms_utils",
-    "services:mms_service",
-    "client:mms_client",
-    "etc/init:dcas_service.cfg",
-    "etc/sa_profile:dcas_service_sa_profile",
-  ]
+# Convenience aggregate target for the component. It is form-aware:
+# - standard (L2): collects the C++ SystemAbility/Binder build targets;
+# - lite (L1): collects the samgr_lite/ipc_single targets under lite/.
+# The component's bundle.json lists the concrete labels directly, so this
+# group is not required for a product build, but keeps a single correct
+# entry point for whole-component builds on either form.
+if (defined(ohos_lite)) {
+  group("model_manager_service") {
+    deps = [ "lite:mms_lite" ]
+  }
+} else {
+  group("model_manager_service") {
+    deps = [
+      "interfaces/adapter:mms_adapter_interface",
+      "utils:mms_common",
+      "utils:mms_utils",
+      "services:mms_service",
+      "client:mms_client",
+      "etc/init:dcas_service.cfg",
+      "etc/sa_profile:dcas_service_sa_profile",
+      "etc/cloud_config:mms_cloud_server_config",
+    ]
+  }
 }

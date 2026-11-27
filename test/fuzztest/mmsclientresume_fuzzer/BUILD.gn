@@ -11,6 +11,8 @@
 # See the License for the specific language governing permissions and
 # limitations under the License.
 
+if (!defined(ohos_lite)) {
+
 #####################hydra-fuzz###################
 import("//build/config/features.gni")
 import("//build/test.gni")
@@ -60,3 +62,4 @@ group("fuzztest") {
     ":MmsClientResumeFuzzTest",
   ]
 }
+}  # if (!defined(ohos_lite))

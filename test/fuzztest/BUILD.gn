@@ -11,6 +11,11 @@
 # See the License for the specific language governing permissions and
 # limitations under the License.
 
+if (defined(ohos_lite)) {
+  group("fuzztest") {
+  }
+} else {
+
 import("//build/test.gni")
 group("fuzztest") {
   testonly = true
@@ -24,3 +29,4 @@ group("fuzztest") {
     "modelinfomarshalling_fuzzer:fuzztest",
   ]
 }
+}  # if (defined(ohos_lite))

@@ -1,0 +1,235 @@
+# Copyright (c) 2026 Huawei Device Co., Ltd.
+# Licensed under the Apache License, Version 2.0 (the "License");
+# You may obtain a copy of the License at
+#
+#     http://www.apache.org/licenses/LICENSE-2.0
+#
+# Unless required by applicable law or agreed to in writing, software
+# distributed under the License is distributed on an "AS IS" BASIS,
+# WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+# See the License for the specific language governing permissions and
+# limitations under the License.
+
+# L1 (liteos_a / small system) build for model_manager_service.
+# It reuses the unchanged C++ business core and supplies lite-specific
+# platform implementations + shim headers under lite/compat. Real cross
+# process IPC uses ipc_single (see lite/ipc).
+
+if (defined(ohos_lite)) {
+  import("//build/lite/config/component/lite_component.gni")
+
+  MMS_ROOT = "//foundation/distributeddatamgr/model_manager_service"
+
+  # Common include roots, mirroring the L2 target so existing #include "x.h"
+  # keep working. lite/compat/include is first so shim headers (parcel.h,
+  # refbase.h, errors.h, hilog/log.h, ...) take precedence over unavailable
+  # standard-system headers.
+  mms_lite_common_include = [
+    "$MMS_ROOT/lite/compat/include",
+    "$MMS_ROOT/common/include",
+    "$MMS_ROOT/utils/include",
+    "$MMS_ROOT/interfaces/innerkits",
+    "$MMS_ROOT/interfaces/adapter",
+    "$MMS_ROOT/services/include",
+    "$MMS_ROOT/client/include",
+    "$MMS_ROOT/framework/common/include",
+    "$MMS_ROOT/framework/native/model_manager/include",
+    "$MMS_ROOT/framework/native/model_utils/include",
+    "$MMS_ROOT/framework/native/model_auth_manager/include",
+  ]
+
+  # Extra headers pulled in by the real Wi-Fi SDK (wifi:wifi_sdk).
+  mms_lite_wifi_include = [
+    "//third_party/zlib/contrib/minizip",
+    "//foundation/communication/wifi/wifi/interfaces/inner_api",
+    "//foundation/communication/wifi/wifi/interfaces/kits/c",
+    "//foundation/communication/wifi/wifi/frameworks/native/interfaces",
+    "//foundation/communication/wifi/wifi/frameworks/native/include",
+    "//foundation/communication/wifi/wifi/utils/inc",
+    "//foundation/communication/wifi/wifi/services/wifi_standard/wifi_framework/wifi_toolkit/include",
+    "//foundation/communication/wifi/wifi/services/wifi_standard/wifi_framework/wifi_toolkit/net_helper",
+    "//foundation/communication/wifi/wifi/services/wifi_standard/wifi_framework/wifi_toolkit/log",
+    "//base/hiviewdfx/hilog_lite/interfaces/native/innerkits",
+    "//commonlibrary/c_utils/base/include",
+  ]
+
+  # samgr_lite/ipc_single kit roots needed by the service and client.
+  mms_lite_ipc_include = [
+    "//foundation/systemabilitymgr/samgr_lite/interfaces/kits/samgr",
+    "//foundation/systemabilitymgr/samgr_lite/interfaces/kits/registry",
+  ]
+
+  mms_lite_runtime_deps = [
+    "//foundation/communication/ipc/interfaces/innerkits/c/ipc:ipc_single",
+  ]
+
+  mms_lite_runtime_external_deps = [
+    "hilog_lite:hilog_lite",
+    "samgr_lite:samgr",
+  ]
+
+  mms_lite_ldflags = [
+    "-lstdc++",
+    "-lpthread",
+  ]
+
+  config("mms_lite_config") {
+    include_dirs = mms_lite_common_include + mms_lite_wifi_include
+  }
+
+  config("mms_lite_cpp17") {
+    cflags_cc = [ "-std=c++17" ]
+  }
+
+  # Core static library: pure business logic + lite platform ports.
+  static_library("mms_lite_core") {
+    configs += [ ":mms_lite_config" ]
+    # Appended last so -std=c++17 overrides the default c++11 language config.
+    configs += [ ":mms_lite_cpp17" ]
+    include_dirs = mms_lite_common_include
+
+    sources = [
+      # --- platform ports (new lite code) ---
+      "$MMS_ROOT/lite/port/mms_ffrt_lite.cpp",
+      "$MMS_ROOT/lite/port/mms_event_subscriber_lite.cpp",
+      "$MMS_ROOT/lite/port/mms_auth_lite.cpp",
+      "$MMS_ROOT/lite/port/mms_sha256_lite.cpp",
+      "$MMS_ROOT/lite/port/common_utils_lite.cpp",
+      "$MMS_ROOT/lite/port/mms_wifi_event_lite.cpp",
+      "$MMS_ROOT/lite/port/model_xml_parser_lite.cpp",
+
+      # --- reused unchanged sources ---
+      "$MMS_ROOT/utils/src/file_utils.cpp",
+      "$MMS_ROOT/utils/src/mms_zip_extractor.cpp",
+      "$MMS_ROOT/utils/src/mms_extend_loader.cpp",
+      "$MMS_ROOT/framework/native/model_utils/src/preference_manager.cpp",
+      "$MMS_ROOT/framework/native/model_utils/src/model_version_utils.cpp",
+      "$MMS_ROOT/framework/native/model_manager/src/model_status_manager.cpp",
+      "$MMS_ROOT/framework/native/model_manager/src/local_config_manager.cpp",
+      "$MMS_ROOT/framework/native/model_manager/src/model_config_manager.cpp",
+      "$MMS_ROOT/framework/native/model_manager/src/model_download_manager.cpp",
+      "$MMS_ROOT/framework/native/model_manager/src/model_file_manager.cpp",
+      "$MMS_ROOT/framework/native/model_manager/src/cloud_config_manager.cpp",
+    ]
+
+    defines = [
+      "MMS_USE_CLOUD_CONFIG",
+      # Select the lite (samgr_lite/ipc_single) code paths in the Wi-Fi SDK headers.
+      "OHOS_ARCH_LITE",
+    ]
+
+    deps = [
+      "//build/lite/config/component/cJSON:cjson_shared",
+      "//build/lite/config/component/zlib:zlib_shared",
+      "//foundation/communication/wifi/wifi/frameworks/native:wifi_sdk",
+      "//base/startup/init/interfaces/innerkits:libbegetutil",
+    ]
+
+    external_deps = [
+      "mbedtls:mbedtls_shared",
+      "curl:libcurl_shared",
+    ]
+  }
+
+  lite_component("mms_lite") {
+    features = [
+      ":mms_lite_core",
+      ":mms_client_lite",
+      ":dcas_service_lite",
+      ":mms_client_test",
+      ":mms_lite_cloud_config",
+    ]
+  }
+
+  # Install the cloud server descriptor into the image /system/etc. The
+  # product fs.yml copies the output "system" directory into rootfs /system.
+  copy("mms_lite_cloud_config") {
+    sources = [ "$MMS_ROOT/etc/cloud_config/mms_cloud_server.json" ]
+    outputs = [ "$root_out_dir/system/etc/cloud_config/{{source_file_part}}" ]
+  }
+
+  # Client SDK shared library (same public API as the L2 mms_client).
+  shared_library("mms_client_lite") {
+    output_name = "mms_client"
+
+    configs += [ ":mms_lite_config" ]
+    configs += [ ":mms_lite_cpp17" ]
+    include_dirs = mms_lite_common_include + mms_lite_ipc_include + [
+                    "$MMS_ROOT/lite/client",
+                    "$MMS_ROOT/lite/ipc",
+                  ]
+
+    sources = [
+      "$MMS_ROOT/lite/client/mms_model_status_callback_lite.cpp",
+      "$MMS_ROOT/lite/client/mms_client_lite.cpp",
+    ]
+
+    deps = mms_lite_runtime_deps
+
+    external_deps = mms_lite_runtime_external_deps
+
+    ldflags = mms_lite_ldflags
+  }
+
+  # Command-line smoke test for the lite client SDK.
+  executable("mms_client_test") {
+    configs += [ ":mms_lite_config" ]
+    configs += [ ":mms_lite_cpp17" ]
+    include_dirs = mms_lite_common_include + mms_lite_ipc_include + [
+                    "$MMS_ROOT/lite/client",
+                    "$MMS_ROOT/lite/ipc",
+                  ]
+
+    sources = [ "$MMS_ROOT/lite/client/mms_client_test.cpp" ]
+
+    deps = [
+      ":mms_client_lite",
+      "//foundation/communication/ipc/interfaces/innerkits/c/ipc:ipc_single",
+    ]
+
+    external_deps = mms_lite_runtime_external_deps
+
+    ldflags = mms_lite_ldflags
+  }
+
+  # Service process: samgr_lite DefaultFeatureApi backed by the business core.
+  executable("dcas_service_lite") {
+    configs += [ ":mms_lite_config" ]
+    configs += [ ":mms_lite_cpp17" ]
+    # compat ipc_skeleton.h detects and declares the real ipc_single C API
+    # exported by the deps below; samgr registry/samgr kit roots are
+    # needed for the samgr_lite C service macros.
+    include_dirs = mms_lite_common_include + mms_lite_ipc_include + [
+                    "$MMS_ROOT/lite/ipc",
+                    "$MMS_ROOT/lite/service",
+                  ]
+
+    sources = [
+      "$MMS_ROOT/lite/ipc/mms_lite_status_callback.cpp",
+      "$MMS_ROOT/lite/service/mms_lite_status_bridge.cpp",
+      "$MMS_ROOT/lite/service/mms_lite_server_handler.cpp",
+      "$MMS_ROOT/lite/service/dcas_lite_main.cpp",
+    ]
+
+    deps = [
+      ":mms_lite_core",
+      "//build/lite/config/component/cJSON:cjson_shared",
+      "//build/lite/config/component/zlib:zlib_shared",
+      "//foundation/communication/ipc/interfaces/innerkits/c/ipc:ipc_single",
+    ]
+
+    external_deps = [
+      "mbedtls:mbedtls_shared",
+      "curl:libcurl_shared",
+      "hilog_lite:hilog_lite",
+      "samgr_lite:samgr",
+    ]
+
+    ldflags = mms_lite_ldflags
+  }
+} else {
+  # Standard (L2) builds do not use the lite targets; provide an empty group
+  # so the label referenced from bundle.json stays resolvable.
+  group("mms_lite") {
+  }
+}

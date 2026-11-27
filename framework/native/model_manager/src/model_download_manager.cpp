@@ -551,9 +551,11 @@ int32_t ModelDownloadManager::GetModelUpdateInfo(const ModelConfig &modelConfig,
 
     // HTTPS models: update info is derived by the loaded download adapter.
     if (modelConfig.updateType == UpdateType::HTTPS) {
+        // No loaded download backend: HTTPS models are not supported in
+        // this deployment (the SA runs degraded, OTA features unavailable).
         if (downloadAdapter_ == nullptr) {
             MMS_LOGE("downloadAdapter_ is null");
-            return static_cast<int32_t>(MMSError::E_NULL_POINTER);
+            return static_cast<int32_t>(MMSError::E_MODEL_NOT_SUPPORT);
         }
         return downloadAdapter_->GetUpdateInfo(modelConfig, info);
     }
@@ -562,9 +564,11 @@ int32_t ModelDownloadManager::GetModelUpdateInfo(const ModelConfig &modelConfig,
 
 int32_t ModelDownloadManager::GetExtendUpdateInfo(const ModelConfig &modelConfig, ModelDownloadInfo &info)
 {
+    // No loaded download backend: PLUGIN/CLOUD_ROM updates are not supported
+    // in this deployment (the SA runs degraded, OTA features unavailable).
     if (downloadAdapter_ == nullptr) {
         MMS_LOGE("downloadAdapter_ is null");
-        return static_cast<int32_t>(MMSError::E_NULL_POINTER);
+        return static_cast<int32_t>(MMSError::E_MODEL_NOT_SUPPORT);
     }
     std::vector<ModelVersionInfo> availableVersions;
     ModelConfig queryConfig = modelConfig;
