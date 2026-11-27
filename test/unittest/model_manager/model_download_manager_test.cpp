@@ -53,7 +53,7 @@ public:
     {
         ModelDownloadManager::GetInstance().downloadQueue_.clear();
         ModelDownloadManager::GetInstance().pendingDownloadQueue_.clear();
-        ModelDownloadManager::GetInstance().isDownloading_.store(false);
+        ModelDownloadManager::GetInstance().activeDownloads_.clear();
         if (exists(xmlFilePath_)) {
             remove(xmlFilePath_);
         }
@@ -556,8 +556,9 @@ HWTEST_F(ModelDownloadManagerTest, DownloadCallback_DownloadFail_001, TestSize.L
         return static_cast<int32_t>(MMSError::E_OK);
     };
     manager.RegisterDownloadCallback(callback);
-    manager.isDownloading_ = true;
-    manager.downloadModelConfig_.modelName = info.pluginName;
+    ModelConfig activeConfig;
+    activeConfig.modelName = info.pluginName;
+    manager.activeDownloads_[info.pluginName] = activeConfig;
     EXPECT_NO_FATAL_FAILURE(manager.DownloadCallback(info));
 }
 
@@ -574,8 +575,9 @@ HWTEST_F(ModelDownloadManagerTest, DownloadCallback_DownloadPause_001, TestSize.
         return static_cast<int32_t>(MMSError::E_OK);
     };
     manager.RegisterDownloadCallback(callback);
-    manager.isDownloading_ = true;
-    manager.downloadModelConfig_.modelName = info.pluginName;
+    ModelConfig activeConfig;
+    activeConfig.modelName = info.pluginName;
+    manager.activeDownloads_[info.pluginName] = activeConfig;
     EXPECT_NO_FATAL_FAILURE(manager.DownloadCallback(info));
 }
 
@@ -592,8 +594,9 @@ HWTEST_F(ModelDownloadManagerTest, DownloadCallback_DownloadCancel_001, TestSize
         return static_cast<int32_t>(MMSError::E_OK);
     };
     manager.RegisterDownloadCallback(callback);
-    manager.isDownloading_ = true;
-    manager.downloadModelConfig_.modelName = info.pluginName;
+    ModelConfig activeConfig;
+    activeConfig.modelName = info.pluginName;
+    manager.activeDownloads_[info.pluginName] = activeConfig;
     EXPECT_NO_FATAL_FAILURE(manager.DownloadCallback(info));
 }
 
@@ -610,8 +613,9 @@ HWTEST_F(ModelDownloadManagerTest, DownloadCallback_PackageTransFail_001, TestSi
         return static_cast<int32_t>(MMSError::E_OK);
     };
     manager.RegisterDownloadCallback(callback);
-    manager.isDownloading_ = true;
-    manager.downloadModelConfig_.modelName = info.pluginName;
+    ModelConfig activeConfig;
+    activeConfig.modelName = info.pluginName;
+    manager.activeDownloads_[info.pluginName] = activeConfig;
     EXPECT_NO_FATAL_FAILURE(manager.DownloadCallback(info));
 }
 
@@ -628,7 +632,9 @@ HWTEST_F(ModelDownloadManagerTest, DownloadCallback_Default_001, TestSize.Level1
         return static_cast<int32_t>(MMSError::E_OK);
     };
     manager.RegisterDownloadCallback(callback);
-    manager.isDownloading_ = true;
+    ModelConfig activeConfig;
+    activeConfig.modelName = info.pluginName;
+    manager.activeDownloads_[info.pluginName] = activeConfig;
     EXPECT_NO_FATAL_FAILURE(manager.DownloadCallback(info));
 }
 
@@ -785,7 +791,7 @@ HWTEST_F(ModelDownloadManagerTest, DownloadCallback_NotDownloading_001, TestSize
         return static_cast<int32_t>(MMSError::E_OK);
     };
     manager.RegisterDownloadCallback(callback);
-    manager.isDownloading_ = false;
+    manager.activeDownloads_.clear();
     
     EXPECT_NO_FATAL_FAILURE(manager.DownloadCallback(info));
 }
@@ -844,7 +850,7 @@ HWTEST_F(ModelDownloadManagerTest, ExecuteNextDownload_WithTaskInQueue_001, Test
     modelConfig.downloadPath = "/data/download";
     modelConfig.modelVersionCode = "11100000001";
 
-    manager.isDownloading_ = false;
+    manager.activeDownloads_.clear();
     manager.AddTaskToQueue(modelConfig);
     int32_t ret = manager.ExecuteNextDownload();
 
@@ -864,7 +870,9 @@ HWTEST_F(ModelDownloadManagerTest, DownloadCallback_InitStatus_001, TestSize.Lev
         return static_cast<int32_t>(MMSError::E_OK);
     };
     manager.RegisterDownloadCallback(callback);
-    manager.isDownloading_ = true;
+    ModelConfig activeConfig;
+    activeConfig.modelName = info.pluginName;
+    manager.activeDownloads_[info.pluginName] = activeConfig;
     EXPECT_NO_FATAL_FAILURE(manager.DownloadCallback(info));
 }
 
@@ -896,10 +904,9 @@ HWTEST_F(ModelDownloadManagerTest, ProcessWifiDisConnected_CloudRom_001, TestSiz
     modelConfig.network = NetworkType::NETWORK_ONLY_WIFI;
     modelConfig.updateType = UpdateType::CLOUD_ROM;
  
-    manager.isDownloading_ = true;
-    manager.downloadModelConfig_ = modelConfig;
+    manager.activeDownloads_[modelConfig.modelName] = modelConfig;
     EXPECT_NO_FATAL_FAILURE(manager.ProcessWifiDisConnected());
-    manager.isDownloading_ = false;
+    manager.activeDownloads_.clear();
 }
  
 HWTEST_F(ModelDownloadManagerTest, ProcessWifiDisConnected_Plugin_001, TestSize.Level1)
@@ -912,10 +919,9 @@ HWTEST_F(ModelDownloadManagerTest, ProcessWifiDisConnected_Plugin_001, TestSize.
     modelConfig.network = NetworkType::NETWORK_ONLY_WIFI;
     modelConfig.updateType = UpdateType::PLUGIN;
  
-    manager.isDownloading_ = true;
-    manager.downloadModelConfig_ = modelConfig;
+    manager.activeDownloads_[modelConfig.modelName] = modelConfig;
     EXPECT_NO_FATAL_FAILURE(manager.ProcessWifiDisConnected());
-    manager.isDownloading_ = false;
+    manager.activeDownloads_.clear();
 }
  
 HWTEST_F(ModelDownloadManagerTest, FlushDownloadAndPendingQueue_CellularAndWifi_001, TestSize.Level1)
@@ -976,8 +982,7 @@ HWTEST_F(ModelDownloadManagerTest, DownloadCallback_InitStatus_CancelBranch_001,
     modelConfig.downloadPath = "/data/download";
     modelConfig.modelVersionCode = "11100000001";
  
-    manager.downloadModelConfig_ = modelConfig;
-    manager.isDownloading_ = true;
+    manager.activeDownloads_[modelConfig.modelName] = modelConfig;
  
     ModelUpdateCallbackInfo info;
     info.pluginName = "init_cancel_model";
@@ -990,7 +995,7 @@ HWTEST_F(ModelDownloadManagerTest, DownloadCallback_InitStatus_CancelBranch_001,
     };
     manager.RegisterDownloadCallback(callback);
     EXPECT_NO_FATAL_FAILURE(manager.DownloadCallback(info));
-    manager.isDownloading_ = false;
+    manager.activeDownloads_.clear();
 }
  
 HWTEST_F(ModelDownloadManagerTest, ExecuteDownloadModel_CloudRom_001, TestSize.Level1)
@@ -1086,7 +1091,7 @@ HWTEST_F(ModelDownloadManagerTest, CommEventCallback_WifiConnected_001, TestSize
 HWTEST_F(ModelDownloadManagerTest, CommEventCallback_WifiDisconnected_001, TestSize.Level1)
 {
     ModelDownloadManager& manager = ModelDownloadManager::GetInstance();
-    manager.isDownloading_ = false;
+    manager.activeDownloads_.clear();
     EXPECT_NO_FATAL_FAILURE(manager.CommEventCallback(MmsCommonEvent::EVENT_WIFI_DISCONNECTED));
 }
 
@@ -1105,16 +1110,17 @@ HWTEST_F(ModelDownloadManagerTest, ProcessWifiConnected_001, TestSize.Level1)
 HWTEST_F(ModelDownloadManagerTest, ProcessWifiDisConnected_NotDownloading_001, TestSize.Level1)
 {
     ModelDownloadManager& manager = ModelDownloadManager::GetInstance();
-    manager.isDownloading_ = false;
+    manager.activeDownloads_.clear();
     EXPECT_NO_FATAL_FAILURE(manager.ProcessWifiDisConnected());
 }
 
 HWTEST_F(ModelDownloadManagerTest, ProcessWifiDisConnected_NotWifiNetwork_001, TestSize.Level1)
 {
     ModelDownloadManager& manager = ModelDownloadManager::GetInstance();
-    manager.isDownloading_ = true;
-    manager.downloadModelConfig_.network = NetworkType::NETWORK_ONLY_WIFI;
-    manager.downloadModelConfig_.modelName = "wifi_not_wifi_net";
+    ModelConfig activeConfig;
+    activeConfig.network = NetworkType::NETWORK_ONLY_WIFI;
+    activeConfig.modelName = "wifi_not_wifi_net";
+    manager.activeDownloads_[activeConfig.modelName] = activeConfig;
     EXPECT_NO_FATAL_FAILURE(manager.ProcessWifiDisConnected());
 }
 
@@ -1156,7 +1162,9 @@ HWTEST_F(ModelDownloadManagerTest, ProcessTransSuccess_NullCallback_001, TestSiz
 HWTEST_F(ModelDownloadManagerTest, FindDownloadConfig_Current_001, TestSize.Level1)
 {
     ModelDownloadManager& manager = ModelDownloadManager::GetInstance();
-    manager.downloadModelConfig_.modelName = "find_current";
+    ModelConfig activeConfig;
+    activeConfig.modelName = "find_current";
+    manager.activeDownloads_[activeConfig.modelName] = activeConfig;
     ModelConfig config;
     int32_t ret = manager.FindDownloadConfig("find_current", config);
     EXPECT_EQ(ret, static_cast<int32_t>(MMSError::E_OK));
@@ -1165,7 +1173,7 @@ HWTEST_F(ModelDownloadManagerTest, FindDownloadConfig_Current_001, TestSize.Leve
 HWTEST_F(ModelDownloadManagerTest, FindDownloadConfig_FromQueue_001, TestSize.Level1)
 {
     ModelDownloadManager& manager = ModelDownloadManager::GetInstance();
-    manager.downloadModelConfig_.modelName = "";
+    manager.activeDownloads_.clear();
     ModelConfig qc;
     qc.modelName = "find_from_queue";
     manager.AddTaskToQueue(qc);
@@ -1177,7 +1185,7 @@ HWTEST_F(ModelDownloadManagerTest, FindDownloadConfig_FromQueue_001, TestSize.Le
 HWTEST_F(ModelDownloadManagerTest, FindDownloadConfig_FromPending_001, TestSize.Level1)
 {
     ModelDownloadManager& manager = ModelDownloadManager::GetInstance();
-    manager.downloadModelConfig_.modelName = "";
+    manager.activeDownloads_.clear();
     manager.downloadQueue_.clear();
     ModelConfig pc;
     pc.modelName = "find_from_pending";
@@ -1190,7 +1198,7 @@ HWTEST_F(ModelDownloadManagerTest, FindDownloadConfig_FromPending_001, TestSize.
 HWTEST_F(ModelDownloadManagerTest, FindDownloadConfig_NotFound_001, TestSize.Level1)
 {
     ModelDownloadManager& manager = ModelDownloadManager::GetInstance();
-    manager.downloadModelConfig_.modelName = "";
+    manager.activeDownloads_.clear();
     manager.downloadQueue_.clear();
     manager.pendingDownloadQueue_.clear();
     ModelConfig config;
@@ -1206,7 +1214,9 @@ HWTEST_F(ModelDownloadManagerTest, DownloadCallback_Downloading_001, TestSize.Le
     info.status = ModelUpgradeStatus::DOWNLOADING;
     info.progress = 50;
     info.currentPluginVersion = "1110000001";
-    manager.downloadModelConfig_.modelName = "cb_downloading";
+    ModelConfig activeConfig;
+    activeConfig.modelName = "cb_downloading";
+    manager.activeDownloads_[activeConfig.modelName] = activeConfig;
     auto callback = [](int32_t ret, ModelDownloadInfo& info) {
         return static_cast<int32_t>(MMSError::E_OK);
     };
@@ -1222,7 +1232,9 @@ HWTEST_F(ModelDownloadManagerTest, DownloadCallback_PackageTransing_001, TestSiz
     info.status = ModelUpgradeStatus::PACKAGE_TRANSING;
     info.progress = 80;
     info.currentPluginVersion = "1110000001";
-    manager.downloadModelConfig_.modelName = "cb_transing";
+    ModelConfig activeConfig;
+    activeConfig.modelName = "cb_transing";
+    manager.activeDownloads_[activeConfig.modelName] = activeConfig;
     auto callback = [](int32_t ret, ModelDownloadInfo& info) {
         return static_cast<int32_t>(MMSError::E_OK);
     };
@@ -1238,7 +1250,9 @@ HWTEST_F(ModelDownloadManagerTest, DownloadCallback_PackageTransSuccess_001, Tes
     info.status = ModelUpgradeStatus::DOWNLOAD_SUCCESS;
     info.progress = 100;
     info.currentPluginVersion = "1110000001";
-    manager.downloadModelConfig_.modelName = "cb_trans_success";
+    ModelConfig activeConfig;
+    activeConfig.modelName = "cb_trans_success";
+    manager.activeDownloads_[activeConfig.modelName] = activeConfig;
     auto callback = [](int32_t ret, ModelDownloadInfo& info) {
         return static_cast<int32_t>(MMSError::E_OK);
     };
@@ -1398,9 +1412,10 @@ HWTEST_F(ModelDownloadManagerTest, IsSystemVersionCompatible_ParseFail_001, Test
 HWTEST_F(ModelDownloadManagerTest, ProcessWifiDisConnected_PauseFail_001, TestSize.Level1)
 {
     ModelDownloadManager& manager = ModelDownloadManager::GetInstance();
-    manager.isDownloading_ = true;
-    manager.downloadModelConfig_.network = NetworkType::NETWORK_ONLY_WIFI;
-    manager.downloadModelConfig_.modelName = "wifi_disconnect_pause_fail";
+    ModelConfig activeConfig;
+    activeConfig.network = NetworkType::NETWORK_ONLY_WIFI;
+    activeConfig.modelName = "wifi_disconnect_pause_fail";
+    manager.activeDownloads_[activeConfig.modelName] = activeConfig;
     EXPECT_NO_FATAL_FAILURE(manager.ProcessWifiDisConnected());
 }
 
@@ -1433,7 +1448,9 @@ HWTEST_F(ModelDownloadManagerTest, DownloadCallback_DownloadStart_001, TestSize.
     info.status = ModelUpgradeStatus::DOWNLOADING;
     info.progress = 0;
     info.currentPluginVersion = "1110000001";
-    manager.downloadModelConfig_.modelName = "cb_download_start";
+    ModelConfig activeConfig;
+    activeConfig.modelName = "cb_download_start";
+    manager.activeDownloads_[activeConfig.modelName] = activeConfig;
     auto callback = [](int32_t ret, ModelDownloadInfo& info) {
         return static_cast<int32_t>(MMSError::E_OK);
     };
@@ -1584,7 +1601,7 @@ HWTEST_F(ModelDownloadManagerTest, RemovePendingDownload_FromPendingOnly_001, Te
 HWTEST_F(ModelDownloadManagerTest, ExecuteNextDownload_ExecuteFail_001, TestSize.Level1)
 {
     ModelDownloadManager& manager = ModelDownloadManager::GetInstance();
-    manager.isDownloading_ = false;
+    manager.activeDownloads_.clear();
     manager.downloadQueue_.clear();
     manager.pendingDownloadQueue_.clear();
     ModelConfig config;
@@ -1707,12 +1724,14 @@ HWTEST_F(ModelDownloadManagerTest, DownloadCallback_DownloadSuccess_001, TestSiz
     info.status = ModelUpgradeStatus::DOWNLOAD_SUCCESS;
     info.progress = 100;
     info.currentPluginVersion = "1110000001";
-    manager.downloadModelConfig_.modelName = "cb_download_success";
-    manager.downloadModelConfig_.downloadPath = "/data/download";
-    manager.downloadModelConfig_.modelVersionCode = "11100000001";
-    manager.downloadModelConfig_.otaPath = "/data/ota";
-    manager.downloadModelConfig_.serviceName = "mms_service";
-    manager.downloadModelConfig_.modelEnable = true;
+    ModelConfig activeConfig;
+    activeConfig.modelName = "cb_download_success";
+    activeConfig.downloadPath = "/data/download";
+    activeConfig.modelVersionCode = "11100000001";
+    activeConfig.otaPath = "/data/ota";
+    activeConfig.serviceName = "mms_service";
+    activeConfig.modelEnable = true;
+    manager.activeDownloads_[activeConfig.modelName] = activeConfig;
     auto callback = [](int32_t ret, ModelDownloadInfo& info) {
         return static_cast<int32_t>(MMSError::E_OK);
     };

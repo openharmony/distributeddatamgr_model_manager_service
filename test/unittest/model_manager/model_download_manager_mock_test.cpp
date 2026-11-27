@@ -55,7 +55,7 @@ public:
         manager_->SetDownloadExtend(&downloadAdapterMock_);
         manager_->downloadQueue_.clear();
         manager_->pendingDownloadQueue_.clear();
-        manager_->isDownloading_.store(false);
+        manager_->activeDownloads_.clear();
         manager_->downloadCallback_ = [](int32_t, ModelDownloadInfo&) { return static_cast<int32_t>(MMSError::E_OK); };
         EXPECT_CALL(*timerMock_, CancelAllTimer()).WillRepeatedly(Return(static_cast<int32_t>(MMSError::E_OK)));
     }
@@ -64,7 +64,7 @@ public:
     {
         manager_->downloadQueue_.clear();
         manager_->pendingDownloadQueue_.clear();
-        manager_->isDownloading_.store(false);
+        manager_->activeDownloads_.clear();
         manager_->downloadCallback_ = nullptr;
     }
 
@@ -158,7 +158,7 @@ HWTEST_F(ModelDownloadManagerMockTest, Resume_ModelNotPaused, TestSize.Level1)
 {
     ModelConfig config = CreateTestConfig();
     manager_->downloadCallback_ = [](int32_t, ModelDownloadInfo&) { return static_cast<int32_t>(MMSError::E_OK); };
-    manager_->isDownloading_.store(false);
+    manager_->activeDownloads_.clear();
     
     EXPECT_CALL(*modelStatusMock_, GetModelStatus(_))
         .WillOnce(Return(ModelStatus::DOWNLOADING));
@@ -171,7 +171,7 @@ HWTEST_F(ModelDownloadManagerMockTest, Resume_Success, TestSize.Level1)
 {
     ModelConfig config = CreateTestConfig();
     manager_->downloadCallback_ = [](int32_t, ModelDownloadInfo&) { return static_cast<int32_t>(MMSError::E_OK); };
-    manager_->isDownloading_.store(false);
+    manager_->activeDownloads_.clear();
     
     EXPECT_CALL(*modelStatusMock_, GetModelStatus(_))
         .WillRepeatedly(Return(ModelStatus::DOWNLOAD_PAUSED));
@@ -190,7 +190,7 @@ HWTEST_F(ModelDownloadManagerMockTest, Resume_DownloadFailed, TestSize.Level1)
 {
     ModelConfig config = CreateTestConfig();
     manager_->downloadCallback_ = [](int32_t, ModelDownloadInfo&) { return static_cast<int32_t>(MMSError::E_OK); };
-    manager_->isDownloading_.store(false);
+    manager_->activeDownloads_.clear();
     
     EXPECT_CALL(*modelStatusMock_, GetModelStatus(_))
         .WillRepeatedly(Return(ModelStatus::DOWNLOAD_PAUSED));
@@ -209,7 +209,7 @@ HWTEST_F(ModelDownloadManagerMockTest, Resume_WithDownloadFailedStatus, TestSize
 {
     ModelConfig config = CreateTestConfig();
     manager_->downloadCallback_ = [](int32_t, ModelDownloadInfo&) { return static_cast<int32_t>(MMSError::E_OK); };
-    manager_->isDownloading_.store(false);
+    manager_->activeDownloads_.clear();
     
     EXPECT_CALL(*modelStatusMock_, GetModelStatus(_))
         .WillRepeatedly(Return(ModelStatus::DOWNLOAD_FAILED));
@@ -228,7 +228,7 @@ HWTEST_F(ModelDownloadManagerMockTest, Resume_WithCopyFailedStatus, TestSize.Lev
 {
     ModelConfig config = CreateTestConfig();
     manager_->downloadCallback_ = [](int32_t, ModelDownloadInfo&) { return static_cast<int32_t>(MMSError::E_OK); };
-    manager_->isDownloading_.store(false);
+    manager_->activeDownloads_.clear();
     
     EXPECT_CALL(*modelStatusMock_, GetModelStatus(_))
         .WillRepeatedly(Return(ModelStatus::COPY_FAILED));
@@ -249,7 +249,7 @@ HWTEST_F(ModelDownloadManagerMockTest, Resume_WithInstallFailedStatus, TestSize.
 {
     ModelConfig config = CreateTestConfig();
     manager_->downloadCallback_ = [](int32_t, ModelDownloadInfo&) { return static_cast<int32_t>(MMSError::E_OK); };
-    manager_->isDownloading_.store(false);
+    manager_->activeDownloads_.clear();
     
     EXPECT_CALL(*modelStatusMock_, GetModelStatus(_))
         .WillRepeatedly(Return(ModelStatus::INSTALL_FAILED));
@@ -271,19 +271,29 @@ HWTEST_F(ModelDownloadManagerMockTest, Download_AlreadyDownloadingOtherTask, Tes
     ModelConfig config1 = CreateTestConfig("model1");
     ModelConfig config2 = CreateTestConfig("model2");
     manager_->downloadCallback_ = [](int32_t, ModelDownloadInfo&) { return static_cast<int32_t>(MMSError::E_OK); };
-    
-    manager_->isDownloading_.store(true);
-    manager_->downloadQueue_["model1"] = config1;
+
+    EXPECT_CALL(*modelStatusMock_, GetModelStatus(_))
+        .WillRepeatedly(Return(ModelStatus::UNDOWNLOADED));
+    EXPECT_CALL(*modelStatusMock_, SetModelStatus(_, _))
+        .WillRepeatedly(Return(static_cast<int32_t>(MMSError::E_OK)));
+    EXPECT_CALL(*commonUtilsMock_, CheckWlanState())
+        .WillRepeatedly(Return(static_cast<int32_t>(MMSError::E_OK)));
+    EXPECT_CALL(downloadAdapterMock_, Download(_, _))
+        .WillRepeatedly(Return(static_cast<int32_t>(MMSError::E_OK)));
+
+    // model1 is an active transfer; with free slots model2 launches in parallel.
+    manager_->activeDownloads_["model1"] = config1;
 
     int32_t ret = manager_->Download(config2);
     EXPECT_EQ(ret, static_cast<int32_t>(MMSError::E_OK));
+    EXPECT_EQ(manager_->activeDownloads_.count("model2"), 1);
 }
 
 HWTEST_F(ModelDownloadManagerMockTest, ExecuteNextDownload_EmptyQueue, TestSize.Level1)
 {
-    manager_->isDownloading_.store(false);
+    manager_->activeDownloads_.clear();
     manager_->downloadQueue_.clear();
-    manager_->downloadModelConfig_ = CreateTestConfig();
+    manager_->activeDownloads_[TEST_MODEL_NAME] = CreateTestConfig();
     manager_->downloadCallback_ = [](int32_t, ModelDownloadInfo&) { return static_cast<int32_t>(MMSError::E_OK); };
 
     EXPECT_TRUE(manager_->downloadQueue_.empty());
@@ -294,7 +304,7 @@ HWTEST_F(ModelDownloadManagerMockTest, ExecuteNextDownload_EmptyQueue, TestSize.
 
 HWTEST_F(ModelDownloadManagerMockTest, ExecuteNextDownload_ExecuteFail_MoveBackToPending, TestSize.Level1)
 {
-    manager_->isDownloading_.store(false);
+    manager_->activeDownloads_.clear();
     manager_->downloadQueue_.clear();
     manager_->pendingDownloadQueue_.clear();
     manager_->downloadCallback_ = [](int32_t, ModelDownloadInfo&) { return static_cast<int32_t>(MMSError::E_OK); };
@@ -315,7 +325,7 @@ HWTEST_F(ModelDownloadManagerMockTest, ExecuteNextDownload_ExecuteFail_MoveBackT
     // Task must not be lost: moved back to the pending queue, download flag reset.
     EXPECT_EQ(manager_->downloadQueue_.count(config.modelName), 0);
     EXPECT_EQ(manager_->pendingDownloadQueue_.count(config.modelName), 1);
-    EXPECT_FALSE(manager_->isDownloading_.load());
+    EXPECT_TRUE(manager_->activeDownloads_.empty());
 }
 
 HWTEST_F(ModelDownloadManagerMockTest, CheckDownloadParam_WifiRequiredButUnavailable, TestSize.Level1)
@@ -474,7 +484,7 @@ HWTEST_F(ModelDownloadManagerMockTest, FindDownloadConfig_InDownloadQueue, TestS
 {
     ModelConfig config = CreateTestConfig();
     manager_->downloadQueue_[TEST_MODEL_NAME] = config;
-    manager_->downloadModelConfig_ = CreateTestConfig("other");
+    manager_->activeDownloads_["other"] = CreateTestConfig("other");
     
     ModelConfig foundConfig;
     int32_t ret = manager_->FindDownloadConfig(TEST_MODEL_NAME, foundConfig);
@@ -487,7 +497,7 @@ HWTEST_F(ModelDownloadManagerMockTest, FindDownloadConfig_InPendingQueue, TestSi
 {
     ModelConfig config = CreateTestConfig();
     manager_->pendingDownloadQueue_[TEST_MODEL_NAME] = config;
-    manager_->downloadModelConfig_ = CreateTestConfig("other");
+    manager_->activeDownloads_["other"] = CreateTestConfig("other");
     manager_->downloadQueue_.clear();
     
     ModelConfig foundConfig;
@@ -499,7 +509,7 @@ HWTEST_F(ModelDownloadManagerMockTest, FindDownloadConfig_InPendingQueue, TestSi
 
 HWTEST_F(ModelDownloadManagerMockTest, FindDownloadConfig_NotFound, TestSize.Level1)
 {
-    manager_->downloadModelConfig_ = CreateTestConfig("other");
+    manager_->activeDownloads_["other"] = CreateTestConfig("other");
     manager_->downloadQueue_.clear();
     manager_->pendingDownloadQueue_.clear();
     
@@ -512,7 +522,7 @@ HWTEST_F(ModelDownloadManagerMockTest, FindDownloadConfig_NotFound, TestSize.Lev
 HWTEST_F(ModelDownloadManagerMockTest, FindDownloadConfig_InDownloadModelConfig, TestSize.Level1)
 {
     ModelConfig config = CreateTestConfig(TEST_MODEL_NAME);
-    manager_->downloadModelConfig_ = config;
+    manager_->activeDownloads_[config.modelName] = config;
     manager_->downloadQueue_.clear();
     manager_->pendingDownloadQueue_.clear();
     
@@ -563,7 +573,7 @@ HWTEST_F(ModelDownloadManagerMockTest, DownloadCallback_Downloading, TestSize.Le
 {
     ModelConfig config = CreateTestConfig();
     config.modelEnable = true;
-    manager_->downloadModelConfig_ = config;
+    manager_->activeDownloads_[config.modelName] = config;
     manager_->downloadCallback_ = [](int32_t, ModelDownloadInfo&) { return static_cast<int32_t>(MMSError::E_OK); };
     
     ModelUpdateCallbackInfo info;
@@ -576,14 +586,14 @@ HWTEST_F(ModelDownloadManagerMockTest, DownloadCallback_Downloading, TestSize.Le
         .WillRepeatedly(Return(static_cast<int32_t>(MMSError::E_OK)));
     
     manager_->DownloadCallback(info);
-    EXPECT_TRUE(manager_->isDownloading_.load());
+    EXPECT_EQ(manager_->activeDownloads_.count(TEST_MODEL_NAME), 1);
 }
 
 HWTEST_F(ModelDownloadManagerMockTest, DownloadCallback_PackageTransing, TestSize.Level1)
 {
     ModelConfig config = CreateTestConfig();
     manager_->downloadQueue_[TEST_MODEL_NAME] = config;
-    manager_->downloadModelConfig_ = config;
+    manager_->activeDownloads_[config.modelName] = config;
     manager_->downloadCallback_ = [](int32_t, ModelDownloadInfo&) { return static_cast<int32_t>(MMSError::E_OK); };
     
     ModelUpdateCallbackInfo info;
@@ -593,14 +603,14 @@ HWTEST_F(ModelDownloadManagerMockTest, DownloadCallback_PackageTransing, TestSiz
     info.currentPluginVersion = TEST_VERSION;
     
     manager_->DownloadCallback(info);
-    EXPECT_EQ(manager_->downloadModelConfig_.modelName, TEST_MODEL_NAME);
+    EXPECT_EQ(manager_->activeDownloads_.count(TEST_MODEL_NAME), 1);
 }
 
 HWTEST_F(ModelDownloadManagerMockTest, DownloadCallback_DownloadSuccess, TestSize.Level1)
 {
     ModelConfig config = CreateTestConfig();
     manager_->downloadQueue_[TEST_MODEL_NAME] = config;
-    manager_->downloadModelConfig_ = config;
+    manager_->activeDownloads_[config.modelName] = config;
     manager_->downloadCallback_ = [](int32_t, ModelDownloadInfo&) { return static_cast<int32_t>(MMSError::E_OK); };
     
     ModelUpdateCallbackInfo info;
@@ -613,14 +623,16 @@ HWTEST_F(ModelDownloadManagerMockTest, DownloadCallback_DownloadSuccess, TestSiz
         .WillRepeatedly(Return(static_cast<int32_t>(MMSError::E_OK)));
     
     manager_->DownloadCallback(info);
-    EXPECT_FALSE(manager_->isDownloading_.load());
+    // The slot stays held through the install phase (timer only schedules it
+    // here); it is released when InstallModel finishes.
+    EXPECT_EQ(manager_->activeDownloads_.count(TEST_MODEL_NAME), 1);
 }
 
 HWTEST_F(ModelDownloadManagerMockTest, DownloadCallback_PackageTransSuccess, TestSize.Level1)
 {
     ModelConfig config = CreateTestConfig();
     manager_->downloadQueue_[TEST_MODEL_NAME] = config;
-    manager_->downloadModelConfig_ = config;
+    manager_->activeDownloads_[config.modelName] = config;
     manager_->downloadCallback_ = [](int32_t, ModelDownloadInfo&) { return static_cast<int32_t>(MMSError::E_OK); };
     
     ModelUpdateCallbackInfo info;
@@ -633,14 +645,16 @@ HWTEST_F(ModelDownloadManagerMockTest, DownloadCallback_PackageTransSuccess, Tes
         .WillRepeatedly(Return(static_cast<int32_t>(MMSError::E_OK)));
     
     manager_->DownloadCallback(info);
-    EXPECT_FALSE(manager_->isDownloading_.load());
+    // Same as DownloadSuccess: install is scheduled but not finished, so the
+    // download slot is still held by the task.
+    EXPECT_EQ(manager_->activeDownloads_.count(TEST_MODEL_NAME), 1);
 }
 
 HWTEST_F(ModelDownloadManagerMockTest, DownloadCallback_DownloadFail, TestSize.Level1)
 {
     ModelConfig config = CreateTestConfig();
     manager_->downloadQueue_[TEST_MODEL_NAME] = config;
-    manager_->downloadModelConfig_ = config;
+    manager_->activeDownloads_[config.modelName] = config;
     manager_->downloadCallback_ = [](int32_t, ModelDownloadInfo&) { return static_cast<int32_t>(MMSError::E_OK); };
     
     ModelUpdateCallbackInfo info;
@@ -653,14 +667,14 @@ HWTEST_F(ModelDownloadManagerMockTest, DownloadCallback_DownloadFail, TestSize.L
         .WillRepeatedly(Return(static_cast<int32_t>(MMSError::E_OK)));
     
     manager_->DownloadCallback(info);
-    EXPECT_FALSE(manager_->isDownloading_.load());
+    EXPECT_TRUE(manager_->activeDownloads_.empty());
 }
 
 HWTEST_F(ModelDownloadManagerMockTest, DownloadCallback_DownloadPause, TestSize.Level1)
 {
     ModelConfig config = CreateTestConfig();
     manager_->downloadQueue_[TEST_MODEL_NAME] = config;
-    manager_->downloadModelConfig_ = config;
+    manager_->activeDownloads_[config.modelName] = config;
     manager_->downloadCallback_ = [](int32_t, ModelDownloadInfo&) { return static_cast<int32_t>(MMSError::E_OK); };
     
     ModelUpdateCallbackInfo info;
@@ -673,14 +687,14 @@ HWTEST_F(ModelDownloadManagerMockTest, DownloadCallback_DownloadPause, TestSize.
         .WillRepeatedly(Return(static_cast<int32_t>(MMSError::E_OK)));
     
     manager_->DownloadCallback(info);
-    EXPECT_FALSE(manager_->isDownloading_.load());
+    EXPECT_TRUE(manager_->activeDownloads_.empty());
 }
 
 HWTEST_F(ModelDownloadManagerMockTest, DownloadCallback_DownloadCancel, TestSize.Level1)
 {
     ModelConfig config = CreateTestConfig();
     manager_->downloadQueue_[TEST_MODEL_NAME] = config;
-    manager_->downloadModelConfig_ = config;
+    manager_->activeDownloads_[config.modelName] = config;
     manager_->downloadCallback_ = [](int32_t, ModelDownloadInfo&) { return static_cast<int32_t>(MMSError::E_OK); };
     
     ModelUpdateCallbackInfo info;
@@ -697,14 +711,14 @@ HWTEST_F(ModelDownloadManagerMockTest, DownloadCallback_DownloadCancel, TestSize
         .WillRepeatedly(Return(static_cast<int32_t>(MMSError::E_OK)));
     
     manager_->DownloadCallback(info);
-    EXPECT_FALSE(manager_->isDownloading_.load());
+    EXPECT_TRUE(manager_->activeDownloads_.empty());
 }
 
 HWTEST_F(ModelDownloadManagerMockTest, DownloadCallback_PackageTransFail, TestSize.Level1)
 {
     ModelConfig config = CreateTestConfig();
     manager_->downloadQueue_[TEST_MODEL_NAME] = config;
-    manager_->downloadModelConfig_ = config;
+    manager_->activeDownloads_[config.modelName] = config;
     manager_->downloadCallback_ = [](int32_t, ModelDownloadInfo&) { return static_cast<int32_t>(MMSError::E_OK); };
     
     ModelUpdateCallbackInfo info;
@@ -717,14 +731,14 @@ HWTEST_F(ModelDownloadManagerMockTest, DownloadCallback_PackageTransFail, TestSi
         .WillRepeatedly(Return(static_cast<int32_t>(MMSError::E_OK)));
     
     manager_->DownloadCallback(info);
-    EXPECT_FALSE(manager_->isDownloading_.load());
+    EXPECT_TRUE(manager_->activeDownloads_.empty());
 }
 
 HWTEST_F(ModelDownloadManagerMockTest, DownloadCallback_UnknownStatus, TestSize.Level1)
 {
     ModelConfig config = CreateTestConfig();
     manager_->downloadQueue_[TEST_MODEL_NAME] = config;
-    manager_->downloadModelConfig_ = config;
+    manager_->activeDownloads_[config.modelName] = config;
     manager_->downloadCallback_ = [](int32_t, ModelDownloadInfo&) { return static_cast<int32_t>(MMSError::E_OK); };
     
     ModelUpdateCallbackInfo info;
@@ -737,15 +751,14 @@ HWTEST_F(ModelDownloadManagerMockTest, DownloadCallback_UnknownStatus, TestSize.
         .WillRepeatedly(Return(static_cast<int32_t>(MMSError::E_OK)));
     
     manager_->DownloadCallback(info);
-    EXPECT_FALSE(manager_->isDownloading_.load());
+    EXPECT_TRUE(manager_->activeDownloads_.empty());
 }
 
 HWTEST_F(ModelDownloadManagerMockTest, ProcessDownloadOver_WithCallback, TestSize.Level1)
 {
     ModelConfig config = CreateTestConfig();
     manager_->downloadQueue_[TEST_MODEL_NAME] = config;
-    manager_->downloadModelConfig_ = config;
-    manager_->isDownloading_.store(true);
+    manager_->activeDownloads_[config.modelName] = config;
     
     bool callbackCalled = false;
     manager_->downloadCallback_ = [&callbackCalled](int32_t ret, ModelDownloadInfo& info) {
@@ -761,15 +774,14 @@ HWTEST_F(ModelDownloadManagerMockTest, ProcessDownloadOver_WithCallback, TestSiz
     
     manager_->ProcessDownloadOver(static_cast<int32_t>(MMSError::E_OK), modelInfo);
     EXPECT_TRUE(callbackCalled);
-    EXPECT_FALSE(manager_->isDownloading_.load());
+    EXPECT_TRUE(manager_->activeDownloads_.empty());
 }
 
 HWTEST_F(ModelDownloadManagerMockTest, ProcessDownloadCancel_SetStatusFailed, TestSize.Level1)
 {
     ModelConfig config = CreateTestConfig();
     manager_->downloadQueue_[TEST_MODEL_NAME] = config;
-    manager_->downloadModelConfig_ = config;
-    manager_->isDownloading_.store(true);
+    manager_->activeDownloads_[config.modelName] = config;
     manager_->downloadCallback_ = [](int32_t, ModelDownloadInfo&) { return static_cast<int32_t>(MMSError::E_OK); };
     
     EXPECT_CALL(*modelConfigMock_, GetInstallModelConfig(_, _))
@@ -781,15 +793,14 @@ HWTEST_F(ModelDownloadManagerMockTest, ProcessDownloadCancel_SetStatusFailed, Te
                                 ModelStatus::DOWNLOADING, true, 50);
     
     manager_->ProcessDownloadCancel(modelInfo);
-    EXPECT_TRUE(manager_->isDownloading_.load());
+    EXPECT_EQ(manager_->activeDownloads_.count(TEST_MODEL_NAME), 1);
 }
 
 HWTEST_F(ModelDownloadManagerMockTest, ProcessDownloadCancel_NotFoundInConfig, TestSize.Level1)
 {
     ModelConfig config = CreateTestConfig();
     manager_->downloadQueue_[TEST_MODEL_NAME] = config;
-    manager_->downloadModelConfig_ = config;
-    manager_->isDownloading_.store(true);
+    manager_->activeDownloads_[config.modelName] = config;
     manager_->downloadCallback_ = [](int32_t, ModelDownloadInfo&) { return static_cast<int32_t>(MMSError::E_OK); };
     
     EXPECT_CALL(*modelConfigMock_, GetInstallModelConfig(_, _))
@@ -803,14 +814,14 @@ HWTEST_F(ModelDownloadManagerMockTest, ProcessDownloadCancel_NotFoundInConfig, T
                                 ModelStatus::DOWNLOADING, true, 50);
     
     manager_->ProcessDownloadCancel(modelInfo);
-    EXPECT_FALSE(manager_->isDownloading_.load());
+    EXPECT_TRUE(manager_->activeDownloads_.empty());
 }
 
 HWTEST_F(ModelDownloadManagerMockTest, ProcessWifiConnected_FlushPending, TestSize.Level1)
 {
     ModelConfig config = CreateTestConfig();
     manager_->pendingDownloadQueue_[TEST_MODEL_NAME] = config;
-    manager_->isDownloading_.store(true);
+    manager_->activeDownloads_[TEST_MODEL_NAME] = config;
     manager_->downloadCallback_ = [](int32_t, ModelDownloadInfo&) { return static_cast<int32_t>(MMSError::E_OK); };
 
     EXPECT_CALL(*commonUtilsMock_, CheckWlanState())
@@ -824,17 +835,16 @@ HWTEST_F(ModelDownloadManagerMockTest, ProcessWifiConnected_FlushPending, TestSi
 
 HWTEST_F(ModelDownloadManagerMockTest, ProcessWifiDisConnected_NotDownloading, TestSize.Level1)
 {
-    manager_->isDownloading_.store(false);
+    manager_->activeDownloads_.clear();
     
     manager_->ProcessWifiDisConnected();
-    EXPECT_FALSE(manager_->isDownloading_.load());
+    EXPECT_TRUE(manager_->activeDownloads_.empty());
 }
 
 HWTEST_F(ModelDownloadManagerMockTest, ProcessWifiDisConnected_PauseFailed, TestSize.Level1)
 {
     ModelConfig config = CreateTestConfig();
-    manager_->isDownloading_.store(true);
-    manager_->downloadModelConfig_ = config;
+    manager_->activeDownloads_[config.modelName] = config;
     manager_->downloadCallback_ = [](int32_t, ModelDownloadInfo&) { return static_cast<int32_t>(MMSError::E_OK); };
     
     EXPECT_CALL(downloadAdapterMock_, Pause(_))
@@ -941,6 +951,111 @@ HWTEST_F(ModelDownloadManagerMockTest, DeleteModel_Failed, TestSize.Level1)
 
     int32_t ret = manager_->DeleteModel(config);
     EXPECT_EQ(ret, static_cast<int32_t>(MMSError::E_FAULT));
+}
+
+HWTEST_F(ModelDownloadManagerMockTest, ExecuteNextDownload_LaunchesUpToThreeTasks, TestSize.Level1)
+{
+    constexpr int32_t maxConcurrentTasks = 3;
+    manager_->downloadCallback_ = [](int32_t, ModelDownloadInfo&) { return static_cast<int32_t>(MMSError::E_OK); };
+    for (const std::string &name : {"batch_a", "batch_b", "batch_c", "batch_d"}) {
+        manager_->downloadQueue_[name] = CreateTestConfig(name);
+    }
+
+    EXPECT_CALL(*modelStatusMock_, GetModelStatus(_))
+        .WillRepeatedly(Return(ModelStatus::UNDOWNLOADED));
+    EXPECT_CALL(*modelStatusMock_, SetModelStatus(_, _))
+        .WillRepeatedly(Return(static_cast<int32_t>(MMSError::E_OK)));
+    EXPECT_CALL(*commonUtilsMock_, CheckWlanState())
+        .WillRepeatedly(Return(static_cast<int32_t>(MMSError::E_OK)));
+    EXPECT_CALL(downloadAdapterMock_, Download(_, _))
+        .Times(maxConcurrentTasks)
+        .WillRepeatedly(Return(static_cast<int32_t>(MMSError::E_OK)));
+
+    int32_t ret = manager_->ExecuteNextDownload();
+    EXPECT_EQ(ret, static_cast<int32_t>(MMSError::E_OK));
+    EXPECT_EQ(manager_->activeDownloads_.size(), static_cast<size_t>(maxConcurrentTasks));
+    EXPECT_EQ(manager_->downloadQueue_.size(), static_cast<size_t>(1));
+}
+
+HWTEST_F(ModelDownloadManagerMockTest, Download_SlotsFull_TaskQueued, TestSize.Level1)
+{
+    constexpr int32_t maxConcurrentTasks = 3;
+    manager_->downloadCallback_ = [](int32_t, ModelDownloadInfo&) { return static_cast<int32_t>(MMSError::E_OK); };
+    for (const std::string &name : {"slot_a", "slot_b", "slot_c"}) {
+        manager_->activeDownloads_[name] = CreateTestConfig(name);
+    }
+
+    int32_t ret = manager_->Download(CreateTestConfig("slot_d"));
+    EXPECT_EQ(ret, static_cast<int32_t>(MMSError::E_OK));
+    EXPECT_EQ(manager_->activeDownloads_.size(), static_cast<size_t>(maxConcurrentTasks));
+    EXPECT_EQ(manager_->activeDownloads_.count("slot_d"), 0);
+    EXPECT_EQ(manager_->downloadQueue_.count("slot_d"), 1);
+}
+
+HWTEST_F(ModelDownloadManagerMockTest, Download_SameModelWhileActive_StaysQueued, TestSize.Level1)
+{
+    ModelConfig config = CreateTestConfig("dup_model");
+    manager_->downloadCallback_ = [](int32_t, ModelDownloadInfo&) { return static_cast<int32_t>(MMSError::E_OK); };
+    manager_->activeDownloads_["dup_model"] = config;
+
+    EXPECT_CALL(*modelStatusMock_, GetModelStatus(_))
+        .WillRepeatedly(Return(ModelStatus::UNDOWNLOADED));
+    EXPECT_CALL(*modelStatusMock_, SetModelStatus(_, _))
+        .WillRepeatedly(Return(static_cast<int32_t>(MMSError::E_OK)));
+    EXPECT_CALL(*commonUtilsMock_, CheckWlanState())
+        .WillRepeatedly(Return(static_cast<int32_t>(MMSError::E_OK)));
+    EXPECT_CALL(downloadAdapterMock_, Download(_, _))
+        .Times(0);
+
+    int32_t ret = manager_->Download(config);
+    EXPECT_EQ(ret, static_cast<int32_t>(MMSError::E_OK));
+    EXPECT_EQ(manager_->downloadQueue_.count("dup_model"), 1);
+    EXPECT_EQ(manager_->activeDownloads_.count("dup_model"), 1);
+}
+
+HWTEST_F(ModelDownloadManagerMockTest, ProcessWifiDisConnected_PausesAllWifiOnlyTasks, TestSize.Level1)
+{
+    manager_->downloadCallback_ = [](int32_t, ModelDownloadInfo&) { return static_cast<int32_t>(MMSError::E_OK); };
+    manager_->activeDownloads_["wifi_a"] = CreateTestConfig("wifi_a");
+    manager_->activeDownloads_["wifi_b"] = CreateTestConfig("wifi_b");
+    manager_->activeDownloads_["cellular_c"] =
+        CreateTestConfig("cellular_c", true, NetworkType::NETWORK_WIFI_AND_CELLULAR);
+
+    EXPECT_CALL(downloadAdapterMock_, Pause(_))
+        .Times(2)
+        .WillRepeatedly(Return(static_cast<int32_t>(MMSError::E_OK)));
+
+    EXPECT_NO_FATAL_FAILURE(manager_->ProcessWifiDisConnected());
+    EXPECT_EQ(manager_->pendingDownloadQueue_.count("wifi_a"), 1);
+    EXPECT_EQ(manager_->pendingDownloadQueue_.count("wifi_b"), 1);
+    EXPECT_EQ(manager_->pendingDownloadQueue_.count("cellular_c"), 0);
+}
+
+HWTEST_F(ModelDownloadManagerMockTest, ProcessDownloadOver_ReleasesSlotForQueuedTask, TestSize.Level1)
+{
+    manager_->downloadCallback_ = [](int32_t, ModelDownloadInfo&) { return static_cast<int32_t>(MMSError::E_OK); };
+    manager_->activeDownloads_["over_model"] = CreateTestConfig("over_model");
+    manager_->downloadQueue_["queued_model"] = CreateTestConfig("queued_model");
+
+    EXPECT_CALL(*modelStatusMock_, GetModelStatus(_))
+        .WillRepeatedly(Return(ModelStatus::UNDOWNLOADED));
+    EXPECT_CALL(*modelStatusMock_, SetModelStatus(_, _))
+        .WillRepeatedly(Return(static_cast<int32_t>(MMSError::E_OK)));
+    EXPECT_CALL(*commonUtilsMock_, CheckWlanState())
+        .WillRepeatedly(Return(static_cast<int32_t>(MMSError::E_OK)));
+    EXPECT_CALL(downloadAdapterMock_, Download(_, _))
+        .WillRepeatedly(Return(static_cast<int32_t>(MMSError::E_OK)));
+    EXPECT_CALL(*timerMock_, StartTimer(_, _, _))
+        .WillRepeatedly(Return(static_cast<int32_t>(MMSError::E_OK)));
+
+    ModelDownloadInfo modelInfo("over_model", "/data/download", TEST_VERSION,
+                                ModelStatus::DOWNLOAD_FAILED, true, 100);
+    EXPECT_NO_FATAL_FAILURE(manager_->ProcessDownloadOver(static_cast<int32_t>(MMSError::E_OK), modelInfo));
+    EXPECT_EQ(manager_->activeDownloads_.count("over_model"), 0);
+    // Simulate the ExecuteNextDownload timer firing: the queued task fills the
+    // released slot.
+    EXPECT_NO_FATAL_FAILURE(manager_->ExecuteNextDownload());
+    EXPECT_EQ(manager_->activeDownloads_.count("queued_model"), 1);
 }
 
 }

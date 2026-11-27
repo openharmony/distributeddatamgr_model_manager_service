@@ -16,7 +16,6 @@
 #ifndef MMS_MODEL_DOWNLOAD_MANAGER_H
 #define MMS_MODEL_DOWNLOAD_MANAGER_H
 
-#include <atomic>
 #include <map>
 #include <mutex>
 #include "mms_event_subscriber.h"
@@ -53,7 +52,12 @@ public:
     int32_t EnsureDownloadCallback(const ModelConfig &modelConfig);
     void SetDownloadExtend(IModelDownloadAdapter *adapter);
 
-    bool IsDownloading() const { return isDownloading_.load(); }
+    // True while at least one download task (transfer or install) is active.
+    bool IsDownloading() const
+    {
+        std::lock_guard<std::recursive_mutex> lock(mapMutex_);
+        return !activeDownloads_.empty();
+    }
     // Runtime sole criterion for download routing: true when the download
     // adapter SO was loaded and set; false means no adapter backend is set.
     bool HasDownloadExtend() const { return hasDownloadExtend_; }
@@ -73,6 +77,14 @@ private:
 
     void AddTaskToQueue(const ModelConfig &modelConfig);
     int32_t ExecuteNextDownload();
+    // Launches one queued task: marks it active, enters DOWNLOADING and
+    // invokes the adapter. On a synchronous failure the task is rolled back to
+    // the pending queue and the error code is returned.
+    int32_t LaunchDownloadTask(const ModelConfig &config);
+    // Frees the active slot owned by modelName. Every terminal path of a task
+    // (success/fail/pause/cancel/no-update/install-over) must call this so the
+    // slot can host the next queued task.
+    void ReleaseActiveDownload(const std::string &modelName);
     void DownloadCallback(const ModelUpdateCallbackInfo &info);
 
     int32_t CopySingleModelFromOta(const ModelConfig &config);
@@ -121,16 +133,17 @@ private:
     void PauseCellularDownloadIfUnauthorized(const ModelConfig &config, int32_t progress);
 
     MmsZipExtractor zipExtractor_;
-    ModelConfig downloadModelConfig_;
+    // Currently active download tasks (transfer or install), at most
+    // MAX_CONCURRENT_DOWNLOADS of them; guarded by mapMutex_.
+    std::map<std::string, ModelConfig> activeDownloads_;
     // Tasks that can be downloaded directly.
     std::map<std::string, ModelConfig> downloadQueue_;
     // Storage of download tasks that do not meet conditions.
     std::map<std::string, ModelConfig> pendingDownloadQueue_;
-    std::mutex cbMutex_;
-    std::recursive_mutex mapMutex_;
+    mutable std::mutex cbMutex_;
+    mutable std::recursive_mutex mapMutex_;
     DownloadCallbackFunc downloadCallback_;
     AuthCheckFunc authCheckFunc_;
-    std::atomic<bool> isDownloading_ = false;
     // True only while the download adapter SO is active.
     bool hasDownloadExtend_ = false;
     // Active download backend, always supplied by the adapter SO loaded
