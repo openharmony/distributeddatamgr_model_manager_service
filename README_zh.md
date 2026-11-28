@@ -6,7 +6,7 @@
 
 **图 1** 模型管理服务架构图
 
-![模型管理服务架构图](figures/model_management_components_architecture.png)
+![模型管理服务架构图](figures/model_management_architecture.png)
 
 各模块职责如下。
 
