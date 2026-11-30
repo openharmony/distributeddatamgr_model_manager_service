@@ -6,7 +6,7 @@ Model Manager Service (MMS) is a functional component of the OpenHarmony distrib
 
 **Figure 1** Model Manager Service architecture
 
-![Model Manager Service architecture](figures/model_manager_service_architecture.png)
+![Model Manager Service architecture](figures/model_management_architecture.png)
 
 The modules are described below.
 
