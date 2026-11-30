@@ -141,14 +141,16 @@
 
 ### API 入口
 
-社区版本中，应用通过原生 C++ System API `MMSClient`（单例，声明于 `interfaces/innerkits/mms_client.h`，链接客户端库获得）接入：
+系统应用通过 ArkTS 系统接口 `@ohos.data.modelManager` 接入模型管理能力：
 
-```cpp
-static MMSClient &GetInstance();
+```ts
+import { modelManager } from '@kit.ModelManagerSystemKit';
 ```
 
-> ArkTS `@ohos.data.modelManager` 详见文档仓库 [openharmony/doc](https://gitcode.com/openharmony/docs/zh-cn/application-dev/reference/apis-model-manager-system-kit) 。
+> 本模块为系统接口（起始版本 26.1.0），仅系统应用可调用；调用前建议使用 `canIUse` 判断设备是否声明系统能力 `SystemCapability.DistributedDataManager.ModelManager`。
+> 接口详情见文档仓库 [openharmony/docs](https://gitcode.com/openharmony/docs/zh-cn/application-dev/reference/apis-model-manager-system-kit)。
 > 当前已支持的模型可在默认模型仓库 [openharmony-models/MMS_Model_Repository](https://gitcode.com/openharmony-models/MMS_Model_Repository) 中查看，也可在该仓库中新增模型。
+> 本仓另提供原生 C++ 客户端接口 `MMSClient`（`interfaces/innerkits/mms_client.h`），能力清单见上文"可用接口"。
 
 ### 权限与授权
 
@@ -156,75 +158,92 @@ static MMSClient &GetInstance();
 
 | 权限 | 关联接口 |
 |---|---|
-| `ohos.permission.DCAS_OTA_PERMISSION` | `Download`、`CheckUpdate`、`Pause`、`Resume`、`Cancel`、`GetInstallInfo`、`RegisterStatusCallback`、`UnregisterStatusCallback` |
-| `ohos.permission.AUTH_MODEL_DOWNLOAD` | `DownloadByAuth` |
+| `ohos.permission.DCAS_OTA_PERMISSION` | `downloadModel`、`checkModelUpdate`、`pauseDownload`、`resumeDownload`、`cancelDownload`、`getInstallModelInfo`、`onModelStatusChange`、`offModelStatusChange`、`reportModelUsage` |
+| `ohos.permission.AUTH_MODEL_DOWNLOAD` | `downloadWithAuthorization` |
 
 
 ### 示例
 
-原生接口最小用法（完整可运行示例见 `test/demo/mms_download_demo.cpp`）：
+系统应用接入模型管理全流程的 ArkTS 示例（订阅状态 → 查询安装信息 → 检查更新并下载 → 下载控制 → 授权结果回传 → 使用上报）：
 
-```cpp
-#include "mms_client.h"
-#include "model_download_info.h"
-#include "mms_error_code.h"
-#include "model_status_callback_stub.h"
+```ts
+import { modelManager } from '@kit.ModelManagerSystemKit';
+import { BusinessError } from '@kit.BasicServicesKit';
 
-using namespace OHOS::ModelManagerService;
+const MODEL_NAME: string = 'sample_model';
+const MODEL_SYS_CAP: string = 'SystemCapability.DistributedDataManager.ModelManager';
 
-// 接收服务端推送的状态事件。
-class MyStatusCallback : public ModelStatusCallbackStub {
-public:
-    ErrCode OnModelStatusChanged(int32_t error, const ModelDownloadInfo &info) override
-    {
-        printf("model=%s status=%d progress=%u error=%d\n",
-               info.GetName().c_str(), static_cast<int32_t>(info.GetStatus()),
-               info.GetProgress(), error);
-        return ERR_NONE;
-    }
+// 状态变化回调：保持同一引用，取消订阅时才能精确移除。
+// 下载进度与授权/异常类通知只经该回调送达，不会作为 Promise 拒绝抛出。
+const statusCallback = (info: modelManager.ModelStatusInfo): void => {
+  console.info(`status: ${info.status}, progress: ${info.progress}`);
+  switch (info.errorCode) {
+    case 37004001: // 等待用户授权（信息性通知）
+      break;
+    case 37004002: // 用户拒绝下载授权
+      console.warn('User denied the download authorization.');
+      break;
+    case 37004003: // 用户同意下载授权（信息性通知，送达后服务自行继续下载）
+      console.info('User authorized the download.');
+      break;
+    case 37003005: // 解压过程中磁盘空间不足
+    case 37001002: // 下载、拷贝或安装失败
+      console.error(`Model processing failed: ${info.errorCode}`);
+      break;
+    default:
+      break;
+  }
 };
 
-void DownloadModel()
-{
-    const std::string modelName = "ml_face_isface";
-    sptr<MyStatusCallback> callback = sptr<MyStatusCallback>::MakeSptr();
-
-    // 1. 先注册状态回调。
-    ModelDownloadInfo regInfo;
-    regInfo.SetName(modelName);
-    MMSClient::GetInstance().RegisterStatusCallback(regInfo, callback);
-
-    // 2. 查询同大版本内是否有更新。
-    ModelDownloadInfo checkInfo;
-    checkInfo.SetName(modelName);
-    bool isUpdateAvailable = false;
-    int32_t ret = MMSClient::GetInstance().CheckUpdate(checkInfo, isUpdateAvailable);
-
-    // 3. 异步下载入队；结果经回调送达。
-    if (ret == E_OK) {
-        ModelDownloadInfo downloadInfo;
-        downloadInfo.SetName(modelName);
-        ret = MMSClient::GetInstance().Download(downloadInfo);
+// 场景A：订阅状态 + 查询安装信息 + 检查更新并下载。
+async function updateFlow(): Promise<void> {
+  if (!canIUse(MODEL_SYS_CAP)) {
+    console.error('The device does not support the model manager.');
+    return;
+  }
+  try {
+    // 1. 先订阅状态变化：进度与异常只经回调送达。
+    modelManager.onModelStatusChange(MODEL_NAME, statusCallback);
+    // 2. 查询已安装模型的版本、状态与路径。
+    const info: modelManager.ModelStatusInfo = await modelManager.getInstallModelInfo(MODEL_NAME);
+    // 3. 检查同大版本内是否有更新；有则下载（downloadModel 仅入队请求）。
+    const modelInfo: modelManager.ModelInfo = { modelName: MODEL_NAME };
+    if (await modelManager.checkModelUpdate(modelInfo)) {
+      await modelManager.downloadModel(modelInfo);
     }
+    // 4. 按业务时机控制下载任务。
+    // await modelManager.pauseDownload(modelInfo);
+    // await modelManager.resumeDownload(modelInfo);
+    // await modelManager.cancelDownload(modelInfo);
+  } catch (err) {
+    const error = err as BusinessError;
+    console.error(`Code: ${error.code}, message: ${error.message}`);
+  } finally {
+    // 5. 业务退出时取消订阅。
+    modelManager.offModelStatusChange(MODEL_NAME, statusCallback);
+  }
+}
 
-    // 4. 按需暂停 / 恢复 / 取消：
-    // ModelDownloadInfo info;
-    // info.SetName(modelName);
-    // MMSClient::GetInstance().Pause(info);
-    // MMSClient::GetInstance().Resume(info);
-    // MMSClient::GetInstance().Cancel(info);
+// 场景B：授权弹窗应用在用户决策后回传授权结果（需 ohos.permission.AUTH_MODEL_DOWNLOAD）。
+async function reportAuthResult(): Promise<void> {
+  const modelInfo: modelManager.ModelInfo = { modelName: MODEL_NAME };
+  await modelManager.downloadWithAuthorization(modelInfo, modelManager.DownloadAuthResult.AUTHORIZED);
+}
 
-    // 5. 回调上报 READY 后，查询已安装版本/路径。
-    ModelDownloadInfo installed;
-    MMSClient::GetInstance().GetInstallInfo(modelName, installed);
+// 场景C：使用模型前上报使用行为，刷新最近使用时间（用于使用统计与老化治理）。
+async function reportUsage(): Promise<void> {
+  await modelManager.reportModelUsage(MODEL_NAME);
 }
 ```
 
+> 原生 C++ 客户端的完整调用示例见 `test/demo/mms_download_demo.cpp`。
+
 ### 事件语义说明
 
-- `Download` 返回 `E_OK` 仅代表任务已入队。
-- 中间态（`DOWNLOADING`、`DOWNLOAD_PAUSED` 等）**只能**通过状态回调观察；`GetInstallInfo` 仅对已安装模型返回 `E_OK` 并回填信息，未安装时返回“模型未找到”语义。
-- 取消成功与“模型已是最新”的 `Download` 有意**不推送**回调事件；用 `GetInstallInfo` 或再次 `CheckUpdate` 确认结果。
+- `downloadModel` 的 Promise 正常解析仅代表任务已入队（模型已有下载任务时立即解析）。
+- 中间态（`DOWNLOADING`、`DOWNLOAD_PAUSED` 等）与授权类通知（37004001/37004002/37004003）**只能**通过 `onModelStatusChange` 回调的 `status`/`errorCode` 字段送达，不会作为 Promise 拒绝抛出。
+- `getInstallModelInfo` 仅对已安装模型返回信息，未安装时抛出"模型未安装"错误码。
+- 取消成功与"模型已是最新"（37002004）有意**不推送**回调事件；取消后用 `getInstallModelInfo` 确认状态（存在已安装版本时为 `READY`，否则为 `UNDOWNLOADED`），已是最新则由 Promise 拒绝显式告知。
 
 ## 系统开发指南
 

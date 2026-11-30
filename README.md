@@ -141,14 +141,16 @@ MMS serves two kinds of users: **system application developers** (who consume th
 
 ### API Entry
 
-In the community version, applications integrate through the native C++ System API `MMSClient` (singleton, declared in `interfaces/innerkits/mms_client.h`, linked from the client library):
+System applications integrate with the model management capabilities through the ArkTS system interface `@ohos.data.modelManager`:
 
-```cpp
-static MMSClient &GetInstance();
+```ts
+import { modelManager } from '@kit.ModelManagerSystemKit';
 ```
 
-> The ArkTS `@ohos.data.modelManager` interface is documented in the documentation repository [openharmony/docs](https://gitcode.com/openharmony/docs/zh-cn/application-dev/reference/apis-model-manager-system-kit).
+> This module provides system APIs (since API version 26.1.0) and can only be called by system applications. Use `canIUse` to check whether the device declares the `SystemCapability.DistributedDataManager.ModelManager` system capability before calling.
+> Interface details are documented in [openharmony/docs](https://gitcode.com/openharmony/docs/zh-cn/application-dev/reference/apis-model-manager-system-kit).
 > The supported models can be viewed in the default model repository [openharmony-models/MMS_Model_Repository](https://gitcode.com/openharmony-models/MMS_Model_Repository), and new models can also be added in that repository.
+> This repository also provides the native C++ client interface `MMSClient` (`interfaces/innerkits/mms_client.h`); its capability list is given in "Available Interfaces" above.
 
 ### Permission and Authorization
 
@@ -156,74 +158,96 @@ Model download interfaces are protected by a system permission. Each interface v
 
 | Permission | Associated interfaces |
 |---|---|
-| `ohos.permission.DCAS_OTA_PERMISSION` | `Download`, `CheckUpdate`, `Pause`, `Resume`, `Cancel`, `GetInstallInfo`, `RegisterStatusCallback`, `UnregisterStatusCallback` |
-| `ohos.permission.AUTH_MODEL_DOWNLOAD` | `DownloadByAuth` |
+| `ohos.permission.DCAS_OTA_PERMISSION` | `downloadModel`, `checkModelUpdate`, `pauseDownload`, `resumeDownload`, `cancelDownload`, `getInstallModelInfo`, `onModelStatusChange`, `offModelStatusChange`, `reportModelUsage` |
+| `ohos.permission.AUTH_MODEL_DOWNLOAD` | `downloadWithAuthorization` |
 
 ### Sample
 
-Minimal native usage (a complete runnable sample is available in `test/demo/mms_download_demo.cpp`):
+End-to-end ArkTS flow for a system application (subscribe status → query install info → check update and download → download control → authorization result report → usage report):
 
-```cpp
-#include "mms_client.h"
-#include "model_download_info.h"
-#include "mms_error_code.h"
-#include "model_status_callback_stub.h"
+```ts
+import { modelManager } from '@kit.ModelManagerSystemKit';
+import { BusinessError } from '@kit.BasicServicesKit';
 
-using namespace OHOS::ModelManagerService;
+const MODEL_NAME: string = 'sample_model';
+const MODEL_SYS_CAP: string = 'SystemCapability.DistributedDataManager.ModelManager';
 
-// Receives status events pushed by the service.
-class MyStatusCallback : public ModelStatusCallbackStub {
-public:
-    ErrCode OnModelStatusChanged(int32_t error, const ModelDownloadInfo &info) override
-    {
-        printf("model=%s status=%d progress=%u error=%d\n",
-               info.GetName().c_str(), static_cast<int32_t>(info.GetStatus()),
-               info.GetProgress(), error);
-        return ERR_NONE;
-    }
+// Status-change callback: keep the same reference so offModelStatusChange
+// removes exactly this callback. Download progress and authorization /
+// exception notifications are delivered only through this callback, never
+// as Promise rejections.
+const statusCallback = (info: modelManager.ModelStatusInfo): void => {
+  console.info(`status: ${info.status}, progress: ${info.progress}`);
+  switch (info.errorCode) {
+    case 37004001: // Waiting for user authorization (informational)
+      break;
+    case 37004002: // User denied the download authorization
+      console.warn('User denied the download authorization.');
+      break;
+    case 37004003: // User authorized the download (informational; the service resumes automatically)
+      console.info('User authorized the download.');
+      break;
+    case 37003005: // Insufficient disk space during extraction
+    case 37001002: // Download, copy or install failed
+      console.error(`Model processing failed: ${info.errorCode}`);
+      break;
+    default:
+      break;
+  }
 };
 
-void DownloadModel()
-{
-    const std::string modelName = "ml_face_isface";
-    sptr<MyStatusCallback> callback = sptr<MyStatusCallback>::MakeSptr();
-
-    // 1. Register the status callback first.
-    ModelDownloadInfo regInfo;
-    regInfo.SetName(modelName);
-    MMSClient::GetInstance().RegisterStatusCallback(regInfo, callback);
-
-    // 2. Check whether a newer version exists within the same major.
-    ModelDownloadInfo checkInfo;
-    checkInfo.SetName(modelName);
-    bool isUpdateAvailable = false;
-    int32_t ret = MMSClient::GetInstance().CheckUpdate(checkInfo, isUpdateAvailable);
-
-    // 3. Enqueue the asynchronous download; the result arrives via the callback.
-    if (ret == E_OK) {
-        ModelDownloadInfo downloadInfo;
-        downloadInfo.SetName(modelName);
-        ret = MMSClient::GetInstance().Download(downloadInfo);
+// Scenario A: subscribe status + query install info + check update and download.
+async function updateFlow(): Promise<void> {
+  if (!canIUse(MODEL_SYS_CAP)) {
+    console.error('The device does not support the model manager.');
+    return;
+  }
+  try {
+    // 1. Subscribe to status changes first: progress and exceptions arrive only via the callback.
+    modelManager.onModelStatusChange(MODEL_NAME, statusCallback);
+    // 2. Query the version, status and path of the installed model.
+    const info: modelManager.ModelStatusInfo = await modelManager.getInstallModelInfo(MODEL_NAME);
+    // 3. Check whether a newer version exists within the same major; download if so
+    //    (downloadModel only enqueues the request).
+    const modelInfo: modelManager.ModelInfo = { modelName: MODEL_NAME };
+    if (await modelManager.checkModelUpdate(modelInfo)) {
+      await modelManager.downloadModel(modelInfo);
     }
+    // 4. Control the download task as the business requires.
+    // await modelManager.pauseDownload(modelInfo);
+    // await modelManager.resumeDownload(modelInfo);
+    // await modelManager.cancelDownload(modelInfo);
+  } catch (err) {
+    const error = err as BusinessError;
+    console.error(`Code: ${error.code}, message: ${error.message}`);
+  } finally {
+    // 5. Unsubscribe when the business exits.
+    modelManager.offModelStatusChange(MODEL_NAME, statusCallback);
+  }
+}
 
-    // 4. Pause / resume / cancel as needed:
-    // ModelDownloadInfo info;
-    // info.SetName(modelName);
-    // MMSClient::GetInstance().Pause(info);
-    // MMSClient::GetInstance().Resume(info);
-    // MMSClient::GetInstance().Cancel(info);
+// Scenario B: the authorization dialog application reports the user's decision
+// (requires ohos.permission.AUTH_MODEL_DOWNLOAD).
+async function reportAuthResult(): Promise<void> {
+  const modelInfo: modelManager.ModelInfo = { modelName: MODEL_NAME };
+  await modelManager.downloadWithAuthorization(modelInfo, modelManager.DownloadAuthResult.AUTHORIZED);
+}
 
-    // 5. After the callback reported READY, query the installed version/path.
-    ModelDownloadInfo installed;
-    MMSClient::GetInstance().GetInstallInfo(modelName, installed);
+// Scenario C: report model usage before using the model, refreshing the last-used
+// time (used for usage statistics and aging governance).
+async function reportUsage(): Promise<void> {
+  await modelManager.reportModelUsage(MODEL_NAME);
 }
 ```
 
+> A complete native C++ client sample is available at `test/demo/mms_download_demo.cpp`.
+
 ### Event Semantics Notes
 
-- `Download` returning `E_OK` only means the task was enqueued.
-- Intermediate states (`DOWNLOADING`, `DOWNLOAD_PAUSED`, ...) are observable **only** through the status callback; `GetInstallInfo` returns `E_OK` with the filled info only for installed models and returns `E_MODEL_NOT_FOUND` semantics otherwise.
-- A successful `Cancel` and a `Download` on an already up-to-date model deliberately push **no** callback event; confirm the result with `GetInstallInfo` or a subsequent `CheckUpdate`.
+- The `downloadModel` Promise resolving only means the request was enqueued (it resolves immediately if the model already has a download task).
+- Intermediate states (`DOWNLOADING`, `DOWNLOAD_PAUSED`, ...) and authorization notifications (37004001/37004002/37004003) are delivered **only** through the `status`/`errorCode` fields of the `onModelStatusChange` callback, never as Promise rejections.
+- `getInstallModelInfo` returns info only for installed models and throws a "model not installed" error code otherwise.
+- A successful `cancelDownload` and an "already up to date" `downloadModel` (37002004) deliberately push **no** callback event; confirm the state with `getInstallModelInfo` after a cancel (`READY` when a version is installed, `UNDOWNLOADED` otherwise), while the up-to-date case is reported explicitly by the Promise rejection.
 
 ## System Development Guide
 
