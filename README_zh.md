@@ -10,8 +10,8 @@
 
 各模块职责如下。
 
-- **框架层（SystemAPI）**
-  - **客户端接口**：以系统 API（SystemAPI）形式提供的客户端入口，封装“检查更新 / 下载 / 暂停 / 恢复 / 取消 / 查询安装信息 / 注册状态回调”等能力，经 IPC 与模型管理 SA 通信，本身不做具体业务。系统应用通过 ArkTS `@ohos.data.modelManager`（随 ArkData Kit 导出）接入。
+- **框架层（System API）**
+  - **客户端接口**：以系统 API 形式提供的客户端入口，封装“检查更新 / 下载 / 暂停 / 恢复 / 取消 / 查询安装信息 / 注册状态回调”等能力，经 IPC 与模型管理 SA 通信。
 - **系统服务层（模型管理服务）**
   - **文件管理**
     - **配置管理**：管理模型支持清单与已安装版本，可选择不同配置模式（本地清单或云端清单）。
@@ -19,15 +19,21 @@
     - **老化清理**：清理过期/冗余的版本目录与临时文件。
     - **状态管理**：维护各模型的部署状态与状态流转。
   - **下载管理**
-    - **任务调度**：排队、串行执行下载任务。
+    - **任务调度**：对下载任务调度排队。
     - **进度上报**：通过回调向调用方上报下载进度与安装状态。
     - **解压安装**：对下载完成的包执行校验、解压与安装。
   - **下载接口抽象层**：定义统一的模型下载能力接口，屏蔽不同下载实现差异。
-  - **下载适配层**：下载能力的具体实现不内置在服务内，而位于独立部件 `model_download_adapter`（产物 `libmms_download_adapter.z.so`），由服务在运行时加载。默认为基于 libcurl 的 HTTPS 适配，也支持以相同固定 SONAME 与工厂 ABI 替换的适配实现。
+  - **下载适配层**：下载能力的具体实现不内置在服务内，而位于独立部件 `model_download_adapter`（产物 `libmms_download_adapter.z.so`），由服务在运行时加载。默认为基于 libcurl 的 HTTPS 适配，也支持以相同固定 SO 名称与工厂 ABI 替换的适配实现。
   - **DFX**：日志、异常与可维护性相关能力的横向支撑。
 
 该 SA 运行在名为 `dcas_service` 的独立进程中：随系统开机启动，若连续 60s 无业务交互则自动退出，待有请求时再按需拉起。
 
+## 场景说明（使用场景）
+
+模型管理服务的典型使用场景：
+
+- **按需下载模型**：设备镜像不预置（或仅预置少量）AI 模型，模型按需从云端模型仓拉取，减小系统镜像体积。
+- **静默模型更新**：`CheckUpdate` + `Download` 使已安装模型在同一大版本内保持在最新 minor/patch 版本；进度与结果通过已注册的状态回调上报，无需用户参与。
 
 ## 目录
 
@@ -43,43 +49,17 @@
 │   ├── common                 # 公共事件订阅
 │   └── native                 # 模型管理
 ├── interfaces                 # 对外接口
-│   └── adapter                # 下载适配接口
+│   ├── adapter                # 下载适配接口
+│   └── innerkits             # 原生客户端接口（MMSClient）
 ├── client                     # 模型管理客户端实现
 ├── services                   # 模型管理 SA 服务实现与 IPC 接口
+├── lite                       # 小系统（liteos_a）构建与适配层
 ├── test                       # 单元测试、模糊测试与下载示例
 │   ├── demo                   # 下载调用示例
 │   ├── unittest               # 单元测试
 │   └── fuzztest               # 模糊测试
 └── utils                      # 工具模块：解压、文件、定时器、加密等
 ```
-
-
-## 构建
-
-本组件属于 OpenHarmony 构建系统，作为 `distributeddatamgr` 子系统进行构建。在仓库根目录（即 `repo` 拉取后的代码根目录，如 `repo sync` 之后）执行以下命令。
-
-编译部件（服务 + 客户端库 + 配置）：
-
-```bash
-./build.sh --product-name wukong100 -ccache --build-target model_manager_service
-```
-
-编译用例（单元测试 + 模糊测试）：
-
-```bash
-./build.sh --product-name wukong100 -ccache --build-target model_manager_service_test
-```
-
-> `wukong100` 是本仓默认使用的 OpenHarmony 标准系统产品名，并非强制只能在该产品上编译。在其他标准系统产品（如 `rk3568`）上编译时，把 `--product-name` 替换为对应产品名即可。
-
-具体下载后端不在本部件内编译，而由独立部件 `model_download_adapter`（同级目录 `foundation/distributeddatamgr/model_download_adapter`）提供，产出运行时加载的 `libmms_download_adapter.z.so`：
-
-```bash
-./build.sh --product-name wukong100 -ccache --build-target model_download_adapter
-```
-
-默认产品镜像会同时包含两个部件，从而在运行时具备 `libmms_download_adapter.z.so`。
-
 
 ## 接口说明
 
@@ -129,9 +109,6 @@
 | `COPY_FAILED` | 拷贝失败。 |
 | `INSTALLING` | 安装中。 |
 | `INSTALL_FAILED` | 安装失败。 |
-| `WAITING_AUTH` | 等待用户授权下载。 |
-| `COMPILING` | 编译中。 |
-| `COMPILE_FAILED` | 编译失败。 |
 
 > 上述枚举定义见 `model_download_info.h`。
 
@@ -158,6 +135,21 @@
 
 > 完整列表见 `common/include/mms_error_code.h`。此外，调用 IPC 传输失败时还可能返回底层 IPC 错误码，例如 `5`（`ERR_INVALID_DATA`，数据/序列化异常）。
 
+## 应用开发指南
+
+模型管理能力面向两类使用者：**系统应用开发者**（通过接口消费能力，见本节）与**系统开发者**（构建、裁剪与扩展本部件，见“系统开发指南”）。
+
+### API 入口
+
+社区版本中，应用通过原生 C++ System API `MMSClient`（单例，声明于 `interfaces/innerkits/mms_client.h`，链接客户端库获得）接入：
+
+```cpp
+static MMSClient &GetInstance();
+```
+
+> ArkTS `@ohos.data.modelManager` 详见文档仓库 [openharmony/doc](https://gitcode.com/openharmony/docs/zh-cn/application-dev/reference/apis-model-manager-system-kit) 。
+> 当前已支持的模型可在默认模型仓库 [openharmony-models/MMS_Model_Repository](https://gitcode.com/openharmony-models/MMS_Model_Repository) 中查看，也可在该仓库中新增模型。
+
 ### 权限与授权
 
 模型下载相关接口受系统权限保护，服务端在执行前会校验调用方 token 是否持有对应权限：
@@ -168,69 +160,115 @@
 | `ohos.permission.AUTH_MODEL_DOWNLOAD` | `DownloadByAuth` |
 
 
-## 使用说明
+### 示例
 
-模型管理能力面向两类使用者：**系统应用开发者**（消费能力）与**系统开发者**（裁剪能力）。
+原生接口最小用法（完整可运行示例见 `test/demo/mms_download_demo.cpp`）：
 
-### 一、系统应用开发者：基于 SystemAPI 接入
+```cpp
+#include "mms_client.h"
+#include "model_download_info.h"
+#include "mms_error_code.h"
+#include "model_status_callback_stub.h"
 
-系统应用通过 ArkTS SystemAPI `@ohos.data.modelManager`（随 ArkData Kit 导出）接入。该模块仅对系统应用、Stage 模型可见，运行在声明了 `SystemCapability.DistributedDataManager.ModelManager.Core` 的设备上。
+using namespace OHOS::ModelManagerService;
 
-当前已支持的模型可在默认模型仓库 [openharmony-models/MMS_Model_Repository](https://gitcode.com/openharmony-models/MMS_Model_Repository) 中查看，也可在该仓库中新增模型。
-
-```typescript
-import { modelManager } from '@kit.ArkData';
-import { BusinessError } from '@kit.BasicServicesKit';
-
-const MODEL_NAME = 'ml_face_isface';
-
-// 1. 订阅状态变化（进度 / 安装结果均通过回调送达）
-let callback = (info: modelManager.ModelStatusInfo): void => {
-  console.info(`status=${info.status}, progress=${info.progress}`);
-  if (info.status === modelManager.ModelStatus.READY) {
-    console.info('模型已安装就绪');
-  }
-};
-modelManager.on('modelStatusChange', MODEL_NAME, callback);
-
-// 2. 检查更新（同步语义，Promise 返回是否有更新）
-modelManager.checkModelUpdate({ modelName: MODEL_NAME })
-  .then((hasUpdate: boolean) => {
-    if (hasUpdate) {
-      // 3. 触发下载：Promise 仅代表任务已被接受，不代表下载完成
-      return modelManager.downloadModel({ modelName: MODEL_NAME });
+// 接收服务端推送的状态事件。
+class MyStatusCallback : public ModelStatusCallbackStub {
+public:
+    ErrCode OnModelStatusChanged(int32_t error, const ModelDownloadInfo &info) override
+    {
+        printf("model=%s status=%d progress=%u error=%d\n",
+               info.GetName().c_str(), static_cast<int32_t>(info.GetStatus()),
+               info.GetProgress(), error);
+        return ERR_NONE;
     }
-  })
-  .catch((err: BusinessError) => {
-    console.error(`failed, code=${err.code}, message=${err.message}`);
-  });
+};
 
-// 4. 按需暂停 / 恢复 / 取消
-// modelManager.pauseDownload({ modelName: MODEL_NAME });
-// modelManager.resumeDownload({ modelName: MODEL_NAME });
-// modelManager.cancelDownload({ modelName: MODEL_NAME });
+void DownloadModel()
+{
+    const std::string modelName = "ml_face_isface";
+    sptr<MyStatusCallback> callback = sptr<MyStatusCallback>::MakeSptr();
 
-// 5. 查询安装信息
-modelManager.getInstallModelInfo(MODEL_NAME)
-  .then((info: modelManager.ModelStatusInfo) => {
-    console.info(`version=${info.modelVersion}, path=${info.modelPath}`);
-  });
+    // 1. 先注册状态回调。
+    ModelDownloadInfo regInfo;
+    regInfo.SetName(modelName);
+    MMSClient::GetInstance().RegisterStatusCallback(regInfo, callback);
 
-// 6. 不再需要时反订阅（如页面销毁）
-// modelManager.off('modelStatusChange', MODEL_NAME, callback);
+    // 2. 查询同大版本内是否有更新。
+    ModelDownloadInfo checkInfo;
+    checkInfo.SetName(modelName);
+    bool isUpdateAvailable = false;
+    int32_t ret = MMSClient::GetInstance().CheckUpdate(checkInfo, isUpdateAvailable);
+
+    // 3. 异步下载入队；结果经回调送达。
+    if (ret == E_OK) {
+        ModelDownloadInfo downloadInfo;
+        downloadInfo.SetName(modelName);
+        ret = MMSClient::GetInstance().Download(downloadInfo);
+    }
+
+    // 4. 按需暂停 / 恢复 / 取消：
+    // ModelDownloadInfo info;
+    // info.SetName(modelName);
+    // MMSClient::GetInstance().Pause(info);
+    // MMSClient::GetInstance().Resume(info);
+    // MMSClient::GetInstance().Cancel(info);
+
+    // 5. 回调上报 READY 后，查询已安装版本/路径。
+    ModelDownloadInfo installed;
+    MMSClient::GetInstance().GetInstallInfo(modelName, installed);
+}
 ```
 
-### 二、系统开发者：开放能力与裁剪范围
+### 事件语义说明
 
-系统开发者决定本部件在具体产品上的能力形态。以下两类均为**可裁剪/可替换点**，须与产品交付对齐。
+- `Download` 返回 `E_OK` 仅代表任务已入队。
+- 中间态（`DOWNLOADING`、`DOWNLOAD_PAUSED` 等）**只能**通过状态回调观察；`GetInstallInfo` 仅对已安装模型返回 `E_OK` 并回填信息，未安装时返回“模型未找到”语义。
+- 取消成功与“模型已是最新”的 `Download` 有意**不推送**回调事件；用 `GetInstallInfo` 或再次 `CheckUpdate` 确认结果。
 
-#### 1. 接入自定义模型服务器（云端配置）
+## 系统开发指南
 
-设备通过随镜像预装的只读描述文件选择云端服务器；服务端目录格式契约（描述文件、目录结构、`support_models.json`、`version.json`、模型包与版本规则）统一由模型仓库维护，本组件不再重复：
+### 构建
+
+本组件属于 OpenHarmony 构建系统，作为 `distributeddatamgr` 子系统进行构建。在仓库根目录（即 `repo` 拉取后的代码根目录，如 `repo sync` 之后）执行以下命令。
+
+编译部件（服务 + 客户端库 + 配置）：
+
+```bash
+./build.sh --product-name wukong100 -ccache --build-target model_manager_service
+```
+
+编译用例（单元测试 + 模糊测试）：
+
+```bash
+./build.sh --product-name wukong100 -ccache --build-target model_manager_service_test
+```
+
+> `wukong100` 是本仓默认使用的 OpenHarmony 标准系统产品名，并非强制只能在该产品上编译。在其他标准系统产品（如 `rk3568`）上编译时，把 `--product-name` 替换为对应产品名即可。
+
+具体下载后端不在本部件内编译，而由独立部件 `model_download_adapter`（同级目录 `foundation/distributeddatamgr/model_download_adapter`）提供，产出运行时加载的 `libmms_download_adapter.z.so`：
+
+```bash
+./build.sh --product-name wukong100 -ccache --build-target model_download_adapter
+```
+
+默认产品镜像会同时包含两个部件，从而在运行时具备 `libmms_download_adapter.z.so`。
+
+### 云端模型仓与部署配置
+
+设备通过随镜像预装的只读描述文件 `/system/etc/cloud_config/mms_cloud_server.json` 选择云端服务器：
+
+```json
+{
+  "serverBaseUrl": "https://gitcode.com/api/v5/repos/openharmony-models/MMS_Model_Repository/raw/"
+}
+```
+
+服务端从该唯一 `serverBaseUrl` 拉取支持清单并解析模型包（单服务器限制见“约束与限制”）。服务端目录格式契约（描述文件、目录结构、`support_models.json`、`version.json`、模型包与版本规则）统一由模型仓库维护，本组件不再重复：
 
 - **模型仓库（配置与对接说明）**：[openharmony-models/MMS_Model_Repository](https://gitcode.com/openharmony-models/MMS_Model_Repository)
 
-#### 2. 自定义扩展：模型配置与下载方式
+### 自定义扩展：模型配置与下载方式
 
 当前默认实现：
 
@@ -243,10 +281,21 @@ modelManager.getInstallModelInfo(MODEL_NAME)
 - **云端配置编译期总开关 `use_cloud_config`**：为 `true`（默认）时编入 HTTPS 云端配置（`CloudConfigManager`）并为云端配置链接 libcurl；为 `false` 时仅不编入云端配置，保留本地配置。具体下载后端与该开关无关，位于独立部件 `model_download_adapter`。
 - **下载适配部件**：默认后端为 `model_download_adapter` 部件（`libmms_download_adapter.z.so`，置于系统库目录），经工厂符号 `CreateModelDownloadAdapter` / `DestroyModelDownloadAdapter` 导出，实现 `interfaces/adapter/i_model_download_adapter.h` 定义的统一下载接口（跨边界数据类型见 `interfaces/adapter/model_download_types.h`）。如需使用私有协议/私有通道，可由另一个部件产出同名固定 SONAME、相同工厂 ABI 的 SO 接管，服务核心无需改动。是否启用仅取决于该 SO 是否存在（存在即加载）。
 - **能力裁剪**：不需要模型下载的产品可不提供适配 SO；SO 缺失时服务仍可启动，仅打印告警，但无具体下载后端可用，下载类操作返回错误。
-- **扩展模型配置**：可在 `interfaces/adapter/` 的统一接口面新增配置来源或运行时适配；`modelType` 等枚举可按需扩展，但须同步保持 ABI 契约（工厂符号串、目录结构、`mms_adapter_interface` target）不变。
+- **扩展模型配置**：可在 `interfaces/adapter/` 的统一接口面新增配置来源；`modelType` 等枚举可按需扩展，但须同步保持 ABI 契约（工厂符号串、目录结构、`mms_adapter_interface` target）不变。
 
 > 注意：服务核心不内置下载后端。当未提供 `libmms_download_adapter.z.so` 适配部件时（无论 `use_cloud_config` 取值如何），设备均无联网下载能力，只能使用预装模型；产品配置必须对齐。
 
+## 约束与限制
+
+以下约束适用于当前版本，各条目均与实际代码行为一致：
+
+| 领域 | 约束 |
+|---|---|
+| 失败重试 | 传输失败即终止于 `DOWNLOAD_FAILED`，无带退避的自动重试；恢复需客户端显式 `Resume`，或等系统事件（Wi-Fi 重连）重新触发挂起任务。 |
+| 包完整性 | 仅做整包 ZIP SHA-256 校验，无包签名/证书验证；校验值与模型包来自同一云端仓，只能防传输损坏，不能防源被篡改。 |
+| 并发 | 并发下载上限为编译期常量（`MAX_CONCURRENT_DOWNLOADS = 3`），不支持运行时配置。 |
+| 云端服务器 | `mms_cloud_server.json` 仅含单一 `serverBaseUrl`：支持清单、版本描述与模型包均从该单一地址获取。 |
+| 可观察性 | `GetInstallInfo` 仅对已安装模型返回信息；中间态（`DOWNLOADING`、`DOWNLOAD_PAUSED`）只能通过状态回调观察；取消成功与无更新的 `Download` 不推送回调事件。 |
 
 ## 日志
 
@@ -256,12 +305,12 @@ modelManager.getInstallModelInfo(MODEL_NAME)
 hilog | grep model_manager_service
 ```
 
-
 ## 相关仓
 
 **分布式数据管理子系统**
 
 - [distributeddatamgr_model_manager_service](https://gitcode.com/openharmony-sig/distributeddatamgr_model_manager_service)
+- [model_download_adapter](https://gitcode.com/openharmony-sig/distributeddatamgr_model_download_adapter)
 
 **模型仓库**
 
