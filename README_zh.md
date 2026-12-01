@@ -34,6 +34,7 @@
 
 - **按需下载模型**：系统镜像不预置 AI 模型，业务按需通过模型管理触发模型的云端下载，以减小系统镜像体积。
 - **模型更新**：已安装的模型，无需进行系统版本升级，实时从云端更新最新版本。
+- **老化删除**：对于已安装但长期不使用的模型，业务按需主动清理，或者定期进行自动清理。
 
 ## 目录
 
@@ -53,7 +54,7 @@
 │   └── innerkits             # 原生客户端接口（MMSClient）
 ├── client                     # 模型管理客户端实现
 ├── services                   # 模型管理 SA 服务实现与 IPC 接口
-├── lite                       # 小系统（liteos_a）构建与适配层
+├── lite_adapter                # 小系统（liteos_a）构建与适配层
 ├── test                       # 单元测试、模糊测试与下载示例
 │   ├── demo                   # 下载调用示例
 │   ├── unittest               # 单元测试
@@ -61,7 +62,7 @@
 └── utils                      # 工具模块：解压、文件、定时器、加密等
 ```
 
-## 接口说明
+## Inner Kit接口说明
 
 模型管理通过 `MMSClient`（单例）向系统服务提供主要能力。所有方法返回 `int32_t` 错误码：`E_OK` 表示本次调用被接受，其它值表示失败（错误码定义见 `mms_error_code.h`）。
 
@@ -137,7 +138,7 @@
 
 ## 应用开发指南
 
-模型管理能力面向两类使用者：**系统应用开发者**（通过接口消费能力，见本节）与**系统开发者**（构建、裁剪与扩展本部件，见“系统开发指南”）。
+模型管理能力面向：**系统应用开发者**（通过接口消费能力）。
 
 ### API 入口
 
@@ -159,7 +160,6 @@ import { modelManager } from '@kit.ModelManagerSystemKit';
 |---|---|
 | `ohos.permission.DCAS_OTA_PERMISSION` | `downloadModel`、`checkModelUpdate`、`pauseDownload`、`resumeDownload`、`cancelDownload`、`getInstallModelInfo`、`onModelStatusChange`、`offModelStatusChange`、`reportModelUsage` |
 | `ohos.permission.AUTH_MODEL_DOWNLOAD` | `downloadWithAuthorization` |
-
 
 ### 示例
 
@@ -286,7 +286,7 @@ async function updateFlow(): Promise<void> {
 | 领域 | 约束 |
 |---|---|
 | 失败重试 | 传输失败即终止于 `DOWNLOAD_FAILED`，无带退避的自动重试；恢复需客户端显式 `Resume`，或等系统事件（Wi-Fi 重连）重新触发挂起任务。 |
-| 包完整性 | 仅做整包 ZIP SHA-256 校验，无包签名/证书验证；校验值与模型包来自同一云端仓，只能防传输损坏，不能防源被篡改。 |
+| 模型包完整性 | 仅做模型包 ZIP SHA-256 校验，无包签名/证书验证；校验值与模型包来自同一云端仓，只能防传输损坏，不能防源被篡改。 |
 | 并发 | 并发下载上限为编译期常量（`MAX_CONCURRENT_DOWNLOADS = 3`），不支持运行时配置。 |
 | 云端服务器 | `mms_cloud_server.json` 仅含单一 `serverBaseUrl`：支持清单、版本描述与模型包均从该单一地址获取。 |
 | 可观察性 | `GetInstallInfo` 仅对已安装模型返回信息；中间态（`DOWNLOADING`、`DOWNLOAD_PAUSED`）只能通过状态回调观察；取消成功与无更新的 `Download` 不推送回调事件。 |

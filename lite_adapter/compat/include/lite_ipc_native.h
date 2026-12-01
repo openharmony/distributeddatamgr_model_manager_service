@@ -21,7 +21,7 @@
 #define MMS_LITE_IPC_NATIVE_H
 
 // These resolve against the include roots exported by the ipc_single and
-// samgr_lite targets (see lite/BUILD.gn).
+// samgr_lite targets (see lite_adapter/BUILD.gn).
 #include "iunknown.h"
 #include "samgr_lite.h"
 #include "ipc_skeleton.h"

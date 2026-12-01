@@ -6,7 +6,7 @@
 ## 0. 一句话背景
 
 为模型管理新增 **liteos_a（small system）** 形态支持，复用 L2 同一份云端
-HTTPS 下载/更新业务核心，新增的代码全部隔离在 `lite/` 目录；对现有文件只加
+HTTPS 下载/更新业务核心，新增的代码全部隔离在 `lite_adapter/` 目录；对现有文件只加
 `if (defined(ohos_lite))` 形态守卫，**不改 L2 业务逻辑**。
 
 涉及两个独立仓（各自独立提交）：
@@ -34,12 +34,12 @@ HTTPS 下载/更新业务核心，新增的代码全部隔离在 `lite/` 目录�
     ohos_shared_library/ohos_unittest/idl ...   # L2: 原有内容原样保留
   }
   ```
-- liteos_a 真实实现放在新增的 `lite/BUILD.gn`，自身也做形态守卫，L2 下解析为空 group。
+- liteos_a 真实实现放在新增的 `lite_adapter/BUILD.gn`，自身也做形态守卫，L2 下解析为空 group。
 
 ### 1.2 liteos_a 新增代码结构（仅在 model_manager_service 仓）
 
 ```
-lite/
+lite_adapter/
 ├── BUILD.gn                 # liteos_a target：core/client/service/test/云配置
 ├── README.md                # 详细架构文档（优先阅读）
 ├── compat/include/          # 同名头垫片：顶替 liteos_a 缺失的标准系统库
@@ -108,12 +108,12 @@ lite/
   - `out/wukong100/.../libmms_client.z.so`
   - `libmms_download_adapter.z.so`
 - **不应**出现 `dcas_service_lite`、`libmms_lite_core.a`、`libmms_client.so`(lite) 等 liteos_a 产物；
-- `lite/` 目录下任何 `.cpp` 都不应被 L2 编译（可查 ninja，见下）。
+- `lite_adapter/` 目录下任何 `.cpp` 都不应被 L2 编译（可查 ninja，见下）。
 
 ```bash
-# 反向核查：L2 编译不得触碰 lite 源 / 不得带 lite/compat 头路径
-find out/wukong100 -path "*model_manager_service*" -name "*.o" | grep -E "/lite/|_lite\.o"   # 期望：无输出
-grep -r -n "lite/compat" out/wukong100/obj/foundation/distributeddatamgr/model_manager_service 2>/dev/null  # 期望：无输出
+# 反向核查：L2 编译不得触碰 lite 源 / 不得带 lite_adapter/compat 头路径
+find out/wukong100 -path "*model_manager_service*" -name "*.o" | grep -E "/lite_adapter/|_lite\.o"   # 期望：无输出
+grep -r -n "lite_adapter/compat" out/wukong100/obj/foundation/distributeddatamgr/model_manager_service 2>/dev/null  # 期望：无输出
 ```
 
 > 已知、与本次无关的预存问题：`mms_download_adapter` 在 L2 有一个 deps-validation
@@ -154,7 +154,7 @@ L2 已有完整 gtest 套件（本次未改其源码）。构建并运行：
 版本解析/比较是下载更新判断的核心，纯 C++ 无系统依赖，新增了不依赖设备的 host 测试：
 
 ```bash
-bash foundation/distributeddatamgr/model_manager_service/lite/test/host/run_host_tests.sh
+bash foundation/distributeddatamgr/model_manager_service/lite_adapter/test/host/run_host_tests.sh
 ```
 **预期**：`checks=23 failures=0`，退出码 0。
 
@@ -166,7 +166,7 @@ git show --stat 074d909                 # 现有 .cpp/.h 业务源不应出现�
 git diff 074d909^ 074d909 -- '*.cpp' '*.h' | grep -v "^+++\|^---"  # 业务 .cpp/.h 应无 diff
 ```
 预期：被修改的既有文件只有 `BUILD.gn` / `bundle.json`；业务 `.cpp/.h` 零改动
-（所有新逻辑都在 `lite/` 下的新文件里）。
+（所有新逻辑都在 `lite_adapter/` 下的新文件里）。
 
 ---
 
@@ -229,11 +229,11 @@ PLUGIN/HOTA/鉴权接口在 liteos_a 调用应返回不支持（`E_MODEL_NOT_SUP
 - 修改（仅形态守卫/聚合 target，L2 逻辑不变）：根 `BUILD.gn`、`bundle.json`
   （adapted_system_type 加 "small"、sub_component 加 lite:mms_lite）、
   `services/utils/client/interfaces-adapter/etc/test` 下各 `BUILD.gn`。
-- 新增：整个 `lite/` 目录（compat / port / ipc / service / client / test/host / README）。
+- 新增：整个 `lite_adapter/` 目录（compat / port / ipc / service / client / test/host / README）。
 
 **model_download_adapter 仓（6d295f6，4 files）**
 - 修改：根 `BUILD.gn`、`test/BUILD.gn`（形态守卫）、`bundle.json`（加 "small" 与 lite target）。
-- 新增：`lite/BUILD.gn`。
+- 新增：`lite_adapter/BUILD.gn`。
 
 **未提交（vendor 板级集成，按需另行提交）**
 - `vendor/hisilicon/hispark_taurus/config.json`、init cfg。
@@ -241,7 +241,7 @@ PLUGIN/HOTA/鉴权接口在 liteos_a 调用应返回不支持（`E_MODEL_NOT_SUP
 ## 5. 验收标准小结
 
 1. L2：`model_manager_service` / `mms_client` 构建成功，既有全部单测 PASS，
-   且 L2 不编译任何 `lite/` 源、不带 `lite/compat` 头；业务 .cpp/.h 零 diff。
+   且 L2 不编译任何 `lite_adapter/` 源、不带 `lite_adapter/compat` 头；业务 .cpp/.h 零 diff。
 2. host：`run_host_tests.sh` 23/23 通过。
 3. liteos_a（上机阶段）：三端产物与依赖库齐备，`mms_client_test download` 端到端通过；
    PLUGIN/HOTA/鉴权接口返回 NOT_SUPPORT。

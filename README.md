@@ -34,6 +34,7 @@ Typical usage scenarios of the Model Manager Service:
 
 - **On-demand model download**: the system image ships without AI models preinstalled; services trigger the model's cloud download on demand through the model manager, keeping the system image small.
 - **Model update**: installed models are updated to the latest cloud version in real time, without upgrading the system version.
+- **Aging deletion**: for installed models that remain unused for a long time, the business can actively clean them up on demand, or they are cleaned up automatically on a periodic basis.
 
 ## Directory Structure
 
@@ -53,7 +54,7 @@ Typical usage scenarios of the Model Manager Service:
 │   └── innerkits             # Native client interface (MMSClient)
 ├── client                     # Model manager client implementation
 ├── services                   # MMS SA implementation and IPC interfaces
-├── lite                       # Small-system (liteos_a) build and shims
+├── lite_adapter                # Small-system (liteos_a) build and shims
 ├── test                       # Unit tests, fuzz tests and download samples
 │   ├── demo                   # Download call samples
 │   ├── unittest               # Unit tests
@@ -61,7 +62,7 @@ Typical usage scenarios of the Model Manager Service:
 └── utils                      # Utilities: zip, file, timer, crypto, etc.
 ```
 
-## Available Interfaces
+## Inner Kit Interfaces
 
 MMS exposes its capabilities to system services through the `MMSClient` singleton. Every method returns an `int32_t` error code: `E_OK` means the call was accepted, any other value indicates failure (see `mms_error_code.h` for the code definitions).
 
@@ -137,7 +138,7 @@ Error code values are `int32_t`. Frequently used error codes:
 
 ## Application Development Guide
 
-MMS serves two kinds of users: **system application developers** (who consume the capabilities through the interface) and **system developers** (who build, trim and extend the component; see "System Development Guide").
+Model management capabilities target **system application developers** (who consume the capabilities through the interface).
 
 ### API Entry
 
@@ -287,7 +288,7 @@ The following constraints apply to the current version; each item reflects the a
 | Area | Constraint |
 |---|---|
 | Failure retry | A failed transfer ends in `DOWNLOAD_FAILED`; there is no automatic retry with backoff. Recovery requires an explicit client `Resume` or a system event (Wi-Fi reconnect) that re-triggers the pending task. |
-| Package integrity | Only whole-ZIP SHA-256 checksum verification is performed; there is no package signature/certificate verification. The checksum and the package come from the same cloud repository, so this protects against transport corruption, not against a compromised source. |
+| Model package integrity | Only model-package ZIP SHA-256 checksum verification is performed; there is no package signature/certificate verification. The checksum and the package come from the same cloud repository, so this protects against transport corruption, not against a compromised source. |
 | Concurrency | The concurrent download limit is a compile-time constant (`MAX_CONCURRENT_DOWNLOADS = 3`); it is not runtime-configurable. |
 | Cloud server | `mms_cloud_server.json` contains a single `serverBaseUrl`; the support list, version descriptors and packages are all fetched from this single address. |
 | Observation | `GetInstallInfo` reports only installed models; intermediate states (`DOWNLOADING`, `DOWNLOAD_PAUSED`) are observable only through the registered status callback. A successful `Cancel` and a no-update `Download` push no callback event. |

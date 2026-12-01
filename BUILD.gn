@@ -12,13 +12,13 @@
 
 # Convenience aggregate target for the component. It is form-aware:
 # - standard (L2): collects the C++ SystemAbility/Binder build targets;
-# - lite (L1): collects the samgr_lite/ipc_single targets under lite/.
+# - lite (L1): collects the samgr_lite/ipc_single targets under lite_adapter/.
 # The component's bundle.json lists the concrete labels directly, so this
 # group is not required for a product build, but keeps a single correct
 # entry point for whole-component builds on either form.
 if (defined(ohos_lite)) {
   group("model_manager_service") {
-    deps = [ "lite:mms_lite" ]
+    deps = [ "lite_adapter:mms_lite" ]
   }
 } else {
   group("model_manager_service") {

@@ -20,19 +20,19 @@
 # machine with the host g++ toolchain - no device or QEMU is required.
 #
 # Usage:
-#   bash lite/test/host/run_host_tests.sh
+#   bash lite_adapter/test/host/run_host_tests.sh
 #
 # Exit code: 0 when all checks pass, non-zero otherwise.
 
 set -u
 
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
-# lite/test/host -> lite -> component root
+# lite_adapter/test/host -> lite -> component root
 MMS_ROOT="$(cd "${SCRIPT_DIR}/../../../" && pwd)"
 # component root -> repository code root
 REPO_ROOT="$(cd "${MMS_ROOT}/../../../../" && pwd)"
 
-BUILD_DIR="${MMS_ROOT}/lite/test/host/out"
+BUILD_DIR="${MMS_ROOT}/lite_adapter/test/host/out"
 mkdir -p "${BUILD_DIR}"
 
 CXX="${CXX:-g++}"
@@ -70,7 +70,7 @@ build_and_run() {
 
 # Pure model-version logic (no OS dependency): the core of the update check.
 build_and_run "mms_version_utils_test" \
-    "${MMS_ROOT}/lite/test/host/mms_version_utils_host_test.cpp" \
+    "${MMS_ROOT}/lite_adapter/test/host/mms_version_utils_host_test.cpp" \
     "${MMS_ROOT}/framework/native/model_utils/src/model_version_utils.cpp"
 
 echo "============================================================"
