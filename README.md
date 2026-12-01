@@ -14,17 +14,17 @@ The modules are described below.
   - **Client interface**: the entry point exposed as a System API. It wraps "check update / download / pause / resume / cancel / query install info / register status callback" and talks to the model manager SA over IPC; it carries no business logic itself.
 - **System service layer (Model Manager Service)**
   - **File management**
-    - **Config management**: manages the support list and installed versions; different config modes can be selected (local list or cloud list).
-    - **Permission management**: verifies that the calling token holds the model-download permission.
-    - **Aging cleanup**: removes stale/redundant version directories and temporary files.
-    - **Status management**: maintains the deployment status and its transitions for each model.
+    - **Config management**: manages the configuration information of the supported models; different config modes can be selected (local config or cloud config).
+    - **Permission management**: verifies that the calling token holds the permission to access the model manager interfaces.
+    - **Aging cleanup**: removes stale/redundant model version files.
+    - **Status management**: maintains the status of each model.
   - **Download management**
-    - **Task scheduling**: schedules and queues download tasks.
-    - **Progress reporting**: reports download progress and install state to the caller through callbacks.
+    - **Task scheduling**: schedules model download tasks.
+    - **Progress reporting**: reports download progress, installation and other model states to the caller through callbacks.
     - **Decompression and installation**: verifies, decompresses and installs the downloaded package.
   - **Download interface abstraction layer**: defines a unified model-download capability interface that hides differences between download implementations.
-  - **Download adapter layer**: the concrete download implementation is not built into the service; it lives in a separate component (`model_download_adapter`, packaged as `libmms_download_adapter.z.so`) and is loaded by the service at run time. The default is the libcurl-backed HTTPS adapter, and a replacement adapter with the same fixed SO name and factory ABI is also supported.
-  - **DFX**: cross-cutting support for logging, exceptions and maintainability.
+  - **Download adapter layer**: the concrete download-adapter implementation is not built into the model manager; it lives in a separate component (`model_download_adapter`, packaged as `libmms_download_adapter.z.so`) and is loaded by the model manager service at run time.
+  - **DFX**: logging, exception and maintainability capabilities.
 
 The SA runs in an independent process named `dcas_service`. It starts with the system, exits automatically after being idle for 60 seconds, and is started again on demand when a new request arrives.
 
@@ -32,8 +32,8 @@ The SA runs in an independent process named `dcas_service`. It starts with the s
 
 Typical usage scenarios of the Model Manager Service:
 
-- **On-demand model download**: the device image ships without (or with only a subset of) AI models; models are fetched from the cloud model repository on demand, keeping the system image small.
-- **Silent model update**: `CheckUpdate` + `Download` keeps an installed model on the latest minor/patch version within the same major; progress and the final result are reported through the registered status callback, without user interaction.
+- **On-demand model download**: the system image ships without AI models preinstalled; services trigger the model's cloud download on demand through the model manager, keeping the system image small.
+- **Model update**: installed models are updated to the latest cloud version in real time, without upgrading the system version.
 
 ## Directory Structure
 
@@ -141,13 +141,14 @@ MMS serves two kinds of users: **system application developers** (who consume th
 
 ### API Entry
 
-In the community version, applications integrate through the native C++ System API `MMSClient` (singleton, declared in `interfaces/innerkits/mms_client.h`, linked from the client library):
+System applications integrate with the model management capabilities through the ArkTS system interface `@ohos.data.modelManager`:
 
-```cpp
-static MMSClient &GetInstance();
+```ts
+import { modelManager } from '@kit.ModelManagerSystemKit';
 ```
 
-> The ArkTS `@ohos.data.modelManager` interface is documented in the documentation repository [openharmony/docs](https://gitcode.com/openharmony/docs/zh-cn/application-dev/reference/apis-model-manager-system-kit).
+> This module provides system APIs (since API version 26.1.0) and can only be called by system applications. Use `canIUse` to check whether the device declares the `SystemCapability.DistributedDataManager.ModelManager` system capability before calling.
+> The ArkTS interface details are documented in [openharmony/docs](https://gitcode.com/openharmony/docs/zh-cn/application-dev/reference/apis-model-manager-system-kit).
 > The supported models can be viewed in the default model repository [openharmony-models/MMS_Model_Repository](https://gitcode.com/openharmony-models/MMS_Model_Repository), and new models can also be added in that repository.
 
 ### Permission and Authorization
@@ -156,74 +157,76 @@ Model download interfaces are protected by a system permission. Each interface v
 
 | Permission | Associated interfaces |
 |---|---|
-| `ohos.permission.DCAS_OTA_PERMISSION` | `Download`, `CheckUpdate`, `Pause`, `Resume`, `Cancel`, `GetInstallInfo`, `RegisterStatusCallback`, `UnregisterStatusCallback` |
-| `ohos.permission.AUTH_MODEL_DOWNLOAD` | `DownloadByAuth` |
+| `ohos.permission.DCAS_OTA_PERMISSION` | `downloadModel`, `checkModelUpdate`, `pauseDownload`, `resumeDownload`, `cancelDownload`, `getInstallModelInfo`, `onModelStatusChange`, `offModelStatusChange`, `reportModelUsage` |
+| `ohos.permission.AUTH_MODEL_DOWNLOAD` | `downloadWithAuthorization` |
 
 ### Sample
 
-Minimal native usage (a complete runnable sample is available in `test/demo/mms_download_demo.cpp`):
+End-to-end ArkTS flow for a system application (subscribe status → query install info → check update and download → download control):
 
-```cpp
-#include "mms_client.h"
-#include "model_download_info.h"
-#include "mms_error_code.h"
-#include "model_status_callback_stub.h"
+```ts
+import { modelManager } from '@kit.ModelManagerSystemKit';
+import { BusinessError } from '@kit.BasicServicesKit';
 
-using namespace OHOS::ModelManagerService;
+const MODEL_NAME: string = 'sample_model';
+const MODEL_SYS_CAP: string = 'SystemCapability.DistributedDataManager.ModelManager';
 
-// Receives status events pushed by the service.
-class MyStatusCallback : public ModelStatusCallbackStub {
-public:
-    ErrCode OnModelStatusChanged(int32_t error, const ModelDownloadInfo &info) override
-    {
-        printf("model=%s status=%d progress=%u error=%d\n",
-               info.GetName().c_str(), static_cast<int32_t>(info.GetStatus()),
-               info.GetProgress(), error);
-        return ERR_NONE;
-    }
+// Status-change callback: keep the same reference so offModelStatusChange
+// removes exactly this callback. Download progress and authorization /
+// exception notifications are delivered only through this callback, never
+// as Promise rejections.
+const statusCallback = (info: modelManager.ModelStatusInfo): void => {
+  console.info(`status: ${info.status}, progress: ${info.progress}`);
+  switch (info.errorCode) {
+    case 37004001: // Waiting for user authorization (informational)
+      break;
+    case 37004002: // User denied the download authorization
+      console.warn('User denied the download authorization.');
+      break;
+    case 37004003: // User authorized the download (informational; the service resumes automatically)
+      console.info('User authorized the download.');
+      break;
+    case 37003005: // Insufficient disk space during extraction
+    case 37001002: // Download, copy or install failed
+      console.error(`Model processing failed: ${info.errorCode}`);
+      break;
+    default:
+      break;
+  }
 };
 
-void DownloadModel()
-{
-    const std::string modelName = "ml_face_isface";
-    sptr<MyStatusCallback> callback = sptr<MyStatusCallback>::MakeSptr();
-
-    // 1. Register the status callback first.
-    ModelDownloadInfo regInfo;
-    regInfo.SetName(modelName);
-    MMSClient::GetInstance().RegisterStatusCallback(regInfo, callback);
-
-    // 2. Check whether a newer version exists within the same major.
-    ModelDownloadInfo checkInfo;
-    checkInfo.SetName(modelName);
-    bool isUpdateAvailable = false;
-    int32_t ret = MMSClient::GetInstance().CheckUpdate(checkInfo, isUpdateAvailable);
-
-    // 3. Enqueue the asynchronous download; the result arrives via the callback.
-    if (ret == E_OK) {
-        ModelDownloadInfo downloadInfo;
-        downloadInfo.SetName(modelName);
-        ret = MMSClient::GetInstance().Download(downloadInfo);
+// Scenario A: subscribe status + query install info + check update and download.
+async function updateFlow(): Promise<void> {
+  if (!canIUse(MODEL_SYS_CAP)) {
+    console.error('The device does not support the model manager.');
+    return;
+  }
+  try {
+    // 1. Subscribe to status changes first: progress and exceptions arrive only via the callback.
+    modelManager.onModelStatusChange(MODEL_NAME, statusCallback);
+    // 2. Query the version, status and path of the installed model.
+    const info: modelManager.ModelStatusInfo = await modelManager.getInstallModelInfo(MODEL_NAME);
+    // 3. Check whether a newer version exists within the same major; download if so
+    //    (downloadModel only enqueues the request).
+    const modelInfo: modelManager.ModelInfo = { modelName: MODEL_NAME };
+    if (await modelManager.checkModelUpdate(modelInfo)) {
+      await modelManager.downloadModel(modelInfo);
     }
-
-    // 4. Pause / resume / cancel as needed:
-    // ModelDownloadInfo info;
-    // info.SetName(modelName);
-    // MMSClient::GetInstance().Pause(info);
-    // MMSClient::GetInstance().Resume(info);
-    // MMSClient::GetInstance().Cancel(info);
-
-    // 5. After the callback reported READY, query the installed version/path.
-    ModelDownloadInfo installed;
-    MMSClient::GetInstance().GetInstallInfo(modelName, installed);
+    // 4. Control the download task as the business requires.
+    // await modelManager.pauseDownload(modelInfo);
+    // await modelManager.resumeDownload(modelInfo);
+    // await modelManager.cancelDownload(modelInfo);
+  } catch (err) {
+    const error = err as BusinessError;
+    console.error(`Code: ${error.code}, message: ${error.message}`);
+  } finally {
+    // 5. Unsubscribe when the business exits.
+    modelManager.offModelStatusChange(MODEL_NAME, statusCallback);
+  }
 }
 ```
 
-### Event Semantics Notes
-
-- `Download` returning `E_OK` only means the task was enqueued.
-- Intermediate states (`DOWNLOADING`, `DOWNLOAD_PAUSED`, ...) are observable **only** through the status callback; `GetInstallInfo` returns `E_OK` with the filled info only for installed models and returns `E_MODEL_NOT_FOUND` semantics otherwise.
-- A successful `Cancel` and a `Download` on an already up-to-date model deliberately push **no** callback event; confirm the result with `GetInstallInfo` or a subsequent `CheckUpdate`.
+> A complete native C++ client sample is available at `test/demo/mms_download_demo.cpp`.
 
 ## System Development Guide
 
@@ -245,17 +248,17 @@ Build the test cases (unit tests + fuzz tests):
 
 > `wukong100` is the OpenHarmony standard-system product name used by default in this repo; it is not a hard requirement. When building for another standard-system product (such as `rk3568`), replace `--product-name` with the corresponding product name.
 
-The concrete download backend is not built in this component; it is provided by the separate `model_download_adapter` component (sibling directory `foundation/distributeddatamgr/model_download_adapter`), which produces the `libmms_download_adapter.z.so` loaded at run time:
+The concrete download adapter implementation is provided by the separate `model_download_adapter` component, which produces the `libmms_download_adapter.z.so` loaded at run time:
 
 ```bash
 ./build.sh --product-name wukong100 -ccache --build-target model_download_adapter
 ```
 
-Default product images include both components so that `libmms_download_adapter.z.so` is present at run time.
+Default product images include both components.
 
 ### Cloud Repository and Deployment Config
 
-The device selects the cloud server through a read-only descriptor preinstalled with the image, `/system/etc/cloud_config/mms_cloud_server.json`:
+The device defines the cloud server through a read-only descriptor preinstalled with the image, `/system/etc/cloud_config/mms_cloud_server.json`:
 
 ```json
 {
@@ -263,26 +266,19 @@ The device selects the cloud server through a read-only descriptor preinstalled 
 }
 ```
 
-The service pulls the support list and resolves packages against this single `serverBaseUrl` (see "Constraints and Limitations" for the single-server limitation). The server-side directory-format contract (descriptor, directory layout, `support_models.json`, `version.json`, model package and version rules) is maintained by the model repository and is not duplicated in this component:
+The service pulls the support list and resolves packages against this single `serverBaseUrl` (see "Constraints and Limitations" for the single-server limitation). The server-side directory-format contract (descriptor, directory layout, `support_models.json`, `version.json`, model package and version rules) is maintained by the model repository:
 
 - **Model repository (config and integration guide)**: [openharmony-models/MMS_Model_Repository](https://gitcode.com/openharmony-models/MMS_Model_Repository)
 
 ### Custom Extensions: Model Config and Download Method
 
-Current default implementation:
-
-- **Config**: the built-in HTTPS cloud config (`CloudConfigManager`) and the local config (`LocalModelConfigManager`) are selected as alternatives; the cloud config periodically pulls the model support list.
-- **Download**: the default HTTPS download adapter (`HttpDownloadAdapter`, based on libcurl, direct connection to the real model URL, breakpoint resume) is provided by the separate `model_download_adapter` component and packaged as `libmms_download_adapter.z.so`; the service core builds in no download backend.
-- **Model format**: currently `MSL` (MindSpore Lite) is supported.
-
 Trimmable / replaceable scope:
 
-- **Build-time master switch for cloud config `use_cloud_config`**: when `true` (default), the HTTPS cloud config (`CloudConfigManager`) is compiled and libcurl is linked for cloud config; when `false`, only the cloud config is not compiled and the local config remains. The concrete download backend is independent of this switch and lives in the separate `model_download_adapter` component.
-- **Download adapter component**: the default backend is the `model_download_adapter` component (`libmms_download_adapter.z.so`, placed in a system library directory). It exports the factory symbols `CreateModelDownloadAdapter` / `DestroyModelDownloadAdapter` and implements the unified download interface defined in `interfaces/adapter/i_model_download_adapter.h` (cross-boundary data types are in `interfaces/adapter/model_download_types.h`). To use a private protocol/channel, provide another component producing an SO with the same fixed SONAME and factory ABI; no change to the service core is required. Enablement is determined solely by the SO's presence (loaded when present).
+- **Download adapter component**: the default implementation is the `model_download_adapter` component (`libmms_download_adapter.z.so`, placed in a system library directory). It exports the factory symbols `CreateModelDownloadAdapter` / `DestroyModelDownloadAdapter` and implements the unified download interface defined in `interfaces/adapter/i_model_download_adapter.h` (cross-boundary data types are in `interfaces/adapter/model_download_types.h`). To use a private protocol/channel, provide another component producing an SO with the same fixed SONAME and factory ABI; no change to the service core is required. Enablement is determined solely by the SO's presence (loaded when present).
 - **Capability trimming**: products that do not need model download may omit the adapter SO. When it is absent the service still starts and only logs a warning, but no concrete download backend is available and download operations return an error.
 - **Extend model config**: new config sources can be added through the unified interface surface under `interfaces/adapter/`. Enums such as `modelType` can be extended as needed, while the ABI contract (the factory symbol strings, directory structure and the `mms_adapter_interface` target) must remain unchanged.
 
-> Note: the service core has no built-in download backend. When the `libmms_download_adapter.z.so` adapter component is not provided (whether or not `use_cloud_config` is set), the device has no online-download capability and can only use preinstalled models. Product configuration must be aligned.
+> Note: the service core has no built-in download backend. When the `libmms_download_adapter.z.so` adapter component is not provided (whether or not `use_cloud_config` is set), the device has no online-download capability and can only use preinstalled models.
 
 ## Constraints and Limitations
 
