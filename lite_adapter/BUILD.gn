@@ -12,8 +12,8 @@
 
 # L1 (liteos_a / small system) build for model_manager_service.
 # It reuses the unchanged C++ business core and supplies lite-specific
-# platform implementations + shim headers under lite/compat. Real cross
-# process IPC uses ipc_single (see lite/ipc).
+# platform implementations + shim headers under lite_adapter/compat. Real cross
+# process IPC uses ipc_single (see lite_adapter/ipc).
 
 if (defined(ohos_lite)) {
   import("//build/lite/config/component/lite_component.gni")
@@ -21,11 +21,11 @@ if (defined(ohos_lite)) {
   MMS_ROOT = "//foundation/distributeddatamgr/model_manager_service"
 
   # Common include roots, mirroring the L2 target so existing #include "x.h"
-  # keep working. lite/compat/include is first so shim headers (parcel.h,
+  # keep working. lite_adapter/compat/include is first so shim headers (parcel.h,
   # refbase.h, errors.h, hilog/log.h, ...) take precedence over unavailable
   # standard-system headers.
   mms_lite_common_include = [
-    "$MMS_ROOT/lite/compat/include",
+    "$MMS_ROOT/lite_adapter/compat/include",
     "$MMS_ROOT/common/include",
     "$MMS_ROOT/utils/include",
     "$MMS_ROOT/interfaces/innerkits",
@@ -90,13 +90,13 @@ if (defined(ohos_lite)) {
 
     sources = [
       # --- platform ports (new lite code) ---
-      "$MMS_ROOT/lite/port/mms_ffrt_lite.cpp",
-      "$MMS_ROOT/lite/port/mms_event_subscriber_lite.cpp",
-      "$MMS_ROOT/lite/port/mms_auth_lite.cpp",
-      "$MMS_ROOT/lite/port/mms_sha256_lite.cpp",
-      "$MMS_ROOT/lite/port/common_utils_lite.cpp",
-      "$MMS_ROOT/lite/port/mms_wifi_event_lite.cpp",
-      "$MMS_ROOT/lite/port/model_xml_parser_lite.cpp",
+      "$MMS_ROOT/lite_adapter/port/mms_ffrt_lite.cpp",
+      "$MMS_ROOT/lite_adapter/port/mms_event_subscriber_lite.cpp",
+      "$MMS_ROOT/lite_adapter/port/mms_auth_lite.cpp",
+      "$MMS_ROOT/lite_adapter/port/mms_sha256_lite.cpp",
+      "$MMS_ROOT/lite_adapter/port/common_utils_lite.cpp",
+      "$MMS_ROOT/lite_adapter/port/mms_wifi_event_lite.cpp",
+      "$MMS_ROOT/lite_adapter/port/model_xml_parser_lite.cpp",
 
       # --- reused unchanged sources ---
       "$MMS_ROOT/utils/src/file_utils.cpp",
@@ -155,13 +155,13 @@ if (defined(ohos_lite)) {
     configs += [ ":mms_lite_config" ]
     configs += [ ":mms_lite_cpp17" ]
     include_dirs = mms_lite_common_include + mms_lite_ipc_include + [
-                    "$MMS_ROOT/lite/client",
-                    "$MMS_ROOT/lite/ipc",
+                    "$MMS_ROOT/lite_adapter/client",
+                    "$MMS_ROOT/lite_adapter/ipc",
                   ]
 
     sources = [
-      "$MMS_ROOT/lite/client/mms_model_status_callback_lite.cpp",
-      "$MMS_ROOT/lite/client/mms_client_lite.cpp",
+      "$MMS_ROOT/lite_adapter/client/mms_model_status_callback_lite.cpp",
+      "$MMS_ROOT/lite_adapter/client/mms_client_lite.cpp",
     ]
 
     deps = mms_lite_runtime_deps
@@ -176,11 +176,11 @@ if (defined(ohos_lite)) {
     configs += [ ":mms_lite_config" ]
     configs += [ ":mms_lite_cpp17" ]
     include_dirs = mms_lite_common_include + mms_lite_ipc_include + [
-                    "$MMS_ROOT/lite/client",
-                    "$MMS_ROOT/lite/ipc",
+                    "$MMS_ROOT/lite_adapter/client",
+                    "$MMS_ROOT/lite_adapter/ipc",
                   ]
 
-    sources = [ "$MMS_ROOT/lite/client/mms_client_test.cpp" ]
+    sources = [ "$MMS_ROOT/lite_adapter/client/mms_client_test.cpp" ]
 
     deps = [
       ":mms_client_lite",
@@ -200,15 +200,15 @@ if (defined(ohos_lite)) {
     # exported by the deps below; samgr registry/samgr kit roots are
     # needed for the samgr_lite C service macros.
     include_dirs = mms_lite_common_include + mms_lite_ipc_include + [
-                    "$MMS_ROOT/lite/ipc",
-                    "$MMS_ROOT/lite/service",
+                    "$MMS_ROOT/lite_adapter/ipc",
+                    "$MMS_ROOT/lite_adapter/service",
                   ]
 
     sources = [
-      "$MMS_ROOT/lite/ipc/mms_lite_status_callback.cpp",
-      "$MMS_ROOT/lite/service/mms_lite_status_bridge.cpp",
-      "$MMS_ROOT/lite/service/mms_lite_server_handler.cpp",
-      "$MMS_ROOT/lite/service/dcas_lite_main.cpp",
+      "$MMS_ROOT/lite_adapter/ipc/mms_lite_status_callback.cpp",
+      "$MMS_ROOT/lite_adapter/service/mms_lite_status_bridge.cpp",
+      "$MMS_ROOT/lite_adapter/service/mms_lite_server_handler.cpp",
+      "$MMS_ROOT/lite_adapter/service/dcas_lite_main.cpp",
     ]
 
     deps = [

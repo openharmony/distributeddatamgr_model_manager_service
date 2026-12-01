@@ -54,7 +54,7 @@
 │   └── innerkits             # 原生客户端接口（MMSClient）
 ├── client                     # 模型管理客户端实现
 ├── services                   # 模型管理 SA 服务实现与 IPC 接口
-├── lite                       # 小系统（liteos_a）构建与适配层
+├── lite_adapter                # 小系统（liteos_a）构建与适配层
 ├── test                       # 单元测试、模糊测试与下载示例
 │   ├── demo                   # 下载调用示例
 │   ├── unittest               # 单元测试

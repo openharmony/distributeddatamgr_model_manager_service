@@ -40,7 +40,7 @@ static bool g_coreInited = false;
 // Forward declaration of the bridge accessor (defined in status bridge .cpp).
 sptr<IModelStatusCallback> MmsLiteGetStatusCallback();
 
-// Defined in lite/port/mms_wifi_event_lite.cpp; registers the Wi-Fi SDK
+// Defined in lite_adapter/port/mms_wifi_event_lite.cpp; registers the Wi-Fi SDK
 // connection-state callback that feeds MmsCommonEventManager.
 void MmsRegisterWifiEventListener();
 

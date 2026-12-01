@@ -12,16 +12,16 @@
    下载链路等通用 `.cpp` 不复制、不 fork，liteos_a 直接编译同一份源码。
 2. **平台差异通过"同名头垫片 + 替换实现"隔离**：liteos_a 缺失的标准系统库（ffrt、
    Preferences、ipc_core、c_utils、OpenSSL、Common Event、DataShare 等）由
-   `lite/compat`（同名头）和 `lite/port`（替换实现）承接，业务源码无需修改。
+   `lite_adapter/compat`（同名头）和 `lite_adapter/port`（替换实现）承接，业务源码无需修改。
 3. **形态外壳完全隔离**：服务进程注册、跨进程 IPC 的编解码与服务端/客户端放在
-   `lite/service`、`lite/ipc`、`lite/client`，L2 仍走自己的 `services/`、`client/`。
+   `lite_adapter/service`、`lite_adapter/ipc`、`lite_adapter/client`，L2 仍走自己的 `services/`、`client/`。
 4. **构建期选择**：所有既有 `BUILD.gn` 仅加 `if (defined(ohos_lite))` 形态守卫，
    L2 构建逻辑与行为不变。
 
 ## 2. 目录结构
 
 ```
-lite/
+lite_adapter/
 ├── BUILD.gn                 # liteos_a 全部 target（core / service / client / test / 云配置）
 ├── compat/include/          # ① 同名头垫片：顶替 L2 标准系统头
 │   ├── errors.h             #    ErrCode / ErrCodeOffset / 子系统号
@@ -65,7 +65,7 @@ lite/
 ```
 
 下载适配器的 liteos_a 实现在**独立仓库**：
-`model_download_adapter/lite/BUILD.gn`，产出同名
+`model_download_adapter/lite_adapter/BUILD.gn`，产出同名
 `libmms_download_adapter.z.so`（libcurl + mbedtls），服务经 dlopen 装载，工厂
 符号（`CreateModelDownloadAdapter`/`DestroyModelDownloadAdapter`）与 ABI 不变。
 
@@ -109,7 +109,7 @@ lite/
 | 日志 | HiLog | printf 垫片 |
 | 系统参数 | sysparam | 真实依赖 init 部件 `libbegetutil`（C++ 包装内部调 C `GetParameter`） |
 | 网络可达性 | wifi_device C++ SDK（WifiDevice::IsConnected） | Wi-Fi SDK 的 lite 实现 `wifi:wifi_sdk`（samgr_lite/ipc_single） |
-| Wi-Fi 连接事件 | Common Event Service | `wifi:wifi_sdk` 的 `RegisterCallBack`/`OnWifiConnectionChanged` 转发（`lite/port/mms_wifi_event_lite.cpp`） |
+| Wi-Fi 连接事件 | Common Event Service | `wifi:wifi_sdk` 的 `RegisterCallBack`/`OnWifiConnectionChanged` 转发（`lite_adapter/port/mms_wifi_event_lite.cpp`） |
 | 公共事件/多用户 | Common Event Service | 事件桩，userId 恒 0 |
 | 鉴权弹窗 | Ability/AccessToken | 鉴权桩，HTTPS 直接放行 |
 | DataShare 设置项 | DataShareHelper | **不使用**（见 §6） |
@@ -121,12 +121,12 @@ lite/
 |---|---|---|
 | 服务注册 | C++ `SystemAbility` + sa_profile | samgr_lite `INHERIT_SERVICE`/`SYSEX_SERVICE_INIT` |
 | IPC 机制 | C++ Binder（IDL 生成 stub/proxy） | `ipc_single` C API（`IClientProxy::Invoke`） |
-| 服务端 | `services/src/model_manager_service.cpp` | `lite/service/*` |
-| 客户端 | `client/src/mms_manager.cpp` | `lite/client/mms_client_lite.cpp` |
+| 服务端 | `services/src/model_manager_service.cpp` | `lite_adapter/service/*` |
+| 客户端 | `client/src/mms_manager.cpp` | `lite_adapter/client/mms_client_lite.cpp` |
 | 回调 | `sptr<IModelStatusCallback>` Binder 死亡通知 | 客户端注册 `SvcIdentity`，服务端 `SendRequest` 反向推送 |
 | 进程模型 | sa_main 宿主 .so | 独立可执行 `dcas_service_lite`（init `start`） |
 
-liteos_a IPC 命令（`lite/ipc/mms_ipc_code.h`）：`CHECK_UPDATE`、
+liteos_a IPC 命令（`lite_adapter/ipc/mms_ipc_code.h`）：`CHECK_UPDATE`、
 `REGISTER/UNREGISTER_STATUS_CALLBACK`、`GET_INSTALL_INFO`、`DOWNLOAD`、
 `PAUSE`、`RESUME`、`CANCEL`，外加服务端→客户端的 `STATUS_CHANGED` 推送。
 `ModelDownloadInfo` 的 8 个字段在 `mms_codec.h` 中与 `IpcIo` 互转。
@@ -157,7 +157,7 @@ L2 区分两个概念：
 - **用户"仅 Wi-Fi 自动下载"开关**（`IsWlanAutoSwitchOn()`，来自 DataShare 设置）。
 
 **liteos_a 不提供、也不查询该开关**：
-- `lite/port/common_utils_lite.cpp::IsWifiConnected()` 直接调用 Wi-Fi SDK
+- `lite_adapter/port/common_utils_lite.cpp::IsWifiConnected()` 直接调用 Wi-Fi SDK
   `OHOS::Wifi::WifiDevice::GetInstance(1120)->IsConnected()`，与 L2 用法一致；
   该 SDK 由 `wifi:wifi_sdk` 提供（标准 wifi 部件在 `ohos_lite` 下的
   `shared_library("wifi_sdk")`，其内部基于 samgr_lite/ipc_single 实现）。
@@ -207,11 +207,11 @@ ZIP 解压与状态回调等**云端 HTTPS 下载/更新闭环能力在 liteos_a
    - `Install()`（插件/整包安装）
    真正实现的只有 HTTPS 所需的 `Download` / `Pause` / `Resume` / `Cancel` /
    `Delete` / `GetUpdateInfo` / `RegisterDownloadCallback`。
-3. **客户端 SDK 鉴权下载入口返回不支持**（`lite/client/mms_client_lite.cpp`）：
+3. **客户端 SDK 鉴权下载入口返回不支持**（`lite_adapter/client/mms_client_lite.cpp`）：
    - `DownloadByCaller()` → `E_MODEL_NOT_SUPPORT`（依赖标准系统 caller/AccessToken）
    - `DownloadByAuth()` → `E_MODEL_NOT_SUPPORT`（依赖鉴权弹窗）
    - 两者方法签名保留，应用代码无需修改即可编译。
-4. **liteos_a IPC 命令面不含插件/HOTA**：服务端 `lite/service` 只暴露
+4. **liteos_a IPC 命令面不含插件/HOTA**：服务端 `lite_adapter/service` 只暴露
    `CHECK_UPDATE / DOWNLOAD / PAUSE / RESUME / CANCEL / GET_INSTALL_INFO /
    状态回调注册`，没有 Install/AutoUpgrade 等命令。
 5. 通用 `.cpp` 中的 PLUGIN/CLOUD_ROM 分支仍被编译（保持 liteos_a/L2 同源、便于维护），
@@ -251,10 +251,10 @@ liteos_a 测试分两层。
 有更新）是无系统依赖的纯 C++，可直接用主机 g++ 编译运行：
 
 ```sh
-bash foundation/distributeddatamgr/model_manager_service/lite/test/host/run_host_tests.sh
+bash foundation/distributeddatamgr/model_manager_service/lite_adapter/test/host/run_host_tests.sh
 ```
 
-脚本编译 `lite/test/host/mms_version_utils_host_test.cpp` 与共享的
+脚本编译 `lite_adapter/test/host/mms_version_utils_host_test.cpp` 与共享的
 `model_version_utils.cpp`，输出每条断言结果并以退出码表示通过与否
 （0 = 全部通过）。当前覆盖 23 项检查：版本解析（大小写 v、短格式、下划线、
 非法输入）、规范化/目录格式、最高版本选择、同 major 更新判定等。

@@ -16,7 +16,7 @@
 // Minimal Parcel/Parcelable shim for lite (liteos_a) builds.
 // It only lets the shared data-type headers (ModelDownloadInfo,
 // MmsModelRuntimeConfig) compile. Cross-process transport on lite uses the
-// ipc_single C serializer (see lite/ipc), not this type.
+// ipc_single C serializer (see lite_adapter/ipc), not this type.
 
 #ifndef MMS_LITE_PARCEL_H
 #define MMS_LITE_PARCEL_H

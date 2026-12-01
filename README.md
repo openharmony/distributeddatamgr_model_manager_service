@@ -54,7 +54,7 @@ Typical usage scenarios of the Model Manager Service:
 │   └── innerkits             # Native client interface (MMSClient)
 ├── client                     # Model manager client implementation
 ├── services                   # MMS SA implementation and IPC interfaces
-├── lite                       # Small-system (liteos_a) build and shims
+├── lite_adapter                # Small-system (liteos_a) build and shims
 ├── test                       # Unit tests, fuzz tests and download samples
 │   ├── demo                   # Download call samples
 │   ├── unittest               # Unit tests

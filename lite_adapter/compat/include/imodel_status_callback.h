@@ -15,7 +15,7 @@
 
 // Lite shim for the IDL-generated IModelStatusCallback interface. It keeps
 // the same OnModelStatusChanged signature used by the business core; the
-// concrete lite IPC proxy/stub is implemented in lite/ipc.
+// concrete lite IPC proxy/stub is implemented in lite_adapter/ipc.
 
 #ifndef OHOS_MODELMANAGERSERVICE_IMODELSTATUSCALLBACK_H
 #define OHOS_MODELMANAGERSERVICE_IMODELSTATUSCALLBACK_H

@@ -74,7 +74,7 @@
         "//foundation/distributeddatamgr/model_manager_service/etc/init:dcas_service.cfg",
         "//foundation/distributeddatamgr/model_manager_service/etc/sa_profile:dcas_service_sa_profile",
         "//foundation/distributeddatamgr/model_manager_service/etc/cloud_config:mms_cloud_server_config",
-        "//foundation/distributeddatamgr/model_manager_service/lite:mms_lite"
+        "//foundation/distributeddatamgr/model_manager_service/lite_adapter:mms_lite"
       ],
       "inner_kits": [
         {
