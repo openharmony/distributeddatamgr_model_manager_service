@@ -159,7 +159,7 @@ import { modelManager } from '@kit.ModelManagerSystemKit';
 | 权限 | 关联接口 |
 |---|---|
 | `ohos.permission.DCAS_OTA_PERMISSION` | `downloadModel`、`checkModelUpdate`、`pauseDownload`、`resumeDownload`、`cancelDownload`、`getInstallModelInfo`、`onModelStatusChange`、`offModelStatusChange`、`reportModelUsage` |
-
+| `ohos.permission.AUTH_MODEL_DOWNLOAD` | `downloadWithAuthorization` |
 
 ### 示例
 

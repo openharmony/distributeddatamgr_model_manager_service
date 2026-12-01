@@ -159,6 +159,7 @@ Model download interfaces are protected by a system permission. Each interface v
 | Permission | Associated interfaces |
 |---|---|
 | `ohos.permission.DCAS_OTA_PERMISSION` | `downloadModel`, `checkModelUpdate`, `pauseDownload`, `resumeDownload`, `cancelDownload`, `getInstallModelInfo`, `onModelStatusChange`, `offModelStatusChange`, `reportModelUsage` |
+| `ohos.permission.AUTH_MODEL_DOWNLOAD` | `downloadWithAuthorization` |
 
 ### Sample
 
