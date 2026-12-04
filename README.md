@@ -275,11 +275,11 @@ The service pulls the support list and resolves packages against this single `se
 
 Trimmable / replaceable scope:
 
-- **Download adapter component**: the default implementation is the `model_download_adapter` component (`libmms_download_adapter.z.so`, placed in a system library directory). It exports the factory symbols `CreateModelDownloadAdapter` / `DestroyModelDownloadAdapter` and implements the unified download interface defined in `interfaces/adapter/i_model_download_adapter.h` (cross-boundary data types are in `interfaces/adapter/model_download_types.h`). To use a private protocol/channel, provide another component producing an SO with the same fixed SONAME and factory ABI; no change to the service core is required. Enablement is determined solely by the SO's presence (loaded when present).
+- **Download adapter component**: the default implementation is the `model_download_adapter` component (`libmms_download_adapter.z.so`, placed in a system library directory, e.g. /system/lib64/). It exports the factory symbols `CreateModelDownloadAdapter` / `DestroyModelDownloadAdapter` and implements the unified download interface defined in `interfaces/adapter/i_model_download_adapter.h` (cross-boundary data types are in `interfaces/adapter/model_download_types.h`). To use a private protocol/channel, provide another component producing an SO with the same fixed SO name and factory ABI; no change to the service is required. Enablement is determined solely by the SO's presence (loaded when present).
 - **Capability trimming**: products that do not need model download may omit the adapter SO. When it is absent the service still starts and only logs a warning, but no concrete download backend is available and download operations return an error.
 - **Extend model config**: new config sources can be added through the unified interface surface under `interfaces/adapter/`. Enums such as `modelType` can be extended as needed, while the ABI contract (the factory symbol strings, directory structure and the `mms_adapter_interface` target) must remain unchanged.
 
-> Note: the service core has no built-in download backend. When the `libmms_download_adapter.z.so` adapter component is not provided (whether or not `use_cloud_config` is set), the device has no online-download capability and can only use preinstalled models.
+> Note: the model manager service has no built-in download backend. When the `libmms_download_adapter.z.so` adapter component is not provided (whether or not `use_cloud_config` is set), the device has no online-download capability and can only use preinstalled models.
 
 ## Constraints and Limitations
 
@@ -306,7 +306,6 @@ hilog | grep model_manager_service
 
 **Distributed Data Management Subsystem**
 
-- [distributeddatamgr_model_manager_service](https://gitcode.com/openharmony-sig/distributeddatamgr_model_manager_service)
 - [model_download_adapter](https://gitcode.com/openharmony-sig/distributeddatamgr_model_download_adapter)
 
 **Model Repository**
