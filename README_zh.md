@@ -273,11 +273,11 @@ async function updateFlow(): Promise<void> {
 
 可裁剪 / 可替换的改动范围：
 
-- **下载适配部件**：默认实现为 `model_download_adapter` 部件（`libmms_download_adapter.z.so`，置于系统库目录），经工厂符号 `CreateModelDownloadAdapter` / `DestroyModelDownloadAdapter` 导出，实现 `interfaces/adapter/i_model_download_adapter.h` 定义的统一下载接口（跨边界数据类型见 `interfaces/adapter/model_download_types.h`）。如需使用私有协议/私有通道，可由另一个部件产出同名固定 SONAME、相同工厂 ABI 的 SO 接管，服务核心无需改动。是否启用仅取决于该 SO 是否存在（存在即加载）。
+- **下载适配部件**：默认实现为 `model_download_adapter` 部件（`libmms_download_adapter.z.so`，置于系统库目录，如 /system/lib64/），经工厂符号 `CreateModelDownloadAdapter` / `DestroyModelDownloadAdapter` 导出，实现 `interfaces/adapter/i_model_download_adapter.h` 定义的统一下载接口（跨边界数据类型见 `interfaces/adapter/model_download_types.h`）。如需使用私有协议/私有通道，可由另一个部件产出同名固定 SO名称、相同工厂 ABI 的 SO 接管，服务无需改动。是否启用仅取决于该 SO 是否存在（存在即加载）。
 - **能力裁剪**：不需要模型下载的产品可不提供适配 SO；SO 缺失时服务仍可启动，仅打印告警，但无具体下载后端可用，下载类操作返回错误。
 - **扩展模型配置**：可在 `interfaces/adapter/` 的统一接口面新增配置来源；`modelType` 等枚举可按需扩展，但须同步保持 ABI 契约（工厂符号串、目录结构、`mms_adapter_interface` target）不变。
 
-> 注意：服务核心不内置下载后端。当未提供 `libmms_download_adapter.z.so` 适配部件时（无论 `use_cloud_config` 取值如何），设备均无联网下载能力，只能使用预装模型。
+> 注意：模型管理服务不内置下载后端。当未提供 `libmms_download_adapter.z.so` 适配部件时（无论 `use_cloud_config` 取值如何），设备均无联网下载能力，只能使用预装模型。
 
 ## 约束与限制
 
@@ -303,7 +303,6 @@ hilog | grep model_manager_service
 
 **分布式数据管理子系统**
 
-- [distributeddatamgr_model_manager_service](https://gitcode.com/openharmony-sig/distributeddatamgr_model_manager_service)
 - [model_download_adapter](https://gitcode.com/openharmony-sig/distributeddatamgr_model_download_adapter)
 
 **模型仓库**
