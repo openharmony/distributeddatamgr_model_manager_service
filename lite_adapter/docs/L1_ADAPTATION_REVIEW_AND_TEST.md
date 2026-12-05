@@ -182,7 +182,7 @@ git diff 074d909^ 074d909 -- '*.cpp' '*.h' | grep -v "^+++\|^---"  # 业务 .cpp
   `start dcas_service_lite`。
 
 > 该产品存在与本组件无关的预存问题：`ai` 子系统的 `libasr_keyword_spotting.so`
-> 缺闭源库 `-lnnie/-lmpi`，整镜像构建会失败。本地验证时可临时在 config.json
+> 缺依赖库 `-lnnie/-lmpi`，整镜像构建会失败。本地验证时可临时在 config.json
 > 移除 `"ai"` 子系统（验证后还原）。
 
 ### 3.2 编译
@@ -190,7 +190,7 @@ git diff 074d909^ 074d909 -- '*.cpp' '*.h' | grep -v "^+++\|^---"  # 业务 .cpp
 ```bash
 # 组件三端 + 云配置
 ./build.sh --product-name ipcamera_hispark_taurus --build-target mms_lite
-# 完整镜像（若命中 ai 闭源问题先按上面临时移除 ai）
+# 完整镜像（若命中 ai 依赖库缺失问题先按上面临时移除 ai）
 ./build.sh --product-name ipcamera_hispark_taurus
 ```
 
