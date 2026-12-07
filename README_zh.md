@@ -154,13 +154,11 @@ import { modelManager } from '@kit.ModelManagerSystemKit';
 
 ### 接口与权限
 
-模型下载相关接口受系统权限保护，服务端在执行前会校验调用方 token 是否持有对应权限，是否是系统应用、系统服务：
+模型下载、查询、暂停、取消等相关接口受系统权限保护，服务端在执行前会校验调用方 token 是否持有对应权限，是否是系统应用或系统服务：
 
 | 权限 | 关联接口 |
 |---|---|
 | `ohos.permission.AUTH_MODEL_DOWNLOAD` | `downloadModel`、`checkModelUpdate`、`pauseDownload`、`resumeDownload`、`cancelDownload`、`getInstallModelInfo`、`onModelStatusChange`、`offModelStatusChange`、`reportModelUsage`、`downloadWithAuthorization` |
-
-> `ohos.permission.AUTH_MODEL_DOWNLOAD` ：系统预授权的system_basic权限，系统应用和系统服务配置该后，可调用模型管理的下载、查询更新、暂停，取消等接口。
 
 
 ### 示例

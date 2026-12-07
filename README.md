@@ -160,8 +160,6 @@ Model download interfaces are protected by system permissions. Before executing,
 |---|---|
 | `ohos.permission.AUTH_MODEL_DOWNLOAD` | `downloadModel`, `checkModelUpdate`, `pauseDownload`, `resumeDownload`, `cancelDownload`, `getInstallModelInfo`, `onModelStatusChange`, `offModelStatusChange`, `reportModelUsage`, `downloadWithAuthorization` |
 
-> `ohos.permission.AUTH_MODEL_DOWNLOAD`: a system_basic permission pre-authorized by the system. Once configured by a system application or system service, it allows calling the model management interfaces such as download, update check, pause, and cancel.
-
 ### Sample
 
 End-to-end ArkTS flow for a system application (subscribe status → query install info → check update and download → download control):
