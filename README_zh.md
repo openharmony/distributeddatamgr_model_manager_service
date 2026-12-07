@@ -158,11 +158,9 @@ import { modelManager } from '@kit.ModelManagerSystemKit';
 
 | 权限 | 关联接口 |
 |---|---|
-| `ohos.permission.DCAS_OTA_PERMISSION` | `downloadModel`、`checkModelUpdate`、`pauseDownload`、`resumeDownload`、`cancelDownload`、`getInstallModelInfo`、`onModelStatusChange`、`offModelStatusChange`、`reportModelUsage` |
-| `ohos.permission.AUTH_MODEL_DOWNLOAD` | `downloadWithAuthorization` |
+| `ohos.permission.AUTH_MODEL_DOWNLOAD` | `downloadModel`、`checkModelUpdate`、`pauseDownload`、`resumeDownload`、`cancelDownload`、`getInstallModelInfo`、`onModelStatusChange`、`offModelStatusChange`、`reportModelUsage`、`downloadWithAuthorization` |
 
-> `ohos.permission.DCAS_OTA_PERMISSION` ：系统预授权，配置该权限后，系统应用可以调用模型管理的下载、暂停、取消、注册等基础接口。
-> `ohos.permission.AUTH_MODEL_DOWNLOAD` ：系统预授权，配置该权限后，系统应用主动弹框提示用户流量下载，用户同意后可通过 `downloadWithAuthorization` 触发流量下载。
+> `ohos.permission.AUTH_MODEL_DOWNLOAD` ：系统预授权的system_basic权限，系统应用和系统服务配置该后，可调用模型管理的下载、查询更新、暂停，取消等接口。
 
 
 ### 示例

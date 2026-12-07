@@ -158,11 +158,9 @@ Model download interfaces are protected by system permissions. Before executing,
 
 | Permission | Associated interfaces |
 |---|---|
-| `ohos.permission.DCAS_OTA_PERMISSION` | `downloadModel`, `checkModelUpdate`, `pauseDownload`, `resumeDownload`, `cancelDownload`, `getInstallModelInfo`, `onModelStatusChange`, `offModelStatusChange`, `reportModelUsage` |
-| `ohos.permission.AUTH_MODEL_DOWNLOAD` | `downloadWithAuthorization` |
+| `ohos.permission.AUTH_MODEL_DOWNLOAD` | `downloadModel`, `checkModelUpdate`, `pauseDownload`, `resumeDownload`, `cancelDownload`, `getInstallModelInfo`, `onModelStatusChange`, `offModelStatusChange`, `reportModelUsage`, `downloadWithAuthorization` |
 
-> `ohos.permission.DCAS_OTA_PERMISSION`: system pre-authorization. With this permission configured, a system application can call the basic model management interfaces such as download, pause, cancel, and status subscription.
-> `ohos.permission.AUTH_MODEL_DOWNLOAD`: system pre-authorization. With this permission configured, the system application proactively shows a dialog prompting the user to download over mobile data, and after the user consents, `downloadWithAuthorization` can be called to trigger the download.
+> `ohos.permission.AUTH_MODEL_DOWNLOAD`: a system_basic permission pre-authorized by the system. Once configured by a system application or system service, it allows calling the model management interfaces such as download, update check, pause, and cancel.
 
 ### Sample
 
