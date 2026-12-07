@@ -161,6 +161,8 @@ Model download interfaces are protected by a system permission. Each interface v
 | `ohos.permission.DCAS_OTA_PERMISSION` | `downloadModel`, `checkModelUpdate`, `pauseDownload`, `resumeDownload`, `cancelDownload`, `getInstallModelInfo`, `onModelStatusChange`, `offModelStatusChange`, `reportModelUsage` |
 | `ohos.permission.AUTH_MODEL_DOWNLOAD` | `downloadWithAuthorization` |
 
+`ohos.permission.AUTH_MODEL_DOWNLOAD` is used for authorized mobile-data download: once this permission is configured, the system application shows a dialog prompting the user to download over mobile data, and after the user consents, `downloadWithAuthorization` can be called to trigger the download.
+
 ### Sample
 
 End-to-end ArkTS flow for a system application (subscribe status → query install info → check update and download → download control):

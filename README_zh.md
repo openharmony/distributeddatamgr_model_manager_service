@@ -161,6 +161,8 @@ import { modelManager } from '@kit.ModelManagerSystemKit';
 | `ohos.permission.DCAS_OTA_PERMISSION` | `downloadModel`、`checkModelUpdate`、`pauseDownload`、`resumeDownload`、`cancelDownload`、`getInstallModelInfo`、`onModelStatusChange`、`offModelStatusChange`、`reportModelUsage` |
 | `ohos.permission.AUTH_MODEL_DOWNLOAD` | `downloadWithAuthorization` |
 
+`ohos.permission.AUTH_MODEL_DOWNLOAD` 用于流量下载授权：配置该权限后，系统应用弹框提示用户流量下载，用户同意后可通过 `downloadWithAuthorization` 触发流量下载。
+
 ### 示例
 
 系统应用接入模型管理全流程的 ArkTS 示例（订阅状态 → 查询安装信息 → 检查更新并下载 → 下载控制）：
