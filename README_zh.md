@@ -152,14 +152,14 @@ import { modelManager } from '@kit.ModelManagerSystemKit';
 > ArkTS接口详情见文档仓库 [openharmony/docs](https://gitcode.com/openharmony/docs/zh-cn/application-dev/reference/apis-model-manager-system-kit)。
 > 当前已支持的模型可在默认模型仓库 [openharmony-models/MMS_Model_Repository](https://gitcode.com/openharmony-models/MMS_Model_Repository) 中查看，也可在该仓库中新增模型。
 
-### 权限与授权
+### 接口与权限
 
-模型下载相关接口受系统权限保护，服务端在执行前会校验调用方 token 是否持有对应权限：
+模型下载、查询、暂停、取消等相关接口受系统权限保护，服务端在执行前会校验调用方 token 是否持有对应权限，是否是系统应用或系统服务：
 
 | 权限 | 关联接口 |
 |---|---|
-| `ohos.permission.DCAS_OTA_PERMISSION` | `downloadModel`、`checkModelUpdate`、`pauseDownload`、`resumeDownload`、`cancelDownload`、`getInstallModelInfo`、`onModelStatusChange`、`offModelStatusChange`、`reportModelUsage` |
-| `ohos.permission.AUTH_MODEL_DOWNLOAD` | `downloadWithAuthorization` |
+| `ohos.permission.AUTH_MODEL_DOWNLOAD` | `downloadModel`、`checkModelUpdate`、`pauseDownload`、`resumeDownload`、`cancelDownload`、`getInstallModelInfo`、`onModelStatusChange`、`offModelStatusChange`、`reportModelUsage`、`downloadWithAuthorization` |
+
 
 ### 示例
 

@@ -152,14 +152,13 @@ import { modelManager } from '@kit.ModelManagerSystemKit';
 > The ArkTS interface details are documented in [openharmony/docs](https://gitcode.com/openharmony/docs/zh-cn/application-dev/reference/apis-model-manager-system-kit).
 > The supported models can be viewed in the default model repository [openharmony-models/MMS_Model_Repository](https://gitcode.com/openharmony-models/MMS_Model_Repository), and new models can also be added in that repository.
 
-### Permission and Authorization
+### Interfaces and Permissions
 
-Model download interfaces are protected by a system permission. Each interface verifies the calling token's permission before executing:
+Model download interfaces are protected by system permissions. Before executing, the service verifies the calling token's permissions, and whether the caller is a system application or a system service:
 
 | Permission | Associated interfaces |
 |---|---|
-| `ohos.permission.DCAS_OTA_PERMISSION` | `downloadModel`, `checkModelUpdate`, `pauseDownload`, `resumeDownload`, `cancelDownload`, `getInstallModelInfo`, `onModelStatusChange`, `offModelStatusChange`, `reportModelUsage` |
-| `ohos.permission.AUTH_MODEL_DOWNLOAD` | `downloadWithAuthorization` |
+| `ohos.permission.AUTH_MODEL_DOWNLOAD` | `downloadModel`, `checkModelUpdate`, `pauseDownload`, `resumeDownload`, `cancelDownload`, `getInstallModelInfo`, `onModelStatusChange`, `offModelStatusChange`, `reportModelUsage`, `downloadWithAuthorization` |
 
 ### Sample
 
