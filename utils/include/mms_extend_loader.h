@@ -16,8 +16,7 @@
 #ifndef MMS_EXTEND_LOADER_H
 #define MMS_EXTEND_LOADER_H
 
-#include <dlfcn.h>
-#include <string>
+#include <cstdint>
 #include "i_model_download_adapter.h"
 #include "i_model_runtime_adapter.h"
 
@@ -37,13 +36,6 @@ private:
     ~MmsExtendLoader();
     MmsExtendLoader(const MmsExtendLoader&) = delete;
     MmsExtendLoader& operator=(const MmsExtendLoader&) = delete;
-
-    void* LoadSo(const std::string& soPath);
-    void UnloadSo(void*& handle);
-    template<typename T>
-    T* CreateExtend(void* handle, const char* symbolName, const char* extendName);
-
-    void* extendHandle_ = nullptr;
 
     IModelDownloadAdapter* downloadAdapter_ = nullptr;
     IModelRuntimeExtend* runtimeExtend_ = nullptr;

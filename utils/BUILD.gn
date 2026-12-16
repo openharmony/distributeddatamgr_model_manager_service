@@ -95,6 +95,7 @@ config("mms_utils_config") {
     "${mms_interfaces_path}/innerkits",
     "${mms_interfaces_path}/adapter",
     "${mms_framework_path}/common/include",
+    "${mms_frameworks_native_path}/model_download_adapter/include",
   ]
 }
 
@@ -126,6 +127,8 @@ ohos_shared_library("mms_utils") {
     "${mms_utils_path}/src/mms_scheduled_timer.cpp",
     "${mms_utils_path}/src/mms_timer_info.cpp",
     "${mms_framework_path}/common/src/mms_event_subscriber.cpp",
+    "${mms_frameworks_native_path}/model_download_adapter/src/adapter_factory.cpp",
+    "${mms_frameworks_native_path}/model_download_adapter/src/http_download_adapter.cpp",
   ]
 
   public_configs = [ ":mms_utils_config" ]
@@ -150,6 +153,7 @@ ohos_shared_library("mms_utils") {
     "openssl:libcrypto_shared",
     "time_service:time_client",
     "ability_runtime:wantagent_innerkits",
+    "curl:curl_shared",
   ]
 
   subsystem_name = "distributeddatamgr"
