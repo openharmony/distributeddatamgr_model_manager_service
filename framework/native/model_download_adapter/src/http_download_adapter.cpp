@@ -16,10 +16,12 @@
 #include "http_download_adapter.h"
 
 #include <algorithm>
+#include <array>
 #include <cerrno>
 #include <cstdio>
 #include <cstring>
 #include <fstream>
+#include <memory>
 #include <sys/stat.h>
 
 #include <curl/curl.h>
@@ -66,15 +68,17 @@ size_t BodyWriteCallback(char *data, size_t size, size_t nmemb, void *userData)
 
 // Picks the next queue of the pool in round-robin order. Live transfers hold
 // consecutive indices, so they never share a queue and stay parallel.
-// ffrt::queue is neither copyable nor movable, which rules out std::vector;
-// the pool is therefore three independent static objects behind a pointer
-// array (function-local statics initialize thread-safely on first call).
+// ffrt::queue is neither copyable nor movable, so the pool is stored as an
+// array of unique_ptr and initialized lazily on first call.
 ffrt::queue &PickDownloadQueue()
 {
-    static ffrt::queue queue0(MMS_HTTP_QUEUE_NAMES[0]);
-    static ffrt::queue queue1(MMS_HTTP_QUEUE_NAMES[1]);
-    static ffrt::queue queue2(MMS_HTTP_QUEUE_NAMES[2]);
-    static ffrt::queue *const downloadQueues[MAX_CONCURRENT_TRANSFERS] = {&queue0, &queue1, &queue2};
+    static std::array<std::unique_ptr<ffrt::queue>, MAX_CONCURRENT_TRANSFERS> downloadQueues = [] {
+        std::array<std::unique_ptr<ffrt::queue>, MAX_CONCURRENT_TRANSFERS> queues;
+        for (int32_t i = 0; i < MAX_CONCURRENT_TRANSFERS; ++i) {
+            queues[i] = std::make_unique<ffrt::queue>(MMS_HTTP_QUEUE_NAMES[i]);
+        }
+        return queues;
+    }();
     static std::atomic<size_t> queueIndex{0};
     return *downloadQueues[queueIndex.fetch_add(1, std::memory_order_relaxed) %
         static_cast<size_t>(MAX_CONCURRENT_TRANSFERS)];
