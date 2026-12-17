@@ -21,213 +21,203 @@ if (defined(ohos_lite)) {
   group("mms_client_idl") {
   }
 } else {
+  import("//build/config/components/idl_tool/idl.gni")
+  import("//build/ohos.gni")
+  import("../model_manager_service.gni")
 
-import("//build/config/components/idl_tool/idl.gni")
-import("//build/ohos.gni")
-import("../model_manager_service.gni")
-
-idl_gen_interface("mms_idl_interface") {
-  sources = [
-    "interface/IModelManagerService.idl",
-  ]
-  sources_callback = [
-    "IModelStatusCallback.idl",
-    "IAuthResultCallback.idl",
-  ]
-  sources_common = []
-  log_domainid = "0xD001660"
-  log_tag = "MMS-IDL"
-}
-
-config("mms_config") {
-  visibility = [ ":*" ]
-  include_dirs = [
-    "include",
-    "${mms_interfaces_path}/innerkits",
-    "${target_gen_dir}",
-  ]
-}
-
-ohos_source_set("mms_service_idl") {
-  branch_protector_ret = "pac_ret"
-  sanitize = {
-    ubsan = true
-    boundary_sanitize = true
-    cfi = true
-    cfi_cross_dso = true
-    debug = false
-  }
-
-  public_configs = [ ":mms_config" ]
-  _output_values = get_target_outputs(":mms_idl_interface")
-
-  sources = []
-  sources += filter_include(_output_values, [ "*model_status_callback_proxy.cpp" ])
-  sources += filter_include(_output_values, [ "*model_status_callback_stub.cpp" ])
-
-  include_dirs = [
-    "${mms_utils_path}/include",
-    "${mms_common_path}/include",
-  ]
-
-  deps = [
-    ":mms_idl_interface",
-  ]
-
-  external_deps = [
-    "c_utils:utils",
-    "ipc:ipc_core",
-    "hilog:libhilog",
-  ]
-
-  subsystem_name = "distributeddatamgr"
-  part_name = "model_manager_service"
-}
-
-
-ohos_shared_library("mms_service") {
-  output_name = "mms_service"
-  branch_protector_ret = "pac_ret"
-  sanitize = {
-    ubsan = true
-    boundary_sanitize = true
-    cfi = true
-    cfi_cross_dso = true
-    debug = false
-  }
-
-  cflags_cc = [
-    "-fvisibility=hidden",
-    "-fvisibility-inlines-hidden",
-    "-Oz",
-    "-fdata-sections",
-    "-ffunction-sections",
-    "-fno-asynchronous-unwind-tables",
-    "-fno-unwind-tables",
-  ]
-
-  sources = [
-    "${mms_service_path}/src/model_manager_service.cpp",
-    "${mms_service_path}/src/service_callback_manager.cpp",
-    "${mms_service_path}/src/auth_result_callback.cpp",
-    "${mms_frameworks_native_path}/model_utils/src/model_xml_parser.cpp",
-    "${mms_frameworks_native_path}/model_manager/src/model_file_manager.cpp",
-    "${mms_frameworks_native_path}/model_manager/src/model_status_manager.cpp",
-    "${mms_frameworks_native_path}/model_manager/src/model_download_manager.cpp",
-    "${mms_frameworks_native_path}/model_manager/src/model_config_manager.cpp",
-    "${mms_frameworks_native_path}/model_manager/src/local_config_manager.cpp",
-    "${mms_frameworks_native_path}/model_auth_manager/src/model_auth_manager.cpp",
-    "${mms_frameworks_native_path}/model_auth_manager/src/dialog_connection.cpp",
-  ]
-
-  # use_cloud_config controls only whether the built-in HTTPS cloud config
-  # support-list refresh participates in the build. The concrete HTTP(S)
-  # download implementation now lives in the separate model_download_adapter
-  # component and is loaded at runtime as libmms_download_adapter.z.so.
-  if (use_cloud_config) {
-    sources += [
-      "${mms_frameworks_native_path}/model_manager/src/cloud_config_manager.cpp",
+  idl_gen_interface("mms_idl_interface") {
+    sources = [ "interface/IModelManagerService.idl" ]
+    sources_callback = [
+      "IModelStatusCallback.idl",
+      "IAuthResultCallback.idl",
     ]
-    defines = [ "MMS_USE_CLOUD_CONFIG" ]
+    sources_common = []
+    log_domainid = "0xD001660"
+    log_tag = "MMS-IDL"
   }
 
-  include_dirs = [
-    "${mms_common_path}/include",
-    "${mms_service_path}/include",
-    "${mms_utils_path}/include",
-    "${mms_interfaces_path}/innerkits",
-    "${mms_interfaces_path}/adapter",
-    "${mms_frameworks_native_path}/model_manager/include",
-    "${mms_frameworks_native_path}/model_utils/include",
-    "${mms_frameworks_native_path}/model_auth_manager/include",
-    "${mms_framework_path}/common/include",
-    "${target_gen_dir}",
-  ]
-
-  deps = [
-    ":mms_service_idl",
-    "${mms_interfaces_path}/adapter:mms_adapter_interface",
-    "${mms_utils_path}:mms_utils",
-    "${mms_utils_path}:mms_common",
-  ]
-
-  external_deps = [
-    "ability_base:want",
-    "ability_runtime:ability_manager",
-    "ability_runtime:ability_connect_callback_stub",
-    "window_manager:libwm_lite",
-    "c_utils:utils",
-    "ipc:ipc_core",
-    "hilog:libhilog",
-    "access_token:libaccesstoken_sdk",
-    "safwk:system_ability_fwk",
-    "samgr:samgr_proxy",
-    "ffrt:libffrt",
-    "zlib:shared_libz",
-    "openssl:libcrypto_shared",
-    "common_event_service:cesfwk_innerkits",
-    "preferences:native_preferences",
-    "cJSON:cjson",
-    "libxml2:libxml2",
-    "time_service:time_client",
-    "wifi:wifi_sdk",
-  ]
-
-  # libcurl is used by the HTTPS cloud config support-list refresh.
-  if (use_cloud_config) {
-    external_deps += [ "curl:curl_shared" ]
+  config("mms_config") {
+    visibility = [ ":*" ]
+    include_dirs = [
+      "include",
+      "${mms_interfaces_path}/innerkits",
+      "${target_gen_dir}",
+    ]
   }
 
-  configs = [
-    ":mms_config",
-  ]
+  ohos_source_set("mms_service_idl") {
+    branch_protector_ret = "pac_ret"
+    sanitize = {
+      ubsan = true
+      boundary_sanitize = true
+      cfi = true
+      cfi_cross_dso = true
+      debug = false
+    }
 
-  public_configs = [ ":mms_idl_config" ]
+    public_configs = [ ":mms_config" ]
+    _output_values = get_target_outputs(":mms_idl_interface")
 
-  subsystem_name = "distributeddatamgr"
-  part_name = "model_manager_service"
-}
+    sources = []
+    sources +=
+        filter_include(_output_values, [ "*model_status_callback_proxy.cpp" ])
+    sources +=
+        filter_include(_output_values, [ "*model_status_callback_stub.cpp" ])
 
-ohos_source_set("mms_client_idl") {
-  branch_protector_ret = "pac_ret"
-  sanitize = {
-    ubsan = true
-    boundary_sanitize = true
-    cfi = true
-    cfi_cross_dso = true
-    debug = false
+    include_dirs = [
+      "${mms_utils_path}/include",
+      "${mms_common_path}/include",
+    ]
+
+    deps = [ ":mms_idl_interface" ]
+
+    external_deps = [
+      "c_utils:utils",
+      "hilog:libhilog",
+      "ipc:ipc_core",
+    ]
+
+    subsystem_name = "distributeddatamgr"
+    part_name = "model_manager_service"
   }
 
-  public_configs = [ ":mms_config" ]
-  _output_values = get_target_outputs(":mms_idl_interface")
+  ohos_shared_library("mms_service") {
+    output_name = "mms_service"
+    branch_protector_ret = "pac_ret"
+    sanitize = {
+      ubsan = true
+      boundary_sanitize = true
+      cfi = true
+      cfi_cross_dso = true
+      debug = false
+    }
 
-  sources = []
-  sources += filter_include(_output_values, [ "*model_manager_service_proxy.cpp" ])
-  sources += filter_include(_output_values, [ "*model_status_callback_stub.cpp" ])
+    cflags_cc = [
+      "-fvisibility=hidden",
+      "-fvisibility-inlines-hidden",
+      "-Oz",
+      "-fdata-sections",
+      "-ffunction-sections",
+      "-fno-asynchronous-unwind-tables",
+      "-fno-unwind-tables",
+    ]
 
-  include_dirs = [
-    "${mms_utils_path}/include",
-  ]
+    sources = [
+      "${mms_frameworks_native_path}/model_auth_manager/src/dialog_connection.cpp",
+      "${mms_frameworks_native_path}/model_auth_manager/src/model_auth_manager.cpp",
+      "${mms_frameworks_native_path}/model_manager/src/local_config_manager.cpp",
+      "${mms_frameworks_native_path}/model_manager/src/model_config_manager.cpp",
+      "${mms_frameworks_native_path}/model_manager/src/model_download_manager.cpp",
+      "${mms_frameworks_native_path}/model_manager/src/model_file_manager.cpp",
+      "${mms_frameworks_native_path}/model_manager/src/model_status_manager.cpp",
+      "${mms_frameworks_native_path}/model_utils/src/model_xml_parser.cpp",
+      "${mms_service_path}/src/auth_result_callback.cpp",
+      "${mms_service_path}/src/model_manager_service.cpp",
+      "${mms_service_path}/src/service_callback_manager.cpp",
+    ]
 
-  deps = [
-    ":mms_idl_interface",
-  ]
-  external_deps = [
-    "c_utils:utils",
-    "ipc:ipc_core",
-    "hilog:libhilog",
-  ]
+    # use_cloud_config controls only whether the built-in HTTPS cloud config
+    # support-list refresh participates in the build. The concrete HTTP(S)
+    # download implementation now lives in the separate model_download_adapter
+    # component and is loaded at runtime as libmms_download_adapter.z.so.
+    if (use_cloud_config) {
+      sources += [ "${mms_frameworks_native_path}/model_manager/src/cloud_config_manager.cpp" ]
+      defines = [ "MMS_USE_CLOUD_CONFIG" ]
+    }
 
-  subsystem_name = "distributeddatamgr"
-  part_name = "model_manager_service"
-}
+    include_dirs = [
+      "${mms_common_path}/include",
+      "${mms_service_path}/include",
+      "${mms_utils_path}/include",
+      "${mms_interfaces_path}/innerkits",
+      "${mms_interfaces_path}/adapter",
+      "${mms_frameworks_native_path}/model_manager/include",
+      "${mms_frameworks_native_path}/model_utils/include",
+      "${mms_frameworks_native_path}/model_auth_manager/include",
+      "${mms_framework_path}/common/include",
+      "${target_gen_dir}",
+    ]
 
-config("mms_idl_config") {
-  include_dirs = [
-    "${target_gen_dir}",
-    "${mms_common_path}/include",
-    "${mms_interfaces_path}/innerkits",
-    "${mms_utils_path}/include",
-  ]
-}
+    deps = [
+      ":mms_service_idl",
+      "${mms_interfaces_path}/adapter:mms_adapter_interface",
+      "${mms_utils_path}:mms_common",
+      "${mms_utils_path}:mms_utils",
+    ]
+
+    external_deps = [
+      "ability_base:want",
+      "ability_runtime:ability_connect_callback_stub",
+      "ability_runtime:ability_manager",
+      "access_token:libaccesstoken_sdk",
+      "cJSON:cjson",
+      "c_utils:utils",
+      "common_event_service:cesfwk_innerkits",
+      "ffrt:libffrt",
+      "hilog:libhilog",
+      "ipc:ipc_core",
+      "libxml2:libxml2",
+      "openssl:libcrypto_shared",
+      "preferences:native_preferences",
+      "safwk:system_ability_fwk",
+      "samgr:samgr_proxy",
+      "time_service:time_client",
+      "wifi:wifi_sdk",
+      "window_manager:libwm_lite",
+      "zlib:shared_libz",
+    ]
+
+    # libcurl is used by the HTTPS cloud config support-list refresh.
+    if (use_cloud_config) {
+      external_deps += [ "curl:curl_shared" ]
+    }
+
+    configs = [ ":mms_config" ]
+
+    public_configs = [ ":mms_idl_config" ]
+
+    subsystem_name = "distributeddatamgr"
+    part_name = "model_manager_service"
+  }
+
+  ohos_source_set("mms_client_idl") {
+    branch_protector_ret = "pac_ret"
+    sanitize = {
+      ubsan = true
+      boundary_sanitize = true
+      cfi = true
+      cfi_cross_dso = true
+      debug = false
+    }
+
+    public_configs = [ ":mms_config" ]
+    _output_values = get_target_outputs(":mms_idl_interface")
+
+    sources = []
+    sources +=
+        filter_include(_output_values, [ "*model_manager_service_proxy.cpp" ])
+    sources +=
+        filter_include(_output_values, [ "*model_status_callback_stub.cpp" ])
+
+    include_dirs = [ "${mms_utils_path}/include" ]
+
+    deps = [ ":mms_idl_interface" ]
+    external_deps = [
+      "c_utils:utils",
+      "hilog:libhilog",
+      "ipc:ipc_core",
+    ]
+
+    subsystem_name = "distributeddatamgr"
+    part_name = "model_manager_service"
+  }
+
+  config("mms_idl_config") {
+    include_dirs = [
+      "${target_gen_dir}",
+      "${mms_common_path}/include",
+      "${mms_interfaces_path}/innerkits",
+      "${mms_utils_path}/include",
+    ]
+  }
 }  # if (defined(ohos_lite))
