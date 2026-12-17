@@ -17,147 +17,144 @@ if (defined(ohos_lite)) {
   group("mms_utils") {
   }
 } else {
+  import("//build/ohos.gni")
+  import("../model_manager_service.gni")
 
-import("//build/ohos.gni")
-import("../model_manager_service.gni")
+  # ==============================================================================
+  # mms_common: minimal shared utilities. Contains only FFRT timer, file utils,
+  # and samgr utils plus header-only files (mms_logger.h, mms_error_code.h,
+  # common.h).
+  # ==============================================================================
 
-# ==============================================================================
-# mms_common: minimal shared utilities. Contains only FFRT timer, file utils,
-# and samgr utils plus header-only files (mms_logger.h, mms_error_code.h,
-# common.h).
-# ==============================================================================
-
-config("mms_common_config") {
-  visibility = [ "*" ]
-  include_dirs = [
-    "${mms_utils_path}/include",
-    "${mms_common_path}/include",
-    "${mms_interfaces_path}/innerkits",
-    "${mms_interfaces_path}/adapter",
-    "${mms_framework_path}/common/include",
-    "${mms_frameworks_native_path}/model_manager/include",
-    "${mms_frameworks_native_path}/model_utils/include",
-  ]
-}
-
-ohos_shared_library("mms_common") {
-  output_name = "mms_common"
-  branch_protector_ret = "pac_ret"
-  sanitize = {
-    ubsan = true
-    boundary_sanitize = true
-    cfi = true
-    cfi_cross_dso = true
-    debug = false
+  config("mms_common_config") {
+    visibility = [ "*" ]
+    include_dirs = [
+      "${mms_utils_path}/include",
+      "${mms_common_path}/include",
+      "${mms_interfaces_path}/innerkits",
+      "${mms_interfaces_path}/adapter",
+      "${mms_framework_path}/common/include",
+      "${mms_frameworks_native_path}/model_manager/include",
+      "${mms_frameworks_native_path}/model_utils/include",
+    ]
   }
 
-  cflags_cc = [
-    "-Oz",
-    "-fdata-sections",
-    "-ffunction-sections",
-    "-fno-asynchronous-unwind-tables",
-    "-fno-unwind-tables",
-  ]
+  ohos_shared_library("mms_common") {
+    output_name = "mms_common"
+    branch_protector_ret = "pac_ret"
+    sanitize = {
+      ubsan = true
+      boundary_sanitize = true
+      cfi = true
+      cfi_cross_dso = true
+      debug = false
+    }
 
-  sources = [
-    "${mms_utils_path}/src/mms_ffrt.cpp",
-    "${mms_utils_path}/src/file_utils.cpp",
-    "${mms_utils_path}/src/samgr_utils.cpp",
-    "${mms_frameworks_native_path}/model_utils/src/preference_manager.cpp",
-  ]
+    cflags_cc = [
+      "-Oz",
+      "-fdata-sections",
+      "-ffunction-sections",
+      "-fno-asynchronous-unwind-tables",
+      "-fno-unwind-tables",
+    ]
 
-  public_configs = [ ":mms_common_config" ]
+    sources = [
+      "${mms_frameworks_native_path}/model_utils/src/preference_manager.cpp",
+      "${mms_utils_path}/src/file_utils.cpp",
+      "${mms_utils_path}/src/mms_ffrt.cpp",
+      "${mms_utils_path}/src/samgr_utils.cpp",
+    ]
 
-  external_deps = [
-    "c_utils:utils",
-    "hilog:libhilog",
-    "ffrt:libffrt",
-    "ipc:ipc_core",
-    "os_account:os_account_innerkits",
-    "samgr:samgr_proxy",
-    "safwk:system_ability_fwk",
-    "preferences:native_preferences",
-  ]
+    public_configs = [ ":mms_common_config" ]
 
-  subsystem_name = "distributeddatamgr"
-  part_name = "model_manager_service"
-}
+    external_deps = [
+      "c_utils:utils",
+      "ffrt:libffrt",
+      "hilog:libhilog",
+      "ipc:ipc_core",
+      "os_account:os_account_innerkits",
+      "preferences:native_preferences",
+      "safwk:system_ability_fwk",
+      "samgr:samgr_proxy",
+    ]
 
-# ==============================================================================
-# mms_utils: deployment-specific utilities
-# ==============================================================================
-
-config("mms_utils_config") {
-  visibility = [ "*" ]
-  include_dirs = [
-    "${mms_utils_path}/include",
-    "${mms_common_path}/include",
-    "${mms_interfaces_path}/innerkits",
-    "${mms_interfaces_path}/adapter",
-    "${mms_framework_path}/common/include",
-    "${mms_frameworks_native_path}/model_download_adapter/include",
-  ]
-}
-
-ohos_shared_library("mms_utils") {
-  output_name = "mms_utils"
-  branch_protector_ret = "pac_ret"
-  sanitize = {
-    ubsan = true
-    boundary_sanitize = true
-    cfi = true
-    cfi_cross_dso = true
-    debug = false
+    subsystem_name = "distributeddatamgr"
+    part_name = "model_manager_service"
   }
 
-  cflags_cc = [
-    "-Oz",
-    "-fdata-sections",
-    "-ffunction-sections",
-    "-fno-asynchronous-unwind-tables",
-    "-fno-unwind-tables",
-  ]
+  # ==============================================================================
+  # mms_utils: deployment-specific utilities
+  # ==============================================================================
 
-  sources = [
-    "${mms_utils_path}/src/mms_extend_loader.cpp",
-    "${mms_utils_path}/src/mms_sha256_hasher.cpp",
-    "${mms_utils_path}/src/mms_zip_extractor.cpp",
-    "${mms_utils_path}/src/common_utils.cpp",
-    "${mms_utils_path}/src/mms_base_rdb_helper.cpp",
-    "${mms_utils_path}/src/mms_scheduled_timer.cpp",
-    "${mms_utils_path}/src/mms_timer_info.cpp",
-    "${mms_framework_path}/common/src/mms_event_subscriber.cpp",
-    "${mms_frameworks_native_path}/model_utils/src/model_version_utils.cpp",
-    "${mms_frameworks_native_path}/model_download_adapter/src/adapter_factory.cpp",
-    "${mms_frameworks_native_path}/model_download_adapter/src/http_download_adapter.cpp",
-  ]
+  config("mms_utils_config") {
+    visibility = [ "*" ]
+    include_dirs = [
+      "${mms_utils_path}/include",
+      "${mms_common_path}/include",
+      "${mms_interfaces_path}/innerkits",
+      "${mms_interfaces_path}/adapter",
+      "${mms_framework_path}/common/include",
+      "${mms_frameworks_native_path}/model_download_adapter/include",
+    ]
+  }
 
-  public_configs = [ ":mms_utils_config" ]
+  ohos_shared_library("mms_utils") {
+    output_name = "mms_utils"
+    branch_protector_ret = "pac_ret"
+    sanitize = {
+      ubsan = true
+      boundary_sanitize = true
+      cfi = true
+      cfi_cross_dso = true
+      debug = false
+    }
 
-  deps = [
-    ":mms_common",
-  ]
+    cflags_cc = [
+      "-Oz",
+      "-fdata-sections",
+      "-ffunction-sections",
+      "-fno-asynchronous-unwind-tables",
+      "-fno-unwind-tables",
+    ]
 
-  external_deps = [
-    "c_utils:utils",
-    "cJSON:cjson",
-    "ffrt:libffrt",
-    "hilog:libhilog",
-    "ipc:ipc_core",
-    "safwk:system_ability_fwk",
-    "samgr:samgr_proxy",
-    "common_event_service:cesfwk_innerkits",
-    "os_account:os_account_innerkits",
-    "data_share:datashare_consumer",
-    "wifi:wifi_sdk",
-    "zlib:shared_libz",
-    "openssl:libcrypto_shared",
-    "time_service:time_client",
-    "ability_runtime:wantagent_innerkits",
-    "curl:curl_shared",
-  ]
+    sources = [
+      "${mms_framework_path}/common/src/mms_event_subscriber.cpp",
+      "${mms_frameworks_native_path}/model_download_adapter/src/adapter_factory.cpp",
+      "${mms_frameworks_native_path}/model_download_adapter/src/http_download_adapter.cpp",
+      "${mms_frameworks_native_path}/model_utils/src/model_version_utils.cpp",
+      "${mms_utils_path}/src/common_utils.cpp",
+      "${mms_utils_path}/src/mms_base_rdb_helper.cpp",
+      "${mms_utils_path}/src/mms_extend_loader.cpp",
+      "${mms_utils_path}/src/mms_scheduled_timer.cpp",
+      "${mms_utils_path}/src/mms_sha256_hasher.cpp",
+      "${mms_utils_path}/src/mms_timer_info.cpp",
+      "${mms_utils_path}/src/mms_zip_extractor.cpp",
+    ]
 
-  subsystem_name = "distributeddatamgr"
-  part_name = "model_manager_service"
-}
+    public_configs = [ ":mms_utils_config" ]
+
+    deps = [ ":mms_common" ]
+
+    external_deps = [
+      "ability_runtime:wantagent_innerkits",
+      "cJSON:cjson",
+      "c_utils:utils",
+      "common_event_service:cesfwk_innerkits",
+      "curl:curl_shared",
+      "data_share:datashare_consumer",
+      "ffrt:libffrt",
+      "hilog:libhilog",
+      "ipc:ipc_core",
+      "openssl:libcrypto_shared",
+      "os_account:os_account_innerkits",
+      "safwk:system_ability_fwk",
+      "samgr:samgr_proxy",
+      "time_service:time_client",
+      "wifi:wifi_sdk",
+      "zlib:shared_libz",
+    ]
+
+    subsystem_name = "distributeddatamgr"
+    part_name = "model_manager_service"
+  }
 }  # if (defined(ohos_lite))
