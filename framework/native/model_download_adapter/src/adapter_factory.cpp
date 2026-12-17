@@ -18,14 +18,15 @@
 // Factory boundary consumed by the model manager service via MmsExtendLoader.
 // The adapter is now built into mms_utils, but the factory symbols are still
 // used directly by MmsExtendLoader. The symbol names must not change.
-extern "C" __attribute__((visibility("default")))
-OHOS::ModelManagerService::IModelDownloadAdapter *CreateModelDownloadAdapter()
+extern "C"
+__attribute__((visibility("default"))) OHOS::ModelManagerService::IModelDownloadAdapter *CreateModelDownloadAdapter()
 {
     return &OHOS::ModelManagerService::HttpDownloadAdapter::GetInstance();
 }
 
-extern "C" __attribute__((visibility("default")))
-void DestroyModelDownloadAdapter(OHOS::ModelManagerService::IModelDownloadAdapter *adapter)
+extern "C"
+__attribute__((visibility("default"))) void DestroyModelDownloadAdapter(
+    OHOS::ModelManagerService::IModelDownloadAdapter *adapter)
 {
     // HttpDownloadAdapter is a process-lifetime singleton owned by this SO;
     // there is nothing to delete. The pointer must not be freed by the caller.
