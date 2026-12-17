@@ -114,7 +114,6 @@ ohos_shared_library("mms_service") {
     "${mms_frameworks_native_path}/model_manager/src/model_file_manager.cpp",
     "${mms_frameworks_native_path}/model_manager/src/model_status_manager.cpp",
     "${mms_frameworks_native_path}/model_manager/src/model_download_manager.cpp",
-    "${mms_frameworks_native_path}/model_utils/src/model_version_utils.cpp",
     "${mms_frameworks_native_path}/model_manager/src/model_config_manager.cpp",
     "${mms_frameworks_native_path}/model_manager/src/local_config_manager.cpp",
     "${mms_frameworks_native_path}/model_auth_manager/src/model_auth_manager.cpp",

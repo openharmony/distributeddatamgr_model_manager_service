@@ -127,6 +127,7 @@ ohos_shared_library("mms_utils") {
     "${mms_utils_path}/src/mms_scheduled_timer.cpp",
     "${mms_utils_path}/src/mms_timer_info.cpp",
     "${mms_framework_path}/common/src/mms_event_subscriber.cpp",
+    "${mms_frameworks_native_path}/model_utils/src/model_version_utils.cpp",
     "${mms_frameworks_native_path}/model_download_adapter/src/adapter_factory.cpp",
     "${mms_frameworks_native_path}/model_download_adapter/src/http_download_adapter.cpp",
   ]
