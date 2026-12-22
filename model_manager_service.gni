@@ -23,9 +23,8 @@ declare_args() {
 # Build-time switch: when true the HTTPS CloudConfigManager support-list
 # refresh is compiled and the macro MMS_USE_CLOUD_CONFIG is defined. When
 # false only LocalModelConfigManager is compiled. The concrete HTTP(S)
-# download implementation is no longer built here; it lives in the separate
-# model_download_adapter component and is loaded at runtime as
-# libmms_download_adapter.z.so.
+# download implementation is built into mms_utils together with the adapter
+# factory; it is no longer loaded at runtime as a separate SO.
 declare_args() {
   use_cloud_config = true
 }
