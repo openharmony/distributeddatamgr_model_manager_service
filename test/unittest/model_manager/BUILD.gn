@@ -288,6 +288,62 @@ ohos_unittest("MmsModelConfigManagerTest") {
   }
 }
 
+# Atomic write of install_models.json and the updateType round trip. The
+# cloud manager only exists when the cloud config backend is compiled in.
+if (use_cloud_config) {
+  ohos_unittest("CloudConfigManagerTest") {
+    module_out_path = module_output_path
+    cflags_cc = ["-Wno-unused-variable", "-Dprivate=public"]
+    sanitize = {
+      ubsan = true
+      boundary_sanitize = true
+      cfi = true
+      cfi_cross_dso = true
+      debug = false
+    }
+
+    sources = [
+      "cloud_config_manager_test.cpp",
+      "${mms_frameworks_native_path}/model_manager/src/cloud_config_manager.cpp",
+      "${mms_frameworks_native_path}/model_manager/src/model_config_manager.cpp",
+      "${mms_frameworks_native_path}/model_manager/src/local_config_manager.cpp",
+      "${mms_frameworks_native_path}/model_manager/src/model_status_manager.cpp",
+      "${mms_frameworks_native_path}/model_utils/src/model_version_utils.cpp",
+      "${mms_frameworks_native_path}/model_utils/src/preference_manager.cpp",
+      "${mms_utils_path}/src/file_utils.cpp",
+    ]
+    defines = [ "MMS_USE_CLOUD_CONFIG" ]
+    include_dirs = [
+      "${mms_common_path}/include",
+      "${mms_frameworks_native_path}/model_manager/include",
+      "${mms_frameworks_native_path}/model_utils/include",
+      "${mms_interfaces_path}/innerkits",
+      "${mms_utils_path}/include",
+    ]
+
+    deps = [
+      "${mms_utils_path}:mms_utils",
+    ]
+    external_deps = [
+      "ipc:ipc_core",
+      "bounds_checking_function:libsec_static",
+      "cJSON:cjson",
+      "c_utils:utils",
+      "googletest:gtest_main",
+      "hilog:libhilog",
+      "preferences:native_preferences",
+      "init:libbegetutil",
+      "safwk:system_ability_fwk",
+      "samgr:samgr_proxy",
+      "ability_runtime:wantagent_innerkits",
+      "ffrt:libffrt",
+      "time_service:time_client",
+      "wifi:wifi_sdk",
+      "curl:curl_shared",
+    ]
+  }
+}
+
 ohos_unittest("LocalModelConfigManagerTest") {
   module_out_path = module_output_path
   cflags_cc = ["-Wno-unused-variable", "-Dprivate=public"]
@@ -520,6 +576,14 @@ ohos_unittest("ModelDownloadManagerTest") {
     ]
     defines = [ "MMS_USE_CLOUD_CONFIG" ]
   }
+  # Same gate as mms_service (see services/BUILD.gn).
+  if (mms_use_concurrent_download_queue) {
+    if (defined(defines)) {
+      defines += [ "MMS_USE_CONCURRENT_QUEUE" ]
+    } else {
+      defines = [ "MMS_USE_CONCURRENT_QUEUE" ]
+    }
+  }
   include_dirs = [
     "${mms_common_path}/include",
     "${mms_interfaces_path}/innerkits",
@@ -566,6 +630,10 @@ ohos_unittest("ModelDownloadManagerTest") {
 
 ohos_unittest("ModelDownloadManagerMockTest") {
   module_out_path = module_output_path
+  # Same gate as mms_service: the EntryJudge cases exercise the admission logic.
+  if (mms_use_concurrent_download_queue) {
+    defines = [ "MMS_USE_CONCURRENT_QUEUE" ]
+  }
   cflags_cc = [
     "-Wno-unused-variable",
     "-Dprivate=public",
@@ -898,5 +966,8 @@ group("unittest") {
     ":PreferenceManagerTest",
     ":LocalModelConfigManagerTest",
   ]
+  if (use_cloud_config) {
+    deps += [ ":CloudConfigManagerTest" ]
+  }
 }
 }  # if (defined(ohos_lite))

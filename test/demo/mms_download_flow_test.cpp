@@ -134,6 +134,13 @@ public:
     static void Mock(const std::string &process)
     {
         uint64_t mockTokenId = GetNativeTokenIdFromProcess(process);
+        if (mockTokenId == 0) {
+            // Nothing found: either the process does not exist or the dump was
+            // refused because this process already runs under the borrowed
+            // token (mms_download_spec_flow_test.cpp may switch it first).
+            printf("[flow test] token of '%s' not found, keeping the current token\n", process.c_str());
+            return;
+        }
         SetSelfTokenID(mockTokenId);
         printf("[flow test] using token of '%s': %llu\n", process.c_str(),
             static_cast<unsigned long long>(mockTokenId));

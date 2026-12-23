@@ -180,6 +180,33 @@ HWTEST_F(ModelStatusManagerTest, ModelStatusManager007, TestSize.Level1)
 }
 
 /**
+ * @tc.name: ModelStatusManager_DownloadingToInstallFailed_001
+ * @tc.desc: An install-chain failure reported while the model is DOWNLOADING is stored.
+ * @tc.type: FUNC
+ * @tc.require: The install stage of a HTTPS model is entered from DOWNLOADING, so a
+ *   package that fails its SHA-256 (spec EB-5) or its extraction is reported while the
+ *   stored status is DOWNLOADING. INSTALL_FAILED must be a legal target of DOWNLOADING.
+ *   The retry of the copy-based types stays an install retry, so INSTALL_FAILED does
+ *   not lead back to DOWNLOADING in the table.
+ */
+HWTEST_F(ModelStatusManagerTest, ModelStatusManager_DownloadingToInstallFailed_001, TestSize.Level1)
+{
+    const std::string modelName = "status_https_eb5";
+    ASSERT_TRUE(PreferenceManager::GetInstance().InitPreference());
+    ModelStatusManager &manager = ModelStatusManager::GetInstance();
+    ASSERT_EQ(manager.SetModelStatus(modelName, ModelStatus::UNDOWNLOADED),
+        static_cast<int32_t>(MMSError::E_OK));
+    ASSERT_EQ(manager.SetModelStatus(modelName, ModelStatus::DOWNLOADING), static_cast<int32_t>(MMSError::E_OK));
+    EXPECT_EQ(manager.SetModelStatus(modelName, ModelStatus::INSTALL_FAILED), static_cast<int32_t>(MMSError::E_OK));
+    EXPECT_EQ(manager.GetModelStatus(modelName), ModelStatus::INSTALL_FAILED);
+
+    EXPECT_EQ(manager.TransitionTo(ModelStatus::DOWNLOADING, ModelStatus::INSTALL_FAILED),
+        ModelStatus::INSTALL_FAILED);
+    EXPECT_EQ(manager.TransitionTo(ModelStatus::INSTALL_FAILED, ModelStatus::DOWNLOADING),
+        ModelStatus::INSTALL_FAILED);
+}
+
+/**
  * @tc.name: ModelStatusManager008
  * @tc.desc: Test ModelStatus2Str conversion.
  * @tc.type: FUNC

@@ -36,6 +36,7 @@ if (defined(ohos_lite)) {
     "$MMS_ROOT/framework/native/model_manager/include",
     "$MMS_ROOT/framework/native/model_utils/include",
     "$MMS_ROOT/framework/native/model_auth_manager/include",
+    "$MMS_ROOT/framework/native/model_download_adapter/include",
   ]
 
   # Extra headers pulled in by the real Wi-Fi SDK (wifi:wifi_sdk).
@@ -102,6 +103,10 @@ if (defined(ohos_lite)) {
       "$MMS_ROOT/utils/src/file_utils.cpp",
       "$MMS_ROOT/utils/src/mms_zip_extractor.cpp",
       "$MMS_ROOT/utils/src/mms_extend_loader.cpp",
+      # MmsExtendLoader binds the built-in adapter factory symbols directly
+      # (no runtime .so), so the adapter sources must be linked into the core.
+      "$MMS_ROOT/framework/native/model_download_adapter/src/adapter_factory.cpp",
+      "$MMS_ROOT/framework/native/model_download_adapter/src/http_download_adapter.cpp",
       "$MMS_ROOT/framework/native/model_utils/src/preference_manager.cpp",
       "$MMS_ROOT/framework/native/model_utils/src/model_version_utils.cpp",
       "$MMS_ROOT/framework/native/model_manager/src/model_status_manager.cpp",
@@ -114,6 +119,9 @@ if (defined(ohos_lite)) {
 
     defines = [
       "MMS_USE_CLOUD_CONFIG",
+      # Concurrent download queue admission (waiting cap / overload / idempotent
+      # re-submission); the small system always delivers the feature.
+      "MMS_USE_CONCURRENT_QUEUE",
       # Select the lite (samgr_lite/ipc_single) code paths in the Wi-Fi SDK headers.
       "OHOS_ARCH_LITE",
     ]

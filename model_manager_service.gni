@@ -29,6 +29,16 @@ declare_args() {
   use_cloud_config = true
 }
 
+# Build-time switch of the concurrent download queue: waiting-queue cap,
+# synchronous overload rejection (E_NO_MORE_TASKS) and idempotent
+# re-submission in ModelDownloadManager::Download. When true the macro
+# MMS_USE_CONCURRENT_QUEUE is defined for the service and its unit tests.
+# When false the entry keeps the baseline behaviour (unconditional enqueue)
+# and the feature adds no symbol to the image.
+declare_args() {
+  mms_use_concurrent_download_queue = true
+}
+
 mms_root_path = "//foundation/distributeddatamgr/model_manager_service"
 mms_common_path = "${mms_root_path}/common"
 mms_interfaces_path = "${mms_root_path}/interfaces"

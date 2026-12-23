@@ -166,15 +166,16 @@ public:
         return Flush() ? E_OK : E_ERROR;
     }
 
-    bool FlushSync()
+    // Same contract as the platform API: an error code, E_OK on success.
+    int FlushSync()
     {
         std::lock_guard<std::mutex> lock(mutex_);
-        return StoreLocked();
+        return StoreLocked() ? E_OK : E_ERROR;
     }
 
     int Flush()
     {
-        return FlushSync() ? E_OK : E_ERROR;
+        return FlushSync();
     }
 
 private:

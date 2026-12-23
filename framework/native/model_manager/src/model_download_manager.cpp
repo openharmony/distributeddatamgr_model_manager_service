@@ -53,6 +53,14 @@ const std::string CLEANUP_OLD_FILES = "CleanUpOldFiles";
 // Maximum number of download tasks (transfer or install) running at the same
 // time. Further queued tasks wait until a slot is released.
 constexpr int32_t MAX_CONCURRENT_DOWNLOADS = 3;
+#ifdef MMS_USE_CONCURRENT_QUEUE
+// Maximum number of accepted tasks that have not started transferring yet
+// (downloadQueue_ + pendingDownloadQueue_). A request for a model that is not
+// in flight is rejected synchronously with E_NO_MORE_TASKS once this is used up.
+constexpr size_t MAX_WAITING_DOWNLOADS = 2;
+// Hard cap of tasks accepted at the same time: running plus waiting ones.
+constexpr size_t MAX_IN_FLIGHT_DOWNLOADS = static_cast<size_t>(MAX_CONCURRENT_DOWNLOADS) + MAX_WAITING_DOWNLOADS;
+#endif
 
 // Timer names must be unique per running task: several downloads can reach a
 // terminal state at the same moment, and a shared name would make one timer
@@ -88,6 +96,17 @@ bool IsNetworkReady(const ModelConfig &config)
 }
 
 constexpr int32_t CLEANUP_MAX_RETRY = 3;
+
+// Parks a task taken from the download queue in the pending queue. Push keeps
+// the acceptance order number so the task returns to the download queue ahead
+// of tasks accepted later than it; a model that is already pending keeps its
+// earlier position.
+static void ParkTaskInPending(OrderedTaskQueue &pendingQueue, const QueuedTask &task)
+{
+    if (!pendingQueue.Push(task)) {
+        pendingQueue[task.modelName] = task.config;
+    }
+}
 
 // Removes one stale version directory with bounded retries.
 void DeleteOldVersionDir(const fs::path &dirPath)
@@ -279,8 +298,14 @@ void ModelDownloadManager::FlushDownloadAndPendingQueue()
     }
 
     for (const auto &key : keysToMove) {
-        downloadQueue_[key] = pendingDownloadQueue_[key];
-        pendingDownloadQueue_.erase(key);
+        QueuedTask task;
+        // Push keeps the acceptance order number: a pending task accepted
+        // before the tasks already in downloadQueue_ stays ahead of them. A
+        // model that is already in the download queue keeps its position and
+        // takes the pending config.
+        if (pendingDownloadQueue_.Take(key, task) && !downloadQueue_.Push(task)) {
+            downloadQueue_[task.modelName] = task.config;
+        }
     }
 }
 
@@ -290,6 +315,15 @@ bool ModelDownloadManager::IsPendingTaskReady(const ModelConfig &config, bool wl
         return true;
     }
     if (config.network != NetworkType::NETWORK_WIFI_AND_CELLULAR) {
+        return false;
+    }
+    // The launch gate (ExecuteDownloadModel) requires a real Wi-Fi connection
+    // for every HTTPS download. A HTTPS task that is moved without that
+    // connection would only be set DOWNLOADING, rejected by the gate and put
+    // back as UNDOWNLOADED without any callback, so it stays parked until the
+    // Wi-Fi is back. wlanState already implies the connection.
+    if (config.updateType == UpdateType::HTTPS && !wlanState && !IsNetworkReady(config)) {
+        MMS_LOGI("Pending HTTPS task skipped, Wi-Fi not connected: %{public}s", config.modelName.c_str());
         return false;
     }
     if (!IsCellularAuthValid(config)) {
@@ -456,6 +490,10 @@ void ModelDownloadManager::ProcessInstalling(int32_t ret, ModelDownloadInfo &mod
 void ModelDownloadManager::ProcessInstallFailed(ModelDownloadInfo &modelInfo, int32_t &ret)
 {
     modelInfo.SetStatus(ModelStatus::INSTALL_FAILED);
+    // An install-chain failure reported by an adapter (for HTTPS models the
+    // package checksum verification, EB-5) carries the unified install error
+    // code; `ret` still holds the E_OK of the config lookup here.
+    ret = static_cast<int32_t>(MMSError::MANAGE_E_MODEL_INSTALL_FAILED);
 }
 
 void ModelDownloadManager::ProcessInstallSuccess(ModelDownloadInfo &modelInfo)
@@ -632,9 +670,98 @@ void ModelDownloadManager::SetDownloadExtend(IModelDownloadAdapter *adapter)
 
 int32_t ModelDownloadManager::Download(const ModelConfig &modelConfig)
 {
+    std::lock_guard<std::recursive_mutex> lock(mapMutex_);
+#ifdef MMS_USE_CONCURRENT_QUEUE
+    // Admission is decided before anything is queued, so both a repeated
+    // request and a rejected one leave the task containers untouched.
+    if (IsTaskInFlight(modelConfig.modelName)) {
+        return AcceptRepeatedDownload(modelConfig);
+    }
+    if (IsTaskQuotaExhausted()) {
+        MMS_LOGW("Download task quota exhausted, reject model: %{public}s", modelConfig.modelName.c_str());
+        return static_cast<int32_t>(MMSError::E_NO_MORE_TASKS);
+    }
+#endif
     AddTaskToQueue(modelConfig);
     return ExecuteNextDownload();
 }
+
+#ifdef MMS_USE_CONCURRENT_QUEUE
+bool ModelDownloadManager::IsTaskInFlight(const std::string &modelName)
+{
+    return activeDownloads_.count(modelName) != 0 || downloadQueue_.count(modelName) != 0 ||
+        pendingDownloadQueue_.count(modelName) != 0;
+}
+
+bool ModelDownloadManager::IsTaskQuotaExhausted()
+{
+    size_t waiting = downloadQueue_.size() + pendingDownloadQueue_.size();
+    return waiting >= MAX_WAITING_DOWNLOADS || activeDownloads_.size() + waiting >= MAX_IN_FLIGHT_DOWNLOADS;
+}
+
+// Moves the task modelName from the pending queue to the download queue when
+// a repeated (explicit) request for it meets the network and auth conditions
+// of a launch, so that ExecuteNextDownload starts it in acceptance order as
+// soon as a download slot is free. The network condition is that of an
+// explicit request (IsNetworkReady; a HTTPS download needs a real Wi-Fi
+// connection), not the automatic-background rule of
+// FlushDownloadAndPendingQueue, which also requires the WLAN auto download
+// switch. Evaluated by that rule alone, a HTTPS task parked by a Wi-Fi loss
+// could never be resumed by the business while the switch is off. The task
+// keeps its acceptance order number and its slot in the task quota.
+void ModelDownloadManager::WakeParkedTask(const std::string &modelName)
+{
+    auto it = pendingDownloadQueue_.find(modelName);
+    if (it == pendingDownloadQueue_.end()) {
+        return;
+    }
+    // Checked before the task leaves the pending queue: the network
+    // condition here and the cellular auth below, which ExecuteNextDownload
+    // checks again on the moved task. CheckDownloadParam is not repeated: it
+    // only rejects a Wi-Fi-only task without a Wi-Fi connection, which the
+    // check above already returned.
+    const ModelConfig &config = it->second;
+    bool needsNetwork = config.updateType == UpdateType::HTTPS ||
+        config.network == NetworkType::NETWORK_ONLY_WIFI;
+    if (needsNetwork && !IsNetworkReady(config)) {
+        MMS_LOGI("Parked task %{public}s keeps waiting, network not ready", modelName.c_str());
+        return;
+    }
+    if (config.network == NetworkType::NETWORK_WIFI_AND_CELLULAR && !IsCellularAuthValid(config)) {
+        return;
+    }
+    MMS_LOGI("Explicit request resumes parked task: %{public}s", modelName.c_str());
+    QueuedTask task;
+    if (pendingDownloadQueue_.Take(modelName, task) && !downloadQueue_.Push(task)) {
+        downloadQueue_[task.modelName] = task.config;
+    }
+}
+
+int32_t ModelDownloadManager::AcceptRepeatedDownload(const ModelConfig &modelConfig)
+{
+    // An active task is neither restarted nor queued a second time, so its
+    // progress callbacks continue unchanged.
+    if (activeDownloads_.count(modelConfig.modelName) != 0) {
+        MMS_LOGI("Model %{public}s is already downloading, ignore the repeated download request",
+            modelConfig.modelName.c_str());
+        return static_cast<int32_t>(MMSError::E_OK);
+    }
+    // A waiting task keeps its slot and position. It takes the latest config
+    // and is evaluated again, so a task parked in the pending queue (for
+    // example while cellular auth was missing) starts once its conditions
+    // are met. As the repeated request is an explicit one, a parked task is
+    // also evaluated with the network condition of an explicit request
+    // (WakeParkedTask), not only with the automatic-background rule of the
+    // pending queue.
+    MMS_LOGI("Model %{public}s is already waiting, evaluate the queued task again",
+        modelConfig.modelName.c_str());
+    UpdateDownloadConfig(modelConfig);
+    WakeParkedTask(modelConfig.modelName);
+    FlushDownloadAndPendingQueue();
+    ExecuteNextDownload();
+    return static_cast<int32_t>(MMSError::E_OK);
+}
+#endif
 
 void ModelDownloadManager::InstallModel(const ModelConfig &config)
 {
@@ -666,9 +793,12 @@ int32_t ModelDownloadManager::VerifyAndExtractModel(const ModelConfig &modelConf
         MMS_LOGE("Create directory failed.");
         return static_cast<int32_t>(MMSError::E_DIRECTORY_CREATE_FAILED);
     }
-    // 3. check hash. When no expected checksum is available (e.g. a direct
-    //    HTTPS download that verifies itself), skip verification rather than
-    //    comparing against an empty string.
+    // 3. check hash. A HTTPS package has been verified by the download adapter
+    //    against the checksum of its cloud descriptor (the adapter requests no
+    //    package without one), so the manager does not verify it again. For
+    //    every other adapter type the manager is the one that verifies: when
+    //    the adapter provides no checksum there is nothing to verify against,
+    //    and the package is not installed (reported as INSTALL_FAILED).
     std::string zipHash = GetTargetZipHash(modelConfig);
     if (!zipHash.empty()) {
         int32_t hashRet = VerifyZipHash(zipFile, zipHash);
@@ -676,8 +806,11 @@ int32_t ModelDownloadManager::VerifyAndExtractModel(const ModelConfig &modelConf
             MMS_LOGE("ZIP hash verification failed for model: %{public}s", modelConfig.modelName.c_str());
             return hashRet;
         }
+    } else if (modelConfig.updateType == UpdateType::HTTPS) {
+        MMS_LOGI("HTTPS package verified by the download adapter, skip ZIP verification");
     } else {
-        MMS_LOGI("No expected hash provided, skip ZIP verification");
+        MMS_LOGE("No checksum for model: %{public}s, refuse to install", modelConfig.modelName.c_str());
+        return static_cast<int32_t>(MMSError::E_MODEL_VERIFY_FAILED);
     }
     int32_t ret = static_cast<int32_t>(MMSError::E_OK);
     // 4. ExtractZip
@@ -891,11 +1024,22 @@ int32_t ModelDownloadManager::ExecuteDownloadModel(const ModelConfig &config)
         return MMSTimer::GetInstance().StartTimer(config.modelName, SHORT_TIME, task);
     }
 
+    bool httpsInstallRetry = false;
     if (modelStatus == ModelStatus::INSTALL_FAILED) {
-        auto task = [this, config](const std::string &name) {
-            this->InstallModel(config);
-        };
-        return MMSTimer::GetInstance().StartTimer(config.modelName, SHORT_TIME, task);
+        if (config.updateType == UpdateType::HTTPS) {
+            // The install stage of a HTTPS model is entered from DOWNLOADING
+            // (its stored status never becomes INSTALLING) and the adapter
+            // deletes a package that failed its checksum. A retry therefore
+            // downloads and verifies the package again: the status is
+            // converted below, once the network gate has passed. The
+            // retry-install of the copy-based types is unchanged.
+            httpsInstallRetry = true;
+        } else {
+            auto task = [this, config](const std::string &name) {
+                this->InstallModel(config);
+            };
+            return MMSTimer::GetInstance().StartTimer(config.modelName, SHORT_TIME, task);
+        }
     }
 
     // Network gating shared by all paths: HTTPS downloads always require a
@@ -915,6 +1059,19 @@ int32_t ModelDownloadManager::ExecuteDownloadModel(const ModelConfig &config)
     if (downloadAdapter_ == nullptr) {
         MMS_LOGE("downloadAdapter_ is null");
         return static_cast<int32_t>(MMSError::E_NULL_POINTER);
+    }
+    if (httpsInstallRetry) {
+        // INSTALL_FAILED -> UNDOWNLOADED -> DOWNLOADING: both are legal
+        // transitions, so the callbacks of the new download find the model in
+        // DOWNLOADING. A rejected conversion means the new download could not
+        // record its state, so it is not started.
+        ModelStatusManager &statusManager = ModelStatusManager::GetInstance();
+        int32_t ret = statusManager.SetModelStatus(config.modelName, ModelStatus::UNDOWNLOADED);
+        if (ret == static_cast<int32_t>(MMSError::E_OK)) {
+            ret = statusManager.SetModelStatus(config.modelName, ModelStatus::DOWNLOADING);
+        }
+        MMS_CHECK_RETURN_LOGE(ret == static_cast<int32_t>(MMSError::E_OK), ret,
+            "Failed to move model %{public}s from INSTALL_FAILED back to DOWNLOADING", config.modelName.c_str());
     }
     return downloadAdapter_->Download(config, callback);
 }
@@ -1003,18 +1160,22 @@ int32_t ModelDownloadManager::ExecuteNextDownload()
             ++it;
             continue;
         }
-        ModelConfig config = it->second;
-        downloadQueue_.erase(it++);
+        // Take keeps the acceptance order number, so a task parked in the
+        // pending queue returns to the download queue ahead of tasks accepted
+        // later than it.
+        QueuedTask task;
+        it = downloadQueue_.Take(it, task);
+        const ModelConfig &config = task.config;
         if (!CheckDownloadParam(config)) {
             MMS_LOGI("Tasks not match download condition, modelName:%{public}s", config.modelName.c_str());
-            pendingDownloadQueue_[config.modelName] = config;
+            ParkTaskInPending(pendingDownloadQueue_, task);
             continue;
         }
         // For cellular downloads, skip if auth is no longer valid for current user.
         if (config.network == NetworkType::NETWORK_WIFI_AND_CELLULAR && !IsCellularAuthValid(config)) {
             MMS_LOGI("Cellular task no auth for current user, move to pending: %{public}s",
                 config.modelName.c_str());
-            pendingDownloadQueue_[config.modelName] = config;
+            ParkTaskInPending(pendingDownloadQueue_, task);
             continue;
         }
         int32_t ret = LaunchDownloadTask(config);

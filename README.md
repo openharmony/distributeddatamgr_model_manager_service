@@ -23,7 +23,7 @@ The modules are described below.
     - **Progress reporting**: reports download progress, installation and other model states to the caller through callbacks.
     - **Decompression and installation**: verifies, decompresses and installs the downloaded package.
   - **Download interface abstraction layer**: defines a unified model-download capability interface that hides differences between download implementations.
-  - **Download adapter layer**: the concrete download-adapter implementation is not built into the model manager; it lives in a separate component (`model_download_adapter`, packaged as `libmms_download_adapter.z.so`) and is loaded by the model manager service at run time.
+  - **Download adapter layer**: the concrete download-adapter implementation (HTTPS download, breakpoint resume) lives in this repository under `framework/native/model_download_adapter/` and is compiled statically into `libmms_utils.z.so`; no separate adapter SO is loaded at run time.
   - **DFX**: logging, exception and maintainability capabilities.
 
 The SA runs in an independent process named `dcas_service`. It starts with the system, exits automatically after being idle for 60 seconds, and is started again on demand when a new request arrives.
@@ -126,13 +126,16 @@ Error code values are `int32_t`. Frequently used error codes:
 | 28180483 | `E_INIT_FAILED` | Initialization failed. |
 | 28180484 | `E_NOT_INIT` | Service not initialized. |
 | 28180490 | `E_MODEL_NOT_SUPPORT` | Model not supported. |
-| 28180496 | `E_MODEL_NOT_FOUND` | Model not found (`GetInstallInfo` returns this "not installed" semantics when the model is not installed). |
-| 28180499 | `E_WLAN_UNAVAILABLE` | WLAN unavailable. |
-| 28180502 | `E_NO_PERMISSION` | No permission. |
-| 28180508 | `E_HASH_MISMATCH` | SHA-256 mismatch. |
+| 28180496 | `E_MODEL_NOT_FOUND` | Model file or directory not found (returned by file operations). |
+| 28180498 | `E_WLAN_UNAVAILABLE` | WLAN unavailable. |
+| 28180501 | `E_NO_PERMISSION` | No permission. |
+| 28180507 | `E_HASH_MISMATCH` | SHA-256 mismatch. |
+| 28180508 | `E_NO_MORE_TASKS` | All in-flight slots are taken (3 downloading + 2 waiting); the request is not queued and can be retried later. |
 | 28192768 | `MANAGE_E_INVALID_MODEL_TYPE` | Invalid model type. |
 | 28192770 | `MANAGE_E_MODEL_CONFIG_EMPTY` | Model config empty. |
-| 28192883 | `MANAGE_E_MODEL_INSTALL_FAILED` | Model install failed. |
+| 28192771 | `MANAGE_E_MODEL_TYPE_NOT_FOUND` | The model is not in the configuration list (returned by `GetInstallInfo`). |
+| 28192773 | `MANAGE_E_MODEL_NOT_PRE_INSTALL` | The model is listed but not installed (installed version `v0.0.0`); `GetInstallInfo` returns this code for such models. With the cloud configuration enabled, every listed model that has not been downloaded yet is in this state. |
+| 28192801 | `MANAGE_E_MODEL_INSTALL_FAILED` | Model install failed. |
 
 > The full list is in `common/include/mms_error_code.h`. On an IPC transport failure, low-level IPC codes may also be returned, e.g. `5` (`ERR_INVALID_DATA`, data/serialization error).
 
@@ -248,13 +251,11 @@ Build the test cases (unit tests + fuzz tests):
 
 > `wukong100` is the OpenHarmony standard-system product name used by default in this repo; it is not a hard requirement. When building for another standard-system product (such as `rk3568`), replace `--product-name` with the corresponding product name.
 
-The concrete download adapter implementation is provided by the separate `model_download_adapter` component, which produces the `libmms_download_adapter.z.so` loaded at run time:
+The download adapter is built together with this repository: its sources are under `framework/native/model_download_adapter/` and are compiled into `mms_utils` (output `libmms_utils.z.so`); no separate adapter component has to be built. To build only that library:
 
 ```bash
-./build.sh --product-name wukong100 -ccache --build-target model_download_adapter
+./build.sh --product-name wukong100 -ccache --build-target mms_utils
 ```
-
-Default product images include both components.
 
 ### Cloud Repository and Deployment Config
 
@@ -274,11 +275,11 @@ The service pulls the support list and resolves packages against this single `se
 
 Trimmable / replaceable scope:
 
-- **Download adapter component**: the default implementation is the `model_download_adapter` component (`libmms_download_adapter.z.so`, placed in a system library directory, e.g. /system/lib64/). It exports the factory symbols `CreateModelDownloadAdapter` / `DestroyModelDownloadAdapter` and implements the unified download interface defined in `interfaces/adapter/i_model_download_adapter.h` (cross-boundary data types are in `interfaces/adapter/model_download_types.h`). To use a private protocol/channel, provide another component producing an SO with the same fixed SO name and factory ABI; no change to the service is required. Enablement is determined solely by the SO's presence (loaded when present).
-- **Capability trimming**: products that do not need model download may omit the adapter SO. When it is absent the service still starts and only logs a warning, but no concrete download backend is available and download operations return an error.
-- **Extend model config**: new config sources can be added through the unified interface surface under `interfaces/adapter/`. Enums such as `modelType` can be extended as needed, while the ABI contract (the factory symbol strings, directory structure and the `mms_adapter_interface` target) must remain unchanged.
+- **Download adapter component**: the default implementation lives in this repository under `framework/native/model_download_adapter/` and is compiled statically into `libmms_utils.z.so` (there is no separate `libmms_download_adapter.z.so` loaded at run time any more). The service calls the factory symbols `CreateModelDownloadAdapter` / `DestroyModelDownloadAdapter` directly through `MmsExtendLoader` to obtain the adapter instance, which implements the unified download interface defined in `interfaces/adapter/i_model_download_adapter.h` (cross-boundary data types are in `interfaces/adapter/model_download_types.h`). To use a private protocol/channel, replace the implementation under that directory and keep the factory symbol names and the interface contract unchanged; the rest of the service needs no change.
+- **Capability trimming**: products that do not need model download may leave the sources of the download adapter out of the build; when the adapter factory returns null, the service still starts and only logs a warning, but no concrete download backend is available and download operations return an error.
+- **Extend model config**: new config sources can be added through the unified interface surface under `interfaces/adapter/`. Enums such as `modelType` can be extended as needed, while the interface contract (the factory symbol strings, directory structure and the `mms_adapter_interface` target) must remain unchanged.
 
-> Note: the model manager service has no built-in download backend. When the `libmms_download_adapter.z.so` adapter component is not provided (whether or not `use_cloud_config` is set), the device has no online-download capability and can only use preinstalled models.
+> Note: the online-download capability of the model manager service is provided by the adapter layer above, which is deployed together with `libmms_utils.z.so`. When the adapter is unavailable at service start, the service still starts, but download operations return an error and only preinstalled models can be used.
 
 ## Constraints and Limitations
 
@@ -286,9 +287,11 @@ The following constraints apply to the current version; each item reflects the a
 
 | Area | Constraint |
 |---|---|
-| Failure retry | A failed transfer ends in `DOWNLOAD_FAILED`; there is no automatic retry with backoff. Recovery requires an explicit client `Resume` or a system event (Wi-Fi reconnect) that re-triggers the pending task. |
-| Model package integrity | Only model-package ZIP SHA-256 checksum verification is performed; there is no package signature/certificate verification. The checksum and the package come from the same cloud repository, so this protects against transport corruption, not against a compromised source. |
-| Concurrency | The concurrent download limit is a compile-time constant (`MAX_CONCURRENT_DOWNLOADS = 3`); it is not runtime-configurable. |
+| Failure retry | A failed transfer ends in `DOWNLOAD_FAILED`; there is no automatic retry with backoff. Recovery requires an explicit client `Resume`/`Download` or, when the WLAN auto-download switch is on, a system event (Wi-Fi reconnect) that re-triggers the pending task. When the network interface is switched off during a transfer (for example by turning the Wi-Fi switch off), the transfer is treated as failed: the task ends in `DOWNLOAD_FAILED` (28192803), the part file downloaded so far is kept, and the download continues from the breakpoint when the application requests it again (a HTTPS model then needs a Wi-Fi connection). |
+| Model package integrity | Only model-package ZIP SHA-256 checksum verification is performed; there is no package signature/certificate verification. The checksum and the package come from the same cloud repository, so this protects against transport corruption, not against a compromised source. A model package is not installed without a checksum: the checksum of a cloud model is the `checksum` field of its version descriptor (`version.json`). When the descriptor cannot be obtained, the package is not requested and the download is reported as `DOWNLOAD_FAILED` (28192803); when the descriptor is obtained but carries no `checksum`, the package is not requested either and the result is reported as `INSTALL_FAILED` (28192801). A model of another update type (verified by the service) whose adapter provides no checksum is not installed either (`INSTALL_FAILED`). |
+| Concurrency | The number of tasks downloading at the same time and the capacity of the waiting queue are compile-time constants: 3 downloading (`MAX_CONCURRENT_DOWNLOADS`) and 2 waiting (`MAX_WAITING_DOWNLOADS`), 5 in flight in total; they are not runtime-configurable. When all 5 are in flight, a `Download` request for another model returns `E_NO_MORE_TASKS` (28180508) synchronously: the request is not queued and opens no network connection, and the counts of the existing tasks do not change. Calling `Download` again for a model that is already downloading or already waiting returns `E_OK` (idempotent acceptance): no additional waiting slot is taken and the existing task is neither restarted nor interrupted. A task parked by a network loss (`DOWNLOAD_PAUSED`) is accepted the same way: when the repeated request finds its network condition met (a HTTPS model needs a Wi-Fi connection) the task is queued again and resumes from its stored offset as soon as one of the 3 download slots is free (at once when a slot is free); otherwise it stays parked and the request returns `E_OK`. Waiting tasks start in acceptance order: when one download ends, the earliest accepted waiting task starts automatically. The idempotent acceptance and the synchronous overload rejection are controlled by the build switch `mms_use_concurrent_download_queue` (enabled by default); when it is disabled, 3 downloads still run concurrently, but there is no synchronous overload rejection and the number of waiting tasks is unlimited. The switch applies to the standard system only; on small (lite) systems the feature is always enabled. When all in-flight slots are taken, `Resume` for a paused or failed model also returns `E_NO_MORE_TASKS` (28180508). Triggered downloads that the SDK re-submits on its own are subject to the same limit; a rejected model has to be requested again by the application through `Download`. |
+| Cloud configuration management | The cloud support list (`support_models.json`) is fetched only while Wi-Fi is connected. There is no periodic refresh; a fetch is triggered in two situations only: service start (immediately when the local configuration is missing, otherwise subject to the 24-hour minimum interval) and a `CheckUpdate` call from a client (subject to the same 24-hour minimum interval, so it is not repeated within that period). Without Wi-Fi the refresh is skipped and no network request is made. There is a single configuration source, the `serverBaseUrl` in `mms_cloud_server.json`; multiple configuration sources are not supported. A list that is invalid as a whole (not JSON, or without the `modellist` array) is rejected and the existing configuration is kept; an invalid entry (missing a required field or with an unsupported type) is ignored on its own. Until the first successful fetch, the local built-in configuration serves as the query baseline. A failed fetch or parse is not retried automatically; it waits for the next refresh trigger. `install_models.json` in the sandbox is updated atomically (backup, write, restore, cleanup); after an interrupted write the next initialization restores the previous complete content. |
+| Breakpoint resume | Recovery has two levels. After an interrupted transfer the downloaded part is kept (`<model>.zip.part`) and the download resumes automatically when the network recovers while the service is alive (Wi-Fi reconnects) and the WLAN auto-download switch is on; with the switch off, a parked download continues only when the application requests it again (`Download`/`Resume`; a HTTPS model then needs a Wi-Fi connection). After a service restart the service itself resumes nothing; the download continues from the breakpoint when the client triggers it again (`Download`/`Resume`). The client SDK adds one behaviour on top: while the client process is alive and the download was not paused or cancelled by the client, the SDK submits the download again about 10 seconds after the service died (at most 3 times per model); the service is loaded on demand and continues from the breakpoint. When the server does not accept the resume offset (it ignores the Range request or answers 416), the part file is dropped and the package is downloaded again from zero within the same download. HTTPS downloads run only while Wi-Fi is connected, and no network connection is opened without Wi-Fi: for a Wi-Fi-only model the request is accepted (`E_OK`) and parked, and starts automatically once Wi-Fi is back; for a model that also allows cellular networks, `Download` returns `E_WLAN_UNAVAILABLE` (28180498) synchronously. The SHA-256 checksum of the whole package is the only check that closes a download: when the package assembled from a resumed transfer fails the checksum, it is downloaded once more from zero within the same download; when a complete package still fails, `INSTALL_FAILED` is reported (the model does not become `READY`) and the package file is removed. The validity of the model configuration and of the checksum is guaranteed by the vendor; the service performs no signature verification. `CheckModelInfo` and `RegisterAutoUpgrade` of `IModelDownloadAdapter` are not supported by the HTTPS adapter (the interfaces are kept, there is no corresponding capability). |
 | Cloud server | `mms_cloud_server.json` contains a single `serverBaseUrl`; the support list, version descriptors and packages are all fetched from this single address. |
 | Observation | `GetInstallInfo` reports only installed models; intermediate states (`DOWNLOADING`, `DOWNLOAD_PAUSED`) are observable only through the registered status callback. A successful `Cancel` and a no-update `Download` push no callback event. |
 
@@ -305,7 +308,7 @@ hilog | grep model_manager_service
 
 **Distributed Data Management Subsystem**
 
-- [model_download_adapter](https://gitcode.com/openharmony-sig/distributeddatamgr_model_download_adapter)
+- [model_download_adapter](https://gitcode.com/openharmony-sig/distributeddatamgr_model_download_adapter) (upstream repository of the download adapter sources; the implementation is statically integrated into this repository, the link is for reference only)
 
 **Model Repository**
 

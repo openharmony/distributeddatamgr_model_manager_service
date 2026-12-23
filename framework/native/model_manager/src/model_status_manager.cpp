@@ -34,9 +34,13 @@ void ModelStatusManager::BuildValidTransitions()
          {ModelStatus::READY, ModelStatus::UNDOWNLOADED, ModelStatus::DOWNLOAD_FAILED, ModelStatus::DOWNLOAD_PAUSED,
           ModelStatus::INSTALL_FAILED, ModelStatus::COPY_FAILED}},
         {ModelStatus::NEED_UPDATE, {ModelStatus::DOWNLOADING}},
+        // INSTALL_FAILED is a legal target of DOWNLOADING: the install stage
+        // of a HTTPS model is entered from DOWNLOADING, so a package that
+        // fails its checksum (reported by the adapter) or its extraction
+        // (reported by the manager) ends the download with INSTALL_FAILED.
         {ModelStatus::DOWNLOADING,
          {ModelStatus::READY, ModelStatus::DOWNLOAD_FAILED, ModelStatus::DOWNLOAD_PAUSED, ModelStatus::INSTALLING,
-          ModelStatus::UNDOWNLOADED, ModelStatus::COPYING}},
+          ModelStatus::UNDOWNLOADED, ModelStatus::COPYING, ModelStatus::INSTALL_FAILED}},
         {ModelStatus::READY, {ModelStatus::NEED_UPDATE, ModelStatus::DOWNLOADING, ModelStatus::UNDOWNLOADED}},
         {ModelStatus::DOWNLOAD_PAUSED,
          {ModelStatus::DOWNLOADING, ModelStatus::UNDOWNLOADED, ModelStatus::DOWNLOAD_FAILED}},

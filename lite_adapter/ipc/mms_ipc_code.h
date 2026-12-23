@@ -25,7 +25,7 @@ namespace OHOS {
 namespace ModelManagerService {
 
 // samgr_lite service/feature name registered by the lite server.
-constexpr const char *MMS_LITE_SERVICE_NAME = "dcas_model_manager";
+constexpr const char *MMS_LITE_SERVICE_NAME = "dcas_model_mgr";
 
 // Command codes (must stay stable for client/server compatibility).
 enum MmsIpcCode : uint32_t {

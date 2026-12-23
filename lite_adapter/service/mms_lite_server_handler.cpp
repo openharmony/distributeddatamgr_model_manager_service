@@ -169,8 +169,19 @@ void MmsLiteInitCore()
     }
     g_coreInited = true;
 
-    // Load and inject the concrete HTTPS download adapter (dlopen by SONAME).
-    MmsExtendLoader::GetInstance().LoadExtends();
+    // Load the built-in HTTPS download adapter (linked into the lite core) and
+    // inject it into the download manager, as the standard-system service does.
+    // Without the injection every download fails with "downloadAdapter_ is null".
+    int32_t extendRet = MmsExtendLoader::GetInstance().LoadExtends();
+    if (extendRet != static_cast<int32_t>(MMSError::E_OK)) {
+        MMS_LOGE("Load extends failed ret=%{public}d", extendRet);
+    }
+    auto *downloadExtend = MmsExtendLoader::GetInstance().GetDownloadExtend();
+    if (downloadExtend != nullptr) {
+        ModelDownloadManager::GetInstance().SetDownloadExtend(downloadExtend);
+    } else {
+        MMS_LOGW("downloadExtend is null, download features unavailable");
+    }
 
     // Register the real Wi-Fi SDK connection-state callback; it forwards
     // OnWifiConnectionChanged into MmsCommonEventManager (WIFI events).

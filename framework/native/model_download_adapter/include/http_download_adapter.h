@@ -56,6 +56,17 @@ public:
     int32_t GetUpdateInfo(const ModelConfig &config, ModelDownloadInfo &info) override;
     int32_t RegisterDownloadCallback(const ModelConfig &config, const ModelDownloadCallback &callback) override;
 
+    // True while the transfer started with this generation still owns
+    // modelName, i.e. no newer Download() superseded it. A superseded
+    // transfer neither publishes its file nor reports anything.
+    bool OwnsTransfer(const std::string &modelName, uint64_t generation);
+    // True when the transfer with this generation has to stop: it was paused
+    // or canceled, or a newer Download() superseded it. The libcurl
+    // callbacks ask this on every call (under transferMutex_) instead of
+    // holding a pointer into the active set, which a newer transfer may
+    // change at any time.
+    bool IsTransferAborted(const std::string &modelName, uint64_t generation);
+
     // ---- Unsupported by the default HTTPS adapter ----
     int32_t CheckModelInfo(ModelConfig &config, std::vector<ModelVersionInfo> &versions) override;
     int32_t RegisterAutoUpgrade(const ModelConfig &config) override;
@@ -77,6 +88,8 @@ private:
     // decides whether the target is a real update. Returns false when the cloud
     // shows no newer version (the caller then emits NO_UPDATE).
     bool ApplyResolvedVersion(ModelConfig &config, const ModelVersionInfo &latest);
+    // Applies the integrity gate (a package is requested only when a checksum
+    // is known) after the descriptor was resolved, then runs the download.
     void RunResolveAndDownload(ModelConfig config, ModelDownloadCallback callback, uint64_t generation);
     void RunDownload(ModelConfig config, ModelDownloadCallback callback, uint64_t generation);
     int32_t PerformTransfer(const ModelConfig &config, const ModelDownloadCallback &callback,

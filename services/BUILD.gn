@@ -125,6 +125,16 @@ if (defined(ohos_lite)) {
       defines = [ "MMS_USE_CLOUD_CONFIG" ]
     }
 
+    # mms_use_concurrent_download_queue gates the admission logic of
+    # ModelDownloadManager::Download (waiting cap, overload, idempotency).
+    if (mms_use_concurrent_download_queue) {
+      if (defined(defines)) {
+        defines += [ "MMS_USE_CONCURRENT_QUEUE" ]
+      } else {
+        defines = [ "MMS_USE_CONCURRENT_QUEUE" ]
+      }
+    }
+
     include_dirs = [
       "${mms_common_path}/include",
       "${mms_service_path}/include",
