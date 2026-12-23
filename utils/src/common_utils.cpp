@@ -18,7 +18,7 @@
 #include "mms_base_rdb_helper.h"
 #include "mms_error_code.h"
 #include "mms_logger.h"
-#include "wifi_device.h"
+#include "network_manager.h"
 
 namespace OHOS {
 namespace ModelManagerService {
@@ -33,24 +33,24 @@ bool CommonUtils::IsWlanAutoSwitchOn()
     return MmsBaseRdbHelper::GetInstance().IsWlanAutoSwitchOn();
 }
 
-bool CommonUtils::IsWifiConnected()
+int32_t CommonUtils::CheckNetworkState(NetworkType configType)
 {
-    auto wifiMgr = OHOS::Wifi::WifiDevice::GetInstance(WIFI_DEVICE_ABILITY_ID);
-    MMS_CHECK_RETURN_LOGE(wifiMgr, false, "Wifi instance is null");
-
-    bool isWifiConnected = false;
-    wifiMgr->IsConnected(isWifiConnected);
-    return isWifiConnected;
-}
-
-int32_t CommonUtils::CheckWlanState()
-{
-    if (!IsWifiConnected()) {
-        MMS_LOGE("Wifi is not connected");
-        return static_cast<int32_t>(MMSError::E_WLAN_UNAVAILABLE);
+    MmsNetState netState = NetworkManager::GetInstance().GetNetState();
+    if (configType == NetworkType::NETWORK_ONLY_WIFI) {
+        if (netState != MmsNetState::NET_WIFI) {
+            MMS_LOGE("Wifi is not connected for NETWORK_ONLY_WIFI task, netState=%{public}d",
+                      static_cast<int32_t>(netState));
+            return static_cast<int32_t>(MMSError::E_WLAN_UNAVAILABLE);
+        }
+        MMS_CHECK_RETURN_LOGE(IsWlanAutoSwitchOn(), static_cast<int32_t>(MMSError::E_WLAN_SWITCH_CLOSE),
+            "WLAN auto download switch is closed");
+        return static_cast<int32_t>(MMSError::E_OK);
     }
-    MMS_CHECK_RETURN_LOGE(IsWlanAutoSwitchOn(), static_cast<int32_t>(MMSError::E_WLAN_SWITCH_CLOSE),
-        "WLAN auto download switch is closed");
+    // NETWORK_WIFI_AND_CELLULAR: both wifi and cellular are acceptable.
+    if (netState == MmsNetState::NET_UNAVAILABLE) {
+        MMS_LOGE("No network available for task, netState=%{public}d", static_cast<int32_t>(netState));
+        return static_cast<int32_t>(MMSError::E_NETWORK_UNAVAILABLE);
+    }
     return static_cast<int32_t>(MMSError::E_OK);
 }
 }  // namespace ModelManagerService

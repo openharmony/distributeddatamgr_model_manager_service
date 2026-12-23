@@ -27,8 +27,8 @@ namespace OHOS {
 namespace ModelManagerService {
 
 enum class MmsCommonEvent {
-    EVENT_WIFI_CONNECTED = 0,
-    EVENT_WIFI_DISCONNECTED,
+    EVENT_NETWORK_CONNECTED = 0,
+    EVENT_NETWORK_DISCONNECTED,
     EVENT_USER_SWITCHED,
 };
 

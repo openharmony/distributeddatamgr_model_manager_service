@@ -16,8 +16,10 @@
 #ifndef MMS_MODEL_DOWNLOAD_MANAGER_H
 #define MMS_MODEL_DOWNLOAD_MANAGER_H
 
+#include <deque>
 #include <map>
 #include <mutex>
+#include <set>
 #include "mms_event_subscriber.h"
 #include "mms_ffrt.h"
 #include "mms_zip_extractor.h"
@@ -32,6 +34,13 @@ namespace ModelManagerService {
 
 using DownloadCallbackFunc = std::function<int32_t(int32_t status, ModelDownloadInfo &info)>;
 using AuthCheckFunc = std::function<bool(const std::string &modelName)>;
+
+// One in-flight download slot. networkTransferActive marks the phases that
+// still depend on the network (transfer); copy/install no longer do.
+struct DownloadingTask {
+    ModelConfig config;
+    bool networkTransferActive = false;
+};
 
 class ModelDownloadManager {
 public:
@@ -58,6 +67,11 @@ public:
         std::lock_guard<std::recursive_mutex> lock(mapMutex_);
         return !activeDownloads_.empty();
     }
+    // True when the model owns an in-flight download session (an active task or
+    // one sitting in the download/pending queue). False together with a
+    // DOWNLOADING status means the status is stale (terminal event lost) and
+    // the caller should self-heal instead of waiting for an SA restart.
+    bool HasInFlightTask(const std::string &modelName) const;
     // Runtime sole criterion for download routing: true when the download
     // adapter SO was loaded and set; false means no adapter backend is set.
     bool HasDownloadExtend() const { return hasDownloadExtend_; }
@@ -68,7 +82,11 @@ private:
 
     int32_t VerifyZipHash(const std::string &filePath, const std::string &expectedHash);
     std::string GetTargetZipHash(const ModelConfig &modelConfig);
-    int32_t VerifyAndExtractModel(const ModelConfig &modelConfig);
+    // Signature verification is delegated to the download adapter (the concrete
+    // verification implementation stays out of this component).
+    int32_t VerifyPackageSign(const std::string &packagePath);
+    // callbackNotified 出参：回调链内已通知过失败（如配置落盘失败）时置 true，默认 nullptr 兼容直调
+    int32_t VerifyAndExtractModel(const ModelConfig &modelConfig, bool *callbackNotified = nullptr);
 
     std::string GetZipFile(const ModelConfig &modelConfig);
     std::string GetXmlPath(const ModelConfig &modelConfig);
@@ -77,10 +95,21 @@ private:
 
     void AddTaskToQueue(const ModelConfig &modelConfig);
     int32_t ExecuteNextDownload();
+    // Under mapMutex_: scans the download queue in FIFO order, moves tasks that no
+    // longer satisfy the download condition (or lost cellular auth) to the pending
+    // queue, and pops the first runnable task into config. Returns false when the
+    // concurrency limit is reached or no runnable task is left.
+    bool TakeNextRunnableTask(ModelConfig &config);
     // Launches one queued task: marks it active, enters DOWNLOADING and
-    // invokes the adapter. On a synchronous failure the task is rolled back to
-    // the pending queue and the error code is returned.
+    // invokes the adapter. An engine-start rejection is reported as a download
+    // failure; any other synchronous failure is rolled back to the pending
+    // queue and the error code is returned.
     int32_t LaunchDownloadTask(const ModelConfig &config);
+    // Handles a synchronous launch failure: an engine-start rejection
+    // terminates the task as a download failure (the failure callback clears
+    // the in-memory version context so the next click re-searches); any other
+    // failure rolls the task back into the pending queue.
+    int32_t HandleLaunchFailure(const ModelConfig &config, int32_t ret, bool failedAtAdapter);
     // Frees the active slot owned by modelName. Every terminal path of a task
     // (success/fail/pause/cancel/no-update/install-over) must call this so the
     // slot can host the next queued task.
@@ -88,6 +117,9 @@ private:
     void DownloadCallback(const ModelUpdateCallbackInfo &info);
 
     int32_t CopySingleModelFromOta(const ModelConfig &config);
+    // Opens the OTA zip file for writing and returns its fd via outFd.
+    // Returns E_OK on success; otherwise an error code with the file cleaned up.
+    int32_t OpenOtaZipFile(const std::string &zipFile, FILE *&outFile, int32_t &outFd);
     void CommEventCallback(const MmsCommonEvent &event);
     bool CheckDownloadParam(const ModelConfig &config);
     void InstallModel(const ModelConfig &config);
@@ -97,9 +129,9 @@ private:
     bool IsModelVersionCompatible(const std::string &currentVersion, const std::string &compatibleVersion);
     bool IsSystemVersionCompatible(const std::string &curSystemVer, const std::string &otaSystemVer);
     int32_t VerifyXmlAndInstallModel(const ModelConfig &modelConfig, ModelDownloadInfo &modelInfo,
-                                     const std::string &zipPath);
+                                     const std::string &zipPath, bool *callbackNotified = nullptr);
     void FlushDownloadAndPendingQueue();
-    bool IsPendingTaskReady(const ModelConfig &config, bool wlanState);
+    bool IsPendingTaskReady(const ModelConfig &config, bool isNetworkOk);
     void ProcessDownloadOver(int32_t ret, ModelDownloadInfo &modelInfo);
     void ProcessDownloadCancel(const ModelDownloadInfo &modelInfo);
     void ProcessDownloadSuccess(ModelDownloadInfo &modelInfo, const ModelConfig &downloadConfig);
@@ -116,7 +148,7 @@ private:
     bool DispatchUpgradeStatus(ModelUpgradeStatus status, ModelDownloadInfo &modelInfo,
                                ModelConfig &downloadConfig, int32_t &ret);
     void ProcessNoUpdateStatus(const std::string &modelName);
-    int32_t ExecuteDownloadModel(const ModelConfig &config);
+    int32_t ExecuteDownloadModel(const ModelConfig &config, bool *failedAtAdapter = nullptr);
     // HTTPS install finalization (no XML check). Invoked after the download
     // adapter has fetched the package and the manager extracted it.
     int32_t FinalizeHttpsInstall(const ModelConfig &modelConfig, ModelDownloadInfo &modelInfo,
@@ -126,24 +158,45 @@ private:
     int32_t GetExtendUpdateInfo(const ModelConfig &modelConfig, ModelDownloadInfo &info);
     void UpdateDownloadConfig(const ModelConfig &config);
     int32_t FindDownloadConfig(const std::string &modelName, ModelConfig &config);
-    void ProcessWifiConnected();
-    void ProcessWifiDisConnected();
+    void ProcessNetworkConnected();
+    void ProcessNetworkDisConnected();
     void ProcessUserSwitched();
     bool IsCellularAuthValid(const ModelConfig &config);
     void PauseCellularDownloadIfUnauthorized(const ModelConfig &config, int32_t progress);
+    // Business-initiated pause entry (records the user pause so the task is
+    // never auto-resumed) and its internal implementation.
+    int32_t PauseInternal(const ModelConfig &modelConfig);
+    // Network-initiated pause: unlike Pause() it does not set the user-paused
+    // latch, so the task auto-resumes once the network matches again.
+    int32_t PauseForNetwork(const ModelConfig &modelConfig);
+    // Keeps a download that the adapter itself paused due to the network so it
+    // can be resumed once the network matches its config again.
+    void HandleNetworkPausedTask(const ModelConfig &config);
+    // Caller must hold mapMutex_. Keeps the queue FIFO: a task already queued
+    // keeps its original position and only its config is refreshed.
+    void EnqueueTask(std::deque<std::pair<std::string, ModelConfig>> &queue, const ModelConfig &config);
+    // Caller must hold mapMutex_.
+    bool RemoveQueuedTask(std::deque<std::pair<std::string, ModelConfig>> &queue, const std::string &modelName);
+    int32_t NotifyDownloadCallback(int32_t ret, ModelDownloadInfo &modelInfo);
 
     MmsZipExtractor zipExtractor_;
     // Currently active download tasks (transfer or install), at most
-    // MAX_CONCURRENT_DOWNLOADS of them; guarded by mapMutex_.
-    std::map<std::string, ModelConfig> activeDownloads_;
-    // Tasks that can be downloaded directly.
-    std::map<std::string, ModelConfig> downloadQueue_;
-    // Storage of download tasks that do not meet conditions.
-    std::map<std::string, ModelConfig> pendingDownloadQueue_;
+    // MMS_MAX_CONCURRENT_DOWNLOADS of them; guarded by mapMutex_.
+    std::map<std::string, DownloadingTask> activeDownloads_;
+    // Tasks that can be downloaded directly, FIFO order.
+    std::deque<std::pair<std::string, ModelConfig>> downloadQueue_;
+    // Storage of download tasks that do not meet conditions, FIFO order.
+    std::deque<std::pair<std::string, ModelConfig>> pendingDownloadQueue_;
+    // Models paused by an explicit business Pause() call; these must never be
+    // auto-resumed by network/pending-queue flushes.
+    std::set<std::string> userPausedModels_;
     mutable std::mutex cbMutex_;
     mutable std::recursive_mutex mapMutex_;
     DownloadCallbackFunc downloadCallback_;
     AuthCheckFunc authCheckFunc_;
+    // Re-entrancy latch of the scheduling loop with a reschedule request.
+    bool isScheduling_ = false;
+    bool rescheduleRequested_ = false;
     // True only while the download adapter SO is active.
     bool hasDownloadExtend_ = false;
     // Active download backend, always supplied by the adapter SO loaded

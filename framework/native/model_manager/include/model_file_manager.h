@@ -16,6 +16,7 @@
 #ifndef MMS_MODEL_FILE_MANAGER_H
 #define MMS_MODEL_FILE_MANAGER_H
 
+#include <filesystem>
 #include <map>
 #include <mutex>
 
@@ -34,8 +35,8 @@ public:
     static ModelFileManager &GetInstance();
     int32_t Init();
     void Deinit();
-    bool CheckModelNeedUpdate(ModelDownloadInfo &info);
-    int32_t DownloadModel(const ModelDownloadInfo &info);
+    int32_t CheckModelNeedUpdate(ModelDownloadInfo &info, bool &needUpdate);
+    int32_t DownloadModel(const ModelDownloadInfo &info, bool checkDiskSpace = false);
     void NotifyDownloadStatusToBusiness(int32_t errCode, const ModelDownloadInfo &info);
     int32_t GetInstallModelInfo(const std::string &modelName, ModelDownloadInfo &modelInfo);
     int32_t Cancel(const ModelDownloadInfo &info);
@@ -46,7 +47,7 @@ public:
     int32_t UnregisterStatusCallback(const ModelDownloadInfo &info);
     int32_t TriggerAuthDownload(const ModelDownloadInfo &info, int32_t callerPid, uint32_t callerTokenId);
     int32_t DownloadModelInner(const ModelDownloadInfo &info, bool skipAuth, int32_t callerPid,
-                               uint32_t callerTokenId);
+                               uint32_t callerTokenId, bool checkDiskSpace = false);
 
 private:
     ModelFileManager() = default;
@@ -56,28 +57,78 @@ private:
     ModelFileManager &operator=(ModelFileManager &&) = delete;
 
     int32_t DownLoadCallback(int32_t status, ModelDownloadInfo &info);
+    // 判定与编译输入均取 ROM 白名单声明
+    bool IsPendingCompile(const ModelDownloadInfo &info, ModelConfig &modelConfig);
+    // READY 状态安装收尾：在线编译（可选）→ 配置落盘 → 授权清理 → 通知；
+    // finished=true 表示回调处理已终结（内部已完成通知并给出返回值），调用方直接返回
+    int32_t FinishReadyInstall(ModelDownloadInfo &info, ModelConfig &modelConfig, bool pendingCompile,
+                               bool &finished);
+    // 安装收尾失败：置 INSTALL_FAILED 并通知；返回真实错误码（置 READY/落盘失败）使下载侧保全任务与 zip 现场
+    int32_t FinishInstallFailed(ModelDownloadInfo &info, int32_t flushRet, bool &finished);
+    // 编译失败收尾：通知 INSTALL_FAILED，返回 E_OK 由下载侧正常收尾（无预落盘，无需回滚）
+    int32_t FinishCompileFailed(ModelDownloadInfo &info, const ModelConfig &modelConfig, int32_t compileRet);
+    // 下载完成后的在线编译编排（编排层是 COMPILING 的唯一写入方）
+    int32_t TryCompileModel(const ModelDownloadInfo &info, ModelConfig &modelConfig, std::string &srcPath,
+                            std::string &outputPath);
+    // 编译收尾：先置 READY 再落配置（与下载安装路径同序），成功编译且落盘成功才删源（INV-4）；
+    // 任一步失败返回错误，由调用方按 INSTALL_FAILED 收尾，业务重试经 Resume 重下重装
+    int32_t FinalizeCompileResult(const ModelDownloadInfo &info, const ModelConfig &modelConfig,
+                                  const std::string &srcPath, const std::string &outputPath);
+    int32_t HandleCompileResult(const ModelDownloadInfo &info, const ModelConfig &modelConfig,
+                                const std::string &srcPath, const std::string &outputPath);
+    void CleanupCompileArtifacts(const ModelConfig &modelConfig, const std::string &srcPath);
+    void RemoveSourceModelFiles(const ModelConfig &modelConfig);
+    std::string GetModelBasePath(const ModelConfig &modelConfig) const;
+    std::string GetSourceModelPath(const ModelConfig &modelConfig) const;
+    // SA 重启重触发：预置 COMPILING 后异步投递，Init 不阻塞在编译上
+    void SubmitRetriggerCompile();
+    void RetriggerPendingCompile();
+    // 重触发单个收敛模型（异步任务体）
+    void RetriggerCompileModel(const std::string &modelName);
+    // 重触发资格与编译输入：ROM 声明要求编译 + 版本可解析（安装目录 mtime 反推，OTA 记录兜底）
+    bool BuildRetriggerCompileConfig(const std::string &modelName, ModelConfig &modelConfig);
+    // 从 otaPath 下版本目录反推待编译版本：取 mtime 最新且实际含 .om 源文件的目录名，
+    // 同 mtime 按版本串降序 tie-break
+    bool ResolveLatestVersionFromInstallDir(const ModelConfig &romConfig, std::string &version);
+    // 重编译失败补发通知：已注册回调立即发，未注册由 RegisterStatusCallback 补发
+    void NotifyRetriggerFailed(const std::string &modelName, const ModelConfig &modelConfig);
     void DeleteUnusedModel();
+    // Startup reconciliation: removes model_ota_config.json records whose
+    // install dir is unambiguously gone (EX-15). Only clears records and
+    // status, never deletes any file.
+    void CleanStaleOtaRecords();
+    bool IsStaleOtaRecord(const ModelConfig &modelConfig);
+    bool HasSiblingVersionDir(const ModelConfig &modelConfig);
+    void WarnMissingModelFiles(const ModelConfig &modelConfig, const std::string &installDir);
+    void RecordDownloadTelemetry(const ModelDownloadInfo &info);
+    void DeleteSingleUnusedModel(const std::filesystem::directory_entry &entry, ModelConfig &delConfig);
     int32_t CheckModelInfoAndState(const ModelDownloadInfo &info, ModelStatus &currentStatus, ModelConfig &romConfig);
     bool IsValidModelVersion(const std::string &version);
     int32_t FlushModelInfoToConfig(const ModelDownloadInfo &modelInfo);
+    // 按指定基座配置落盘
+    int32_t FlushModelInfoToConfig(const ModelDownloadInfo &modelInfo, ModelConfig modelConfig);
     void InitAllModelUpdateStatus();
+    void RebuildModelLockFiles();
     int32_t CheckDownloadParam(const ModelDownloadInfo &info);
     int32_t GetCloudRomDownloadPath(const std::string &modelName, std::string &downloadPath);
-    bool CheckPluginUpdateNeeded(const ModelConfig &modelConfig, ModelDownloadInfo &info);
+    int32_t CheckDiskSpaceBeforeDownload(const ModelConfig &romConfig, const std::string &modelName);
+    int32_t CheckDownloadAuth(const ModelDownloadInfo &info, const ModelConfig &romConfig, bool skipAuth,
+        int32_t callerPid, uint32_t callerTokenId);
+    int32_t CheckPluginUpdateNeeded(const ModelConfig &modelConfig, ModelDownloadInfo &info, bool &needUpdate);
     bool CheckHttpsUpdateNeeded(const ModelConfig &modelConfig, ModelDownloadInfo &info);
-    bool CheckCloudRomUpdateNeeded(const ModelConfig &modelConfig, ModelDownloadInfo &info);
+    int32_t CheckCloudRomUpdateNeeded(const ModelConfig &modelConfig, ModelDownloadInfo &info, bool &needUpdate);
 
     // Downloads a model whose HTTPS target is derived from the local support
     // list. Fills the chosen version and returns E_OK, or an error code when no
     // version is downloadable.
     int32_t ValidateForDownload(const ModelDownloadInfo &info, ModelStatus &currentStatus,
                                 ModelConfig &romConfig);
+    // Returns true when the click must be swallowed because an in-flight task
+    // owns the DOWNLOADING state; repairs a stale DOWNLOADING to DOWNLOAD_FAILED.
+    bool HandleDownloadingStatus(const std::string &modelName, ModelStatus &currentStatus);
     int32_t PrepareHttpsTarget(ModelConfig &romConfig, const std::string &modelName);
     // Records the installed baseline used by the async version comparison.
     void FillInstalledBaseline(ModelConfig &romConfig, const std::string &modelName);
-    // Requests cellular-download authorization when required.
-    int32_t EnsureCellularAuth(const ModelDownloadInfo &info, const ModelConfig &romConfig,
-                               bool skipAuth, int32_t callerPid, uint32_t callerTokenId);
     // Computes downloadPath/packagePath for a resolved download config.
     int32_t ResolveDownloadPaths(ModelConfig &romConfig, bool isHttpDownload);
     // Starts a fresh download for ready-to-download states, otherwise resumes.
@@ -92,6 +143,8 @@ private:
     std::map<std::string, std::string> modelNewVersions_;
     std::map<std::string, uint64_t> modelSizes_;
     std::recursive_mutex mutex_;
+    // 编译最大尝试次数（含首次，所有非 E_OK 一律计数重试，无重试间隔）
+    static constexpr int32_t MAX_COMPILE_RETRY = 3;
 };
 }  // namespace ModelManagerService
 }  // namespace OHOS

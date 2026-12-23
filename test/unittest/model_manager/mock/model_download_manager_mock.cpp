@@ -15,10 +15,14 @@
 
 #include "model_download_manager_mock.h"
 
+#include <charconv>
+#include <filesystem>
+
 #include "common_utils.h"
 #include "mms_event_subscriber.h"
 #include "mms_ffrt.h"
 #include "ffrt.h"
+#include "file_utils.h"
 #include "model_status_manager.h"
 
 namespace OHOS {
@@ -56,6 +60,14 @@ int32_t ModelStatusManager::InitModelStatus()
     return static_cast<int32_t>(MMSError::E_OK);
 }
 
+std::vector<std::string> ModelStatusManager::GetConvergedCompileModels()
+{
+    if (auto mock = ModelStatusManagerMock::GetMock()) {
+        return mock->GetConvergedCompileModels();
+    }
+    return {};
+}
+
 ModelConfigManager &ModelConfigManager::GetInstance()
 {
     static ModelConfigManager instance;
@@ -74,12 +86,92 @@ int32_t ModelConfigManager::InitModelConfig()
     return static_cast<int32_t>(MMSError::E_OK);
 }
 
-int32_t ModelConfigManager::GetInstallModelConfig(const std::string &modelName, ModelConfig &modelConfig)
+int32_t ModelConfigManager::GetInstallModelConfig(const std::string &modelName, ModelConfig &modelConfig,
+    InstallConfigView view)
 {
+    (void)view;
     if (auto mock = ModelConfigManagerMock::GetMock()) {
         return mock->GetInstallModelConfig(modelName, modelConfig);
     }
     return static_cast<int32_t>(MMSError::E_OK);
+}
+
+namespace {
+bool ParseVersionNumber(const std::string &version, uint64_t &value)
+{
+    if (version.empty()) {
+        return false;
+    }
+    auto result = std::from_chars(version.data(), version.data() + version.size(), value);
+    return result.ec == std::errc() && result.ptr == version.data() + version.size();
+}
+
+bool PreferVersionDir(const std::string &candidate, std::filesystem::file_time_type candidateMtime,
+                      const std::string &current, std::filesystem::file_time_type currentMtime)
+{
+    uint64_t candidateNum = 0;
+    uint64_t currentNum = 0;
+    if (ParseVersionNumber(candidate, candidateNum) && ParseVersionNumber(current, currentNum) &&
+        candidateNum != currentNum) {
+        return candidateNum > currentNum;
+    }
+    return candidateMtime > currentMtime ||
+        (candidateMtime == currentMtime && candidate > current);
+}
+}  // namespace
+
+// 纯文件系统辅助函数，mock 构建未链接 model_config_manager.cpp，这里镜像生产实现供 ModelFileManager 委托调用
+bool ModelConfigManager::ResolveLatestVersionFromInstallDir(const ModelConfig &romConfig, std::string &version)
+{
+    if (romConfig.otaPath.empty() || romConfig.modelType != AdapterFrameworkType::FRAMEWORK_CANN_OM ||
+        romConfig.modelFiles.empty()) {
+        return false;
+    }
+    std::error_code iterEc;
+    auto dirIter = std::filesystem::directory_iterator(romConfig.otaPath, iterEc);
+    if (iterEc) {
+        return false;
+    }
+    std::string bestVersion;
+    std::filesystem::file_time_type bestMtime{};
+    for (const auto &entry : dirIter) {
+        std::error_code entryEc;
+        if (!entry.is_directory(entryEc) || entryEc) {
+            continue;
+        }
+        std::string candidate = entry.path().filename().string();
+        if (candidate.empty() || candidate.front() == '.') {
+            continue;
+        }
+        bool hasSource = false;
+        for (const auto &file : romConfig.modelFiles) {
+            if (!IsOmSourceFile(file)) {
+                continue;
+            }
+            if (FileUtils::IsExistPath(FileUtils::NormalizePath(
+                    romConfig.otaPath + "/" + candidate + "/" + file))) {
+                hasSource = true;
+                break;
+            }
+        }
+        if (!hasSource) {
+            continue;
+        }
+        std::error_code mtimeEc;
+        auto mtime = entry.last_write_time(mtimeEc);
+        if (mtimeEc) {
+            continue;
+        }
+        if (bestVersion.empty() || PreferVersionDir(candidate, mtime, bestVersion, bestMtime)) {
+            bestVersion = candidate;
+            bestMtime = mtime;
+        }
+    }
+    if (bestVersion.empty()) {
+        return false;
+    }
+    version = bestVersion;
+    return true;
 }
 
 std::string ModelConfigManager::GetInstalledModelPath(const std::string &modelName,
@@ -122,6 +214,33 @@ int32_t ModelConfigManager::GetModelConfig(const std::string &modelName, ModelCo
     return static_cast<int32_t>(MMSError::E_OK);
 }
 
+// Linkage stubs for OTA/telemetry APIs added after this mock was written.
+// Mock targets do not exercise their real implementations.
+void ModelConfigManager::GetOtaModelConfigs(std::vector<ModelConfig> &modelConfigs)
+{
+    (void)modelConfigs;
+}
+
+bool ModelConfigManager::GetOtaModelConfig(const std::string &modelName, ModelConfig &modelConfig)
+{
+    if (auto mock = ModelConfigManagerMock::GetMock()) {
+        return mock->GetOtaModelConfig(modelName, modelConfig);
+    }
+    return false;
+}
+
+std::string ModelConfigManager::ConvertModelTypeToStr(AdapterFrameworkType modelType) const
+{
+    (void)modelType;
+    return "";
+}
+
+std::string ModelConfigManager::GetInstallModelDir(const ModelConfig &modelConfig)
+{
+    (void)modelConfig;
+    return "";
+}
+
 ModelXmlParser &ModelXmlParser::GetInstance()
 {
     static ModelXmlParser instance;
@@ -136,17 +255,12 @@ int32_t ModelXmlParser::Parse(const std::string &xmlPath, ModelXmlConfig &config
     return static_cast<int32_t>(MMSError::E_OK);
 }
 
-int32_t CommonUtils::CheckWlanState()
+int32_t CommonUtils::CheckNetworkState(NetworkType configType)
 {
     if (auto mock = CommonUtilsMock::GetMock()) {
-        return mock->CheckWlanState();
+        return mock->CheckNetworkState(configType);
     }
     return static_cast<int32_t>(MMSError::E_OK);
-}
-
-bool CommonUtils::IsWifiConnected()
-{
-    return true;
 }
 
 bool CommonUtils::IsWlanAutoSwitchOn()

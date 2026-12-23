@@ -30,6 +30,10 @@ idl_gen_interface("mms_idl_interface") {
   sources = [
     "interface/IModelManagerService.idl",
   ]
+  # NOTE: idl.gni only derives output file names from sources_callback and only
+  # includes target_gen_dir (not subdirectories) in include_dirs. Keep relative
+  # file names here; adding an "interface/" prefix would place the generated
+  # callback stub/proxy files in a subdirectory and break the #include paths.
   sources_callback = [
     "IModelStatusCallback.idl",
     "IAuthResultCallback.idl",
@@ -57,6 +61,12 @@ ohos_source_set("mms_service_idl") {
     cfi_cross_dso = true
     debug = false
   }
+
+  cflags_cc = [
+    "-Oz",
+    "-fdata-sections",
+    "-ffunction-sections",
+  ]
 
   public_configs = [ ":mms_config" ]
   _output_values = get_target_outputs(":mms_idl_interface")
@@ -102,8 +112,6 @@ ohos_shared_library("mms_service") {
     "-Oz",
     "-fdata-sections",
     "-ffunction-sections",
-    "-fno-asynchronous-unwind-tables",
-    "-fno-unwind-tables",
   ]
 
   sources = [
@@ -119,6 +127,13 @@ ohos_shared_library("mms_service") {
     "${mms_frameworks_native_path}/model_manager/src/local_config_manager.cpp",
     "${mms_frameworks_native_path}/model_auth_manager/src/model_auth_manager.cpp",
     "${mms_frameworks_native_path}/model_auth_manager/src/dialog_connection.cpp",
+    "${mms_frameworks_native_path}/model_aging_manager/src/model_aging_manager.cpp",
+    "${mms_frameworks_native_path}/model_aging_manager/src/model_lock_guard.cpp",
+    "${mms_frameworks_native_path}/model_telemetry_manager/src/hi_sys_event_writer.cpp",
+    "${mms_frameworks_native_path}/model_telemetry_manager/src/last_used_time_store.cpp",
+    "${mms_frameworks_native_path}/model_telemetry_manager/src/model_telemetry_manager.cpp",
+    "${mms_frameworks_native_path}/model_telemetry_manager/src/preference_store.cpp",
+    "${mms_frameworks_native_path}/model_telemetry_manager/src/telemetry_cache_store.cpp",
   ]
 
   # use_cloud_config controls only whether the built-in HTTPS cloud config
@@ -141,6 +156,8 @@ ohos_shared_library("mms_service") {
     "${mms_frameworks_native_path}/model_manager/include",
     "${mms_frameworks_native_path}/model_utils/include",
     "${mms_frameworks_native_path}/model_auth_manager/include",
+    "${mms_frameworks_native_path}/model_aging_manager/include",
+    "${mms_frameworks_native_path}/model_telemetry_manager/include",
     "${mms_framework_path}/common/include",
     "${target_gen_dir}",
   ]
@@ -161,17 +178,18 @@ ohos_shared_library("mms_service") {
     "ipc:ipc_core",
     "hilog:libhilog",
     "access_token:libaccesstoken_sdk",
+    "access_token:libtokenid_sdk",
     "safwk:system_ability_fwk",
     "samgr:samgr_proxy",
     "ffrt:libffrt",
     "zlib:shared_libz",
-    "openssl:libcrypto_shared",
     "common_event_service:cesfwk_innerkits",
     "preferences:native_preferences",
     "cJSON:cjson",
     "libxml2:libxml2",
-    "time_service:time_client",
-    "wifi:wifi_sdk",
+    "hisysevent:libhisysevent",
+    "data_share:datashare_consumer",
+    "netmanager_base:net_conn_manager_if",
   ]
 
   # libcurl is used by the HTTPS cloud config support-list refresh.
@@ -198,6 +216,12 @@ ohos_source_set("mms_client_idl") {
     cfi_cross_dso = true
     debug = false
   }
+
+  cflags_cc = [
+    "-Oz",
+    "-fdata-sections",
+    "-ffunction-sections",
+  ]
 
   public_configs = [ ":mms_config" ]
   _output_values = get_target_outputs(":mms_idl_interface")

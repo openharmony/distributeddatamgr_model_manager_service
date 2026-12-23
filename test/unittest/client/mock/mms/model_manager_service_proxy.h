@@ -56,6 +56,7 @@ public:
     ErrCode UnloadModel(const std::string &modelName) override;
 
     ErrCode DownloadByAuth(const ModelDownloadInfo &info, int32_t authResult) override;
+    ErrCode ReportModelUsage(const std::string &modelName) override;
 
 private:
     static inline BrokerDelegator<ModelManagerServiceProxy> delegator_;

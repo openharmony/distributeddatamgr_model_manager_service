@@ -473,5 +473,181 @@ HWTEST_F(ModelXmlParserTest, ModelXmlParser015, TestSize.Level1)
     RemoveTempFile(tempFile);
 }
 
+/**
+ * @tc.name: ModelXmlParser016
+ * @tc.desc: Test Parse skips non-element and non-<file> nodes inside <files> and a
+ *           non-element child inside <file> (lines 86/89/96 true), while still
+ *           parsing the valid <file> entry.
+ * @tc.type: FUNC
+ * @tc.require: Non-element nodes are ignored without aborting the parse.
+ */
+HWTEST_F(ModelXmlParserTest, ModelXmlParser016, TestSize.Level1)
+{
+    std::string xmlContent = R"(
+<root>
+    <serviceName>test_service</serviceName>
+    <modelName>test_model</modelName>
+    <files>
+        <!-- comment node inside files: skipped by the element-type guard -->
+        <other>ignored element</other>
+        <file>
+            <!-- comment node inside file: skipped by the element-type guard -->
+            <fileName>model.pb</fileName>
+            <sha256>abc123def456</sha256>
+        </file>
+    </files>
+</root>
+)";
+    std::string tempFile = CreateTempXmlFile(xmlContent);
+
+    int32_t ret = parser_->Parse(tempFile, config_);
+    EXPECT_EQ(ret, static_cast<int32_t>(MMSError::E_OK));
+    ASSERT_EQ(config_.files.size(), 1U);
+    EXPECT_EQ(config_.files[0].fileName, "model.pb");
+    EXPECT_EQ(config_.files[0].sha256, "abc123def456");
+
+    RemoveTempFile(tempFile);
+}
+
+/**
+ * @tc.name: ModelXmlParser017
+ * @tc.desc: Consecutive commas in deviceType produce empty items that SplitString drops
+ *           (line 60 false).
+ * @tc.type: FUNC
+ */
+HWTEST_F(ModelXmlParserTest, ModelXmlParser017, TestSize.Level1)
+{
+    std::string xmlContent = R"(
+<root>
+    <serviceName>test_service</serviceName>
+    <modelName>test_model</modelName>
+    <deviceType>phone,,tablet</deviceType>
+</root>
+)";
+    std::string tempFile = CreateTempXmlFile(xmlContent);
+
+    int32_t ret = parser_->Parse(tempFile, config_);
+    EXPECT_EQ(ret, static_cast<int32_t>(MMSError::E_OK));
+    // the empty middle item produced by ",," is dropped
+    ASSERT_EQ(config_.deviceTypes.size(), 2U);
+    EXPECT_EQ(config_.deviceTypes[0], "phone");
+    EXPECT_EQ(config_.deviceTypes[1], "tablet");
+
+    RemoveTempFile(tempFile);
+}
+
+/**
+ * @tc.name: ModelXmlParser018
+ * @tc.desc: A document with no root element (comment only) makes xmlDocGetRootElement
+ *           return nullptr (line 124 true) and Parse reports a read failure.
+ * @tc.type: FUNC
+ */
+HWTEST_F(ModelXmlParserTest, ModelXmlParser018, TestSize.Level1)
+{
+    std::string xmlContent = "<!-- comment only, no root element -->\n";
+    std::string tempFile = CreateTempXmlFile(xmlContent);
+
+    int32_t ret = parser_->Parse(tempFile, config_);
+    EXPECT_EQ(ret, static_cast<int32_t>(MMSError::MANAGE_E_MODEL_READ_XML_FAILED));
+
+    RemoveTempFile(tempFile);
+}
+
+/**
+ * @tc.name: ModelXmlParser019
+ * @tc.desc: A self-closing <files/> element has no children, so GetNodeText returns ""
+ *           (line 69, node->children == nullptr) and the empty text aborts the parse.
+ * @tc.type: FUNC
+ */
+HWTEST_F(ModelXmlParserTest, ModelXmlParser019, TestSize.Level1)
+{
+    std::string xmlContent = R"(
+<root>
+    <serviceName>test_service</serviceName>
+    <files/>
+</root>
+)";
+    std::string tempFile = CreateTempXmlFile(xmlContent);
+
+    int32_t ret = parser_->Parse(tempFile, config_);
+    EXPECT_EQ(ret, static_cast<int32_t>(MMSError::MANAGE_E_MODEL_READ_XML_FAILED));
+
+    RemoveTempFile(tempFile);
+}
+
+/**
+ * @tc.name: ModelXmlParser020
+ * @tc.desc: An empty <fileName/> element inside <file> has no children (line 69 true in the
+ *           files path); the entry gets an empty fileName and is skipped, the parse succeeds.
+ * @tc.type: FUNC
+ */
+HWTEST_F(ModelXmlParserTest, ModelXmlParser020, TestSize.Level1)
+{
+    std::string xmlContent = R"(
+<root>
+    <serviceName>test_service</serviceName>
+    <modelName>test_model</modelName>
+    <files>
+        <file>
+            <fileName/>
+            <sha256>abc123def456</sha256>
+        </file>
+    </files>
+</root>
+)";
+    std::string tempFile = CreateTempXmlFile(xmlContent);
+
+    int32_t ret = parser_->Parse(tempFile, config_);
+    EXPECT_EQ(ret, static_cast<int32_t>(MMSError::E_OK));
+    // the entry with the empty <fileName/> element is dropped
+    EXPECT_EQ(config_.files.size(), 0U);
+
+    RemoveTempFile(tempFile);
+}
+
+/**
+ * @tc.name: ModelXmlParser021
+ * @tc.desc: A processing instruction without content as the only child of a value node makes
+ *           xmlNodeGetContent return nullptr (line 73), the text becomes empty and the parse
+ *           aborts with a read failure.
+ * @tc.type: FUNC
+ */
+HWTEST_F(ModelXmlParserTest, ModelXmlParser021, TestSize.Level1)
+{
+    std::string xmlContent = R"(
+<root>
+    <serviceName><?pi?></serviceName>
+    <modelName>test_model</modelName>
+</root>
+)";
+    std::string tempFile = CreateTempXmlFile(xmlContent);
+
+    int32_t ret = parser_->Parse(tempFile, config_);
+    EXPECT_EQ(ret, static_cast<int32_t>(MMSError::MANAGE_E_MODEL_READ_XML_FAILED));
+
+    RemoveTempFile(tempFile);
+}
+
+/**
+ * @tc.name: ModelXmlParser022
+ * @tc.desc: A root element whose name differs from "root" (case mismatch) is rejected by the
+ *           root name check (line 124, xmlStrcmp != 0).
+ * @tc.type: FUNC
+ */
+HWTEST_F(ModelXmlParserTest, ModelXmlParser022, TestSize.Level1)
+{
+    std::string xmlContent = R"(
+<ROOT>
+    <serviceName>test_service</serviceName>
+</ROOT>
+)";
+    std::string tempFile = CreateTempXmlFile(xmlContent);
+
+    int32_t ret = parser_->Parse(tempFile, config_);
+    EXPECT_EQ(ret, static_cast<int32_t>(MMSError::MANAGE_E_MODEL_READ_XML_FAILED));
+
+    RemoveTempFile(tempFile);
+}
+
 } // namespace ModelManagerService
 } // namespace OHOS

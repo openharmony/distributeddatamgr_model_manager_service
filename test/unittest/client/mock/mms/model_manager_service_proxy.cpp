@@ -99,3 +99,15 @@ ErrCode ModelManagerServiceProxy::DownloadByAuth(const ModelDownloadInfo &info, 
 
 }  // namespace ModelManagerService
 }  // namespace OHOS
+
+namespace OHOS {
+namespace ModelManagerService {
+
+ErrCode ModelManagerServiceProxy::ReportModelUsage(const std::string &modelName)
+{
+    (void)modelName;
+    return ERR_OK;
+}
+
+}  // namespace ModelManagerService
+}  // namespace OHOS

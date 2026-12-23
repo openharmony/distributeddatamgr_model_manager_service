@@ -19,22 +19,27 @@
 #include <map>
 #include <mutex>
 #include <unordered_map>
+#include <vector>
 
 #include "model_download_info.h"
-#include "model_config_manager.h"
 
 namespace OHOS {
 namespace ModelManagerService {
+struct ModelConfig;
+
 class ModelStatusManager {
 public:
     static ModelStatusManager &GetInstance();
     int32_t SetModelStatus(const std::string &modelName, const ModelStatus &targetStatus);
     ModelStatus GetModelStatus(const std::string &modelName);
     int32_t InitModelStatus();
-    std::string ModelStatus2Str(const ModelStatus &status);
+    std::string ModelStatus2Str(const ModelStatus &status) const;
     ModelStatus TransitionTo(const ModelStatus &currentState, const ModelStatus &targetStatus);
-    bool HasActiveDeployment();
-
+    // Snapshot by value: callers hold it outside the manager lock, so a reference would dangle on later writes.
+    std::vector<std::string> GetConvergedCompileModels();
+    // True when any model is in an active deployment status (DOWNLOADING/COPYING/INSTALLING/COMPILING), so the SA
+    // must not be unloaded while a model is being delivered or compiled.
+    bool HasActiveDeployment() const;
 private:
     ModelStatusManager();
     ~ModelStatusManager() = default;
@@ -44,10 +49,13 @@ private:
 
     void BuildValidTransitions();
     bool IsValidStatusTransition(ModelStatus currentState, ModelStatus targetStatus);
+    // 开机恢复单个模型状态：无记录按 romInstall 初始化，有记录收敛中间态
+    void InitSingleModelStatus(const ModelConfig &modelConfig);
 
-    std::recursive_mutex mutex_;
+    mutable std::recursive_mutex mutex_;
     std::unordered_map<std::string, ModelStatus> modelStatus_;
     std::unordered_map<ModelStatus, std::vector<ModelStatus>> validStateTrans_;
+    std::vector<std::string> convergedCompileModels_;
 };
 }  // namespace ModelManagerService
 }  // namespace OHOS

@@ -19,6 +19,7 @@
 #include "mms_error_code.h"
 #include "mms_model_status_callback.h"
 #include "mms_logger.h"
+#include "mms_manager.h"
 #include "model_download_info.h"
 #include "model_status_callback_stub.h"
 
@@ -214,6 +215,87 @@ HWTEST_F(MmsModelStatusCallbackTest, MmsModelStatusCallback_OnModelStatusChanged
     info2.SetStatus(ModelStatus::READY);
     int32_t ret2 = callback.OnModelStatusChanged(static_cast<int32_t>(MMSError::E_OK), info2);
     EXPECT_EQ(ret2, static_cast<int32_t>(MMSError::E_OK));
+}
+
+// ==================== Branch Coverage Additions ====================
+
+/**
+ * @tc.name: MmsModelStatusCallback_UnregisterCallback_EmptyModelName
+ * @tc.desc: UnregisterCallback returns early for an empty model name and keeps existing registrations.
+ * @tc.type: FUNC
+ */
+HWTEST_F(MmsModelStatusCallbackTest, MmsModelStatusCallback_UnregisterCallback_EmptyModelName, TestSize.Level1)
+{
+    MmsModelStatusCallback callback;
+    sptr<IModelStatusCallback> mockCallback = new MockModelStatusCallback();
+    callback.RegisterCallback("test_model", mockCallback);
+
+    callback.UnregisterCallback("");
+    EXPECT_EQ(callback.callbacks_.size(), 1);
+}
+
+/**
+ * @tc.name: MmsModelStatusCallback_UnregisterCallback_Success
+ * @tc.desc: UnregisterCallback removes both the callback and the cached status for a model.
+ * @tc.type: FUNC
+ */
+HWTEST_F(MmsModelStatusCallbackTest, MmsModelStatusCallback_UnregisterCallback_Success, TestSize.Level1)
+{
+    MmsModelStatusCallback callback;
+    sptr<IModelStatusCallback> mockCallback = new MockModelStatusCallback();
+    callback.RegisterCallback("test_model", mockCallback);
+    callback.status_["test_model"] = ModelStatus::READY;
+
+    callback.UnregisterCallback("test_model");
+    EXPECT_TRUE(callback.callbacks_.empty());
+    EXPECT_TRUE(callback.status_.empty());
+}
+
+/**
+ * @tc.name: MmsModelStatusCallback_OnModelStatusChanged_UserAgree
+ * @tc.desc: OnModelStatusChanged marks the model as trigger-download when error is MANAGE_USER_AGREE
+ *           even if the status is not DOWNLOADING.
+ * @tc.type: FUNC
+ */
+HWTEST_F(MmsModelStatusCallbackTest, MmsModelStatusCallback_OnModelStatusChanged_UserAgree, TestSize.Level1)
+{
+    MMSManager::GetInstance().downloadInfo_.erase("test_model");
+    MmsModelStatusCallback callback;
+    sptr<MockModelStatusCallback> mockCallback = new MockModelStatusCallback();
+    EXPECT_CALL(*mockCallback, OnModelStatusChanged).WillOnce(testing::Return(ERR_OK));
+    callback.RegisterCallback("test_model", mockCallback);
+
+    ModelDownloadInfo info("test_model");
+    info.SetStatus(ModelStatus::READY);
+    int32_t ret = callback.OnModelStatusChanged(static_cast<int32_t>(MMSError::MANAGE_USER_AGREE), info);
+    EXPECT_EQ(ret, static_cast<int32_t>(MMSError::E_OK));
+
+    // The trigger-download flag is the business effect asserted by this case.
+    MMSManager &manager = MMSManager::GetInstance();
+    auto it = manager.downloadInfo_.find("test_model");
+    ASSERT_NE(it, manager.downloadInfo_.end());
+    EXPECT_TRUE(it->second.isTriggerDownload);
+    manager.downloadInfo_.erase("test_model");
+}
+
+/**
+ * @tc.name: MmsModelStatusCallback_OnModelStatusChanged_UserSwitchPaused
+ * @tc.desc: When error is MANAGE_E_USER_SWITCH_PAUSED and the status is not DOWNLOADING, neither the
+ *           recover-flag-clear branch nor the trigger-download branch fires: the trigger flag is kept
+ *           so the download can resume once the user switches back.
+ * @tc.type: FUNC
+ */
+HWTEST_F(MmsModelStatusCallbackTest, MmsModelStatusCallback_OnModelStatusChanged_UserSwitchPaused, TestSize.Level1)
+{
+    MmsModelStatusCallback callback;
+    sptr<MockModelStatusCallback> mockCallback = new MockModelStatusCallback();
+    EXPECT_CALL(*mockCallback, OnModelStatusChanged).WillOnce(testing::Return(ERR_OK));
+    callback.RegisterCallback("test_model", mockCallback);
+
+    ModelDownloadInfo info("test_model");
+    info.SetStatus(ModelStatus::DOWNLOAD_PAUSED);
+    int32_t ret = callback.OnModelStatusChanged(static_cast<int32_t>(MMSError::MANAGE_E_USER_SWITCH_PAUSED), info);
+    EXPECT_EQ(ret, static_cast<int32_t>(MMSError::E_OK));
 }
 
 } // namespace ModelManagerService

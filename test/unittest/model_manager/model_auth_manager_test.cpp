@@ -547,5 +547,17 @@ HWTEST_F(ModelAuthManagerTest, ModelAuthManagerMakeAuthKey003, TestSize.Level1)
     EXPECT_EQ(key, "test_auth_model/-1");
 }
 
+/**
+ * @tc.name: ModelAuthManager_MakeAuthKey_001
+ * @tc.desc: MakeAuthKey concatenates model name and userId with a slash.
+ * @tc.type: FUNC
+ * @tc.require: MakeAuthKey returns "modelName/userId" format for any model/user pair.
+ */
+HWTEST_F(ModelAuthManagerTest, ModelAuthManager_MakeAuthKey_001, TestSize.Level1)
+{
+    std::string key = ModelAuthManager::MakeAuthKey("model_x", 100);
+    EXPECT_EQ(key, "model_x/100");
+}
+
 }  // namespace ModelManagerService
 }  // namespace OHOS

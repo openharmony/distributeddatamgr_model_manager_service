@@ -28,7 +28,7 @@ static const int64_t MILLISECOND_TO_MICROSECOND  = 1000;
 static const int32_t MIN_TIME_OUT = 0;
 static const int32_t MAX_TIME_OUT = 300 * 1000;
 static constexpr const char* TIMER_TASK = "MMSTimerTask";
-static constexpr int32_t DELAY_TIME = 60 * 1000;
+static constexpr int32_t DELAY_TIME = 30 * 1000;
 static constexpr const char* MMS_UNLOAD_TASK = "mms_unload_task";
 static constexpr uint32_t MMS_SA_ID_INNER = 66524;
 

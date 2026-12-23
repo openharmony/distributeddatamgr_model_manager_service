@@ -17,6 +17,7 @@
 #define MMS_EXTEND_LOADER_H
 
 #include <dlfcn.h>
+#include <mutex>
 #include <string>
 #include "i_model_download_adapter.h"
 #include "i_model_runtime_adapter.h"
@@ -30,7 +31,15 @@ public:
     int32_t LoadExtends();
     void UnloadExtends();
     IModelDownloadAdapter* GetDownloadExtend() const;
-    IModelRuntimeExtend* GetRuntimeExtend() const;
+    // Lazily loads the runtime extend SO (libmms_runtime_extend.z.so) on the
+    // first runtime request (model load / run / unload, on-line compile), so
+    // that the SA startup does not map the runtime dependencies (MindSpore /
+    // NNRt / HiAI) and keeps the process peak memory low.
+    IModelRuntimeExtend* GetRuntimeExtend();
+    // Returns the runtime extend only when the SO has already been loaded;
+    // never triggers a lazy load (used on SA stop to avoid loading it just to
+    // release instances).
+    IModelRuntimeExtend* GetRuntimeExtendIfLoaded() const;
 
 private:
     MmsExtendLoader() = default;
@@ -44,11 +53,14 @@ private:
     T* CreateExtend(void* handle, const char* symbolName, const char* extendName);
 
     void* extendHandle_ = nullptr;
+    void* runtimeHandle_ = nullptr;
 
     IModelDownloadAdapter* downloadAdapter_ = nullptr;
     IModelRuntimeExtend* runtimeExtend_ = nullptr;
 
     bool extendsLoaded_ = false;
+    bool runtimeLoadAttempted_ = false;
+    mutable std::mutex runtimeMutex_;
 };
 
 } // namespace ModelManagerService

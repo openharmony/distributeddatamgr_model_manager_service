@@ -1,0 +1,109 @@
+# Copyright (c) 2026 Huawei Device Co., Ltd.
+# Licensed under the Apache License, Version 2.0 (the "License");
+# you may not use this file except in compliance with the License.
+# You may obtain a copy of the License at
+#
+#     http://www.apache.org/licenses/LICENSE-2.0
+#
+# Unless required by applicable law or agreed to in writing, software
+# distributed under the License is distributed on an "AS IS" BASIS,
+# WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+# See the License for the specific language governing permissions and
+# limitations under the License.
+
+import("//build/test.gni")
+import("//build/ohos/taihe_idl/taihe.gni")
+import("../../../model_manager_service.gni")
+
+module_output_path = "model_manager_service/ets"
+
+subsystem_name = "distributeddatamgr"
+part_name = "model_manager_service"
+taihe_generated_file_path =
+    "$taihe_file_path/out/$subsystem_name/$part_name/modelManager"
+
+# Unpack the taihe runtime next to the test target so the host-side test can
+# compile the shipped runtime sources (object.cpp / string.cpp are usable
+# without an ANI VM) the same way taihe_shared_library does.
+action("modelmanager_ani_test_taihe_repo") {
+  script = "//build/ohos/taihe_idl/unpack.py"
+  sources = [ "$root_build_dir/obj/arkcompiler/taihe_ffi_gen/taihe_repo/taihe-linux-x86_64.tar.gz" ]
+  outputs = [
+    "$target_out_dir/modelmanager_ani_test_taihe_repo/taihe_repo_stamp.h",
+    "$target_out_dir/modelmanager_ani_test_taihe_repo/taihe/version.txt",
+    "$target_out_dir/modelmanager_ani_test_taihe_repo/taihe/src/taihe/runtime/object.cpp",
+    "$target_out_dir/modelmanager_ani_test_taihe_repo/taihe/src/taihe/runtime/string.cpp",
+  ]
+
+  args = [
+    "--src",
+    rebase_path(sources[0], root_build_dir),
+    "--dst",
+    rebase_path("$target_out_dir/modelmanager_ani_test_taihe_repo", root_build_dir),
+    "--stamp",
+    rebase_path("$target_out_dir/modelmanager_ani_test_taihe_repo/taihe_repo_stamp.h", root_build_dir),
+  ]
+
+  external_deps = [ "taihe_ffi_gen:build_taihe_wrapper" ]
+}
+
+ohos_unittest("ModelManagerAniTest") {
+  module_out_path = module_output_path
+  cflags = [
+    "-include",
+    rebase_path("$target_out_dir/modelmanager_ani_test_taihe_repo/taihe_repo_stamp.h", root_build_dir),
+    "-fno-access-control",
+  ]
+  sanitize = {
+    ubsan = true
+    boundary_sanitize = true
+    cfi = true
+    cfi_cross_dso = true
+    debug = false
+  }
+
+  sources = [
+    "modelmanager_ani_test.cpp",
+    "${mms_sdk_path}/ets/modelManager/src/modelmanager_ani_status_callback.cpp",
+    "${mms_sdk_path}/ets/modelManager/src/ohos.data.modelManager.impl.cpp",
+    "${mms_sdk_path}/napi/src/modelmanager_public_error.cpp",
+    "${mms_client_path}/src/model_status_dispatcher.cpp",
+    "$target_out_dir/modelmanager_ani_test_taihe_repo/taihe/src/taihe/runtime/object.cpp",
+    "$target_out_dir/modelmanager_ani_test_taihe_repo/taihe/src/taihe/runtime/string.cpp",
+  ]
+
+  include_dirs = [
+    # The mock directory must come first so that the access-token / IPC
+    # headers resolve to the controllable test doubles.
+    "${mms_root_path}/test/unittest/napi/mock",
+    "$target_out_dir/modelmanager_ani_test_taihe_repo/taihe/include",
+    "${taihe_generated_file_path}/include",
+    "${mms_sdk_path}/ets/modelManager/src",
+    "${mms_sdk_path}/napi/include",
+    "${mms_client_path}/include",
+    "${mms_common_path}/include",
+    "${mms_utils_path}/include",
+    "${mms_interfaces_path}/innerkits",
+  ]
+
+  deps = [
+    ":modelmanager_ani_test_taihe_repo",
+    "${mms_sdk_path}/ets/modelManager:run_taihe",
+    "${mms_service_path}:mms_client_idl",
+  ]
+
+  external_deps = [
+    "c_utils:utils",
+    "googletest:gtest_main",
+    "hilog:libhilog",
+    "ipc:ipc_core",
+    "runtime_core:ani",
+  ]
+}
+
+group("unittest") {
+  testonly = true
+  deps = [
+    ":ModelManagerAniTest",
+  ]
+}

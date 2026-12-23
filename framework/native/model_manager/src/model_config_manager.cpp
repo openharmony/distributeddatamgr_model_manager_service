@@ -15,6 +15,8 @@
 
 #include "model_config_manager.h"
 
+#include <charconv>
+#include <filesystem>
 #include <mutex>
 #include <string>
 
@@ -76,9 +78,10 @@ int32_t ModelConfigManager::InitModelConfig()
     return ret;
 }
 
-int32_t ModelConfigManager::GetInstallModelConfig(const std::string &modelName, ModelConfig &modelConfig)
+int32_t ModelConfigManager::GetInstallModelConfig(const std::string &modelName, ModelConfig &modelConfig,
+                                                  InstallConfigView view)
 {
-    return active_->GetInstallModelConfig(modelName, modelConfig);
+    return active_->GetInstallModelConfig(modelName, modelConfig, view);
 }
 
 std::string ModelConfigManager::GetInstalledModelPath(const std::string &modelName, const std::string &modelFile,
@@ -92,6 +95,20 @@ bool ModelConfigManager::IsModelSupported(const std::string &modelName, ModelCon
     return active_->IsModelSupported(modelName, romConfig);
 }
 
+std::string ModelConfigManager::ConvertModelTypeToStr(AdapterFrameworkType modelType) const
+{
+    switch (modelType) {
+        case AdapterFrameworkType::FRAMEWORK_CANN_OMC:
+            return "OMC";
+        case AdapterFrameworkType::FRAMEWORK_CANN_OM:
+            return "OM";
+        case AdapterFrameworkType::FRAMEWORK_MSL:
+            return "MSL";
+        default:
+            return "UNKNOWN";
+    }
+}
+
 int32_t ModelConfigManager::FlushModelConfig(const std::vector<ModelConfig> &modelConfigs, bool isAdd)
 {
     return active_->FlushModelConfig(modelConfigs, isAdd);
@@ -100,6 +117,107 @@ int32_t ModelConfigManager::FlushModelConfig(const std::vector<ModelConfig> &mod
 void ModelConfigManager::GetAllModelConfig(std::vector<ModelConfig> &modelConfigs)
 {
     active_->GetAllModelConfig(modelConfigs);
+}
+
+void ModelConfigManager::GetOtaModelConfigs(std::vector<ModelConfig> &modelConfigs)
+{
+    active_->GetOtaModelConfigs(modelConfigs);
+}
+
+bool ModelConfigManager::GetOtaModelConfig(const std::string &modelName, ModelConfig &modelConfig)
+{
+    return active_->GetOtaModelConfig(modelName, modelConfig);
+}
+
+std::string ModelConfigManager::GetInstallModelDir(const ModelConfig &modelConfig)
+{
+    return LocalModelConfigManager::GetInstallModelDir(modelConfig);
+}
+
+namespace {
+bool ParseVersionNumber(const std::string &version, uint64_t &value)
+{
+    if (version.empty()) {
+        return false;
+    }
+    auto result = std::from_chars(version.data(), version.data() + version.size(), value);
+    return result.ec == std::errc() && result.ptr == version.data() + version.size();
+}
+
+// 版本数值优先、mtime 兜底：补 .lock / 清理旧目录会刷新目录 mtime，
+// 仅按 mtime 可能把被触碰的旧版本目录误判为最新
+bool PreferVersionDir(const std::string &candidate, std::filesystem::file_time_type candidateMtime,
+                      const std::string &current, std::filesystem::file_time_type currentMtime)
+{
+    uint64_t candidateNum = 0;
+    uint64_t currentNum = 0;
+    if (ParseVersionNumber(candidate, candidateNum) && ParseVersionNumber(current, currentNum) &&
+        candidateNum != currentNum) {
+        return candidateNum > currentNum;
+    }
+    return candidateMtime > currentMtime ||
+        (candidateMtime == currentMtime && candidate > current);
+}
+
+// 候选版本目录须实际含 .om 源文件，排除已编译完成（.om 已删）或解压不完整的目录
+bool HasOmSourceInVersionDir(const ModelConfig &romConfig, const std::string &versionDir)
+{
+    for (const auto &file : romConfig.modelFiles) {
+        if (!IsOmSourceFile(file)) {
+            continue;
+        }
+        if (FileUtils::IsExistPath(FileUtils::NormalizePath(
+                romConfig.otaPath + "/" + versionDir + "/" + file))) {
+            return true;
+        }
+    }
+    return false;
+}
+}  // namespace
+
+bool ModelConfigManager::ResolveLatestVersionFromInstallDir(const ModelConfig &romConfig, std::string &version)
+{
+    // 含 .om 的版本目录中取版本数值最大者作为续编译载体，mtime 仅在同版本/非数字版本时兜底
+    if (romConfig.otaPath.empty() || romConfig.modelType != AdapterFrameworkType::FRAMEWORK_CANN_OM ||
+        romConfig.modelFiles.empty()) {
+        return false;
+    }
+    std::error_code iterEc;
+    auto dirIter = std::filesystem::directory_iterator(romConfig.otaPath, iterEc);
+    if (iterEc) {
+        MMS_LOGW("Read install dir failed: %{public}s", romConfig.otaPath.c_str());
+        return false;
+    }
+    std::string bestVersion;
+    std::filesystem::file_time_type bestMtime{};
+    for (const auto &entry : dirIter) {
+        std::error_code entryEc;
+        if (!entry.is_directory(entryEc) || entryEc) {
+            continue;
+        }
+        std::string candidate = entry.path().filename().string();
+        if (candidate.empty() || candidate.front() == '.') {
+            continue;
+        }
+        if (!HasOmSourceInVersionDir(romConfig, candidate)) {
+            continue;
+        }
+        std::error_code mtimeEc;
+        auto mtime = entry.last_write_time(mtimeEc);
+        if (mtimeEc) {
+            continue;
+        }
+        // 版本数值大者优先，同版本再按 mtime、字典序 tie-break，保证选择唯一
+        if (bestVersion.empty() || PreferVersionDir(candidate, mtime, bestVersion, bestMtime)) {
+            bestVersion = candidate;
+            bestMtime = mtime;
+        }
+    }
+    if (bestVersion.empty()) {
+        return false;
+    }
+    version = bestVersion;
+    return true;
 }
 
 int32_t ModelConfigManager::GetModelConfig(const std::string &modelName, ModelConfig &modelConfig)

@@ -39,6 +39,28 @@ const std::string UPDATE_TYPE_CLOUD_ROM = "CLOUD_ROM";
 const std::string UPDATE_TYPE_PLUGIN = "PLUGIN";
 const std::string UPDATE_TYPE_HTTPS = "HTTPS";
 
+// 编译源文件与编译产物后缀唯一来源：编译、清理、加载判定必须同源引用
+constexpr const char *OM_FILE_SUFFIX = ".om";
+constexpr const char *OMC_FILE_SUFFIX = ".omc";
+
+// 源 .om 是否为编译源文件（后缀前必须有非空基名）
+inline bool IsOmSourceFile(const std::string &file)
+{
+    const std::string suffix = OM_FILE_SUFFIX;
+    return file.size() > suffix.size() &&
+        file.compare(file.size() - suffix.size(), suffix.size(), suffix) == 0;
+}
+
+inline std::string ToCompiledPath(const std::string &srcPath)
+{
+    const std::string suffix = OM_FILE_SUFFIX;
+    if (srcPath.size() > suffix.size() &&
+        srcPath.compare(srcPath.size() - suffix.size(), suffix.size(), suffix) == 0) {
+        return srcPath.substr(0, srcPath.size() - suffix.size()) + OMC_FILE_SUFFIX;
+    }
+    return srcPath + OMC_FILE_SUFFIX;
+}
+
 // ---- HTTPS cloud configuration (use_cloud_config = true) ----
 // Read-only server descriptor shipped in the ROM.
 const std::string MMS_CLOUD_SERVER_CONFIG_PATH = "/system/etc/cloud_config/mms_cloud_server.json";
@@ -56,7 +78,7 @@ const std::string PREF_KEY_CLOUD_REFRESH_TIME = "mms_cloud_refresh_time";
 const std::string PREF_KEY_INSTALL_VERSION_PREFIX = "mms_install_version_";
 
 // Auth dialog ability constants
-constexpr const char* MMS_AUTH_DIALOG_BUNDLE = "";
+constexpr const char* MMS_AUTH_DIALOG_BUNDLE = "com.huawei.dcas.authdialog";
 constexpr const char* MMS_AUTH_DIALOG_ABILITY = "DcasAuthDialogAbility";
 const std::string MMS_AUTH_PATH = MMS_SERVICE_BOX_PATH + "auth/";
 
@@ -70,11 +92,12 @@ constexpr const char* PARAM_MODEL_SIZE = "modelSize";
 constexpr const char* PARAM_TOKEN_KEY  = "tokenKey";
 constexpr const char* PARAM_IS_UPDATE  = "isUpdate";
 constexpr const char* PARAM_AUTH_CALLBACK = "authCallback";
+constexpr const char* PARAM_IS_OVERSEA  = "isOversea";
 
 constexpr static int32_t ERROR_USERID = -1;
 
 struct AppInfo {
-    std::string bundleName;
+    std::string bundleName = MMS_AUTH_DIALOG_BUNDLE;
     int32_t tokenType = -1;
     int32_t userId = ERROR_USERID;
     uint32_t tokenId = 0;

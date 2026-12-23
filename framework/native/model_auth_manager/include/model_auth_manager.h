@@ -70,6 +70,11 @@ private:
     ModelAuthManager(const ModelAuthManager &) = delete;
     ModelAuthManager &operator=(const ModelAuthManager &) = delete;
 
+    // Test injection point for the read-only const.cust.is_oversea system
+    // parameter (tests cannot change a const.* parameter at runtime). When
+    // empty (default), the real system parameter is read.
+    static std::string testOverseaParam_;
+
     int32_t GetCallerWindowInfo(int32_t callerPid, uint32_t callerTokenId, int32_t userId,
                                 WindowRect &windowRect, sptr<IRemoteObject> &abilityToken);
     int32_t ConnectAuthAbility(const AuthRequest &req);

@@ -18,14 +18,10 @@
 namespace OHOS {
 namespace ModelManagerService {
 
-int32_t CommonUtils::CheckWlanState()
+int32_t CommonUtils::CheckNetworkState(NetworkType configType)
 {
+    (void)configType;
     return 0;
-}
-
-bool CommonUtils::IsWifiConnected()
-{
-    return true;
 }
 
 bool CommonUtils::IsWlanAutoSwitchOn()

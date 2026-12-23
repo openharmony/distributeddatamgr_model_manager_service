@@ -43,6 +43,7 @@ public:
     MOCK_METHOD(int32_t, SetModelStatus, (const std::string &modelName, const ModelStatus &status), (const));
     MOCK_METHOD(ModelStatus, GetModelStatus, (const std::string &modelName), (const));
     MOCK_METHOD(int32_t, InitModelStatus, (), (const));
+    MOCK_METHOD(std::vector<std::string>, GetConvergedCompileModels, (), (const));
 
     static ModelStatusManagerMock *GetMock() { return GetInstance(); }
 
@@ -70,6 +71,7 @@ public:
     MOCK_METHOD(int32_t, FlushModelConfig, (const std::vector<ModelConfig> &modelConfigs, bool isAdd), (const));
     MOCK_METHOD(void, GetAllModelConfig, (std::vector<ModelConfig> &modelConfigs), (const));
     MOCK_METHOD(int32_t, GetModelConfig, (const std::string &modelName, ModelConfig &modelConfig), (const));
+    MOCK_METHOD(bool, GetOtaModelConfig, (const std::string &modelName, ModelConfig &modelConfig), (const));
 
     static ModelConfigManagerMock *GetMock() { return GetInstance(); }
 
@@ -88,7 +90,7 @@ public:
         return &instance;
     }
 
-    MOCK_METHOD(int32_t, CheckWlanState, (), (const));
+    MOCK_METHOD(int32_t, CheckNetworkState, (NetworkType), (const));
 
     static CommonUtilsMock *GetMock() { return GetInstance(); }
 

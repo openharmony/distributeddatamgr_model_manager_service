@@ -42,6 +42,7 @@ public:
     static bool ChmodFileOrDir(const std::string &path, const mode_t mode);
     static int32_t CheckModelDownloadFile(const std::string &downloadPath, uint64_t &size);
     static uint64_t GetFileSize(const std::string &path);
+    static uint64_t GetModelDirSize(const std::string &dirPath);
     static bool DeleteDir(const std::string &dirPath);
     static std::string NormalizePath(const std::string& path);
     static bool PathToRealPath(const std::string &filePath, std::string& fileRealPath);

@@ -53,6 +53,7 @@ public:
     virtual int32_t Pause(const ModelDownloadInfo &info) override;
     virtual int32_t Resume(const ModelDownloadInfo &info) override;
     virtual int32_t DownloadByAuth(const ModelDownloadInfo &info, int32_t authResult) override;
+    virtual int32_t ReportModelUsage(const std::string &modelName) override;
 
     virtual int32_t LoadModel(const std::string& modelName, const MmsModelRuntimeConfig& config) override;
     virtual int32_t RunModel(const std::string& modelName, const std::vector<std::vector<uint8_t>>& input,
@@ -66,7 +67,7 @@ protected:
     void OnStop() override;
 
 private:
-    bool VerifyOtaPermission();
+    bool VerifyDownloadPermission();
     bool VerifyRuntimePermission();
     bool VerifyAuthPermission();
 

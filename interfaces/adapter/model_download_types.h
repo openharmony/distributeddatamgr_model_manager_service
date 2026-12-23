@@ -55,6 +55,7 @@ struct ModelConfig {
     std::string modelVersionCode;
     std::string serviceName;
     std::string cloudVersion;
+    std::string modelId;
     std::string downloadPath = "";
     // Direct HTTP(S) URL. When set, the adapter can fetch the package directly.
     std::string downloadUrl = "";
@@ -74,10 +75,19 @@ struct ModelConfig {
     // per major). Empty for PLUGIN/CLOUD_ROM models.
     std::vector<std::string> supportVersions;
     bool modelEnable = false;
+    // Compile after download (online compilation orchestration), default false
+    // for backward compatibility.
+    bool needsCompile = false;
     bool romInstall = false;
     NetworkType network = NetworkType::NETWORK_ONLY_WIFI;
     AdapterFrameworkType modelType = AdapterFrameworkType::FRAMEWORK_UNKNOWN;
     UpdateType updateType = UpdateType::PLUGIN;
+    // Aging fields (optional in json, agingDays 0 means not configured)
+    int32_t agingDays = 0;
+    // Explicit 0 / negative / invalid type in json, reported for DFX.
+    bool agingDaysMisconfigured = false;
+    // System-basic models are never aged out.
+    bool isSystemBasic = false;
     std::string hash;  // runtime checksum used for ZIP verification
 };
 

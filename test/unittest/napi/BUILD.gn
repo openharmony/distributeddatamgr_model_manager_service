@@ -1,0 +1,109 @@
+# Copyright (c) 2026 Huawei Device Co., Ltd.
+# Licensed under the Apache License, Version 2.0 (the "License");
+# you may not use this file except in compliance with the License.
+# You may obtain a copy of the License at
+#
+#     http://www.apache.org/licenses/LICENSE-2.0
+#
+# Unless required by applicable law or agreed to in writing, software
+# distributed under the License is distributed on an "AS IS" BASIS,
+# WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+# See the License for the specific language governing permissions and
+# limitations under the License.
+
+import("//build/test.gni")
+import("../../../model_manager_service.gni")
+
+module_output_path = "model_manager_service/napi"
+
+ohos_unittest("ModelManagerNapiErrorTest") {
+  module_out_path = module_output_path
+  cflags = [
+    "-fno-access-control",
+  ]
+  sanitize = {
+    ubsan = true
+    boundary_sanitize = true
+    cfi = true
+    cfi_cross_dso = true
+    debug = false
+  }
+
+  sources = [
+    "modelmanager_napi_error_test.cpp",
+    "${mms_sdk_path}/napi/src/modelmanager_napi_error.cpp",
+    "${mms_sdk_path}/napi/src/modelmanager_public_error.cpp",
+  ]
+
+  include_dirs = [
+    "${mms_sdk_path}/napi/include",
+    "${mms_common_path}/include",
+    "${mms_utils_path}/include",
+    "${mms_interfaces_path}/innerkits",
+  ]
+
+  external_deps = [
+    "c_utils:utils",
+    "googletest:gtest_main",
+    "hilog:libhilog",
+    "init:libbegetutil",
+    "napi:ace_napi",
+  ]
+}
+
+ohos_unittest("ModelManagerNapiTest") {
+  module_out_path = module_output_path
+  cflags = [
+    "-fno-access-control",
+  ]
+  sanitize = {
+    ubsan = true
+    boundary_sanitize = true
+    cfi = true
+    cfi_cross_dso = true
+    debug = false
+  }
+
+  sources = [
+    "modelmanager_napi_test.cpp",
+    "${mms_sdk_path}/napi/src/modelmanager_napi.cpp",
+    "${mms_sdk_path}/napi/src/modelmanager_napi_error.cpp",
+    "${mms_sdk_path}/napi/src/modelmanager_napi_js_utils.cpp",
+    "${mms_sdk_path}/napi/src/modelmanager_napi_status.cpp",
+    "${mms_sdk_path}/napi/src/modelmanager_public_error.cpp",
+    "${mms_client_path}/src/model_status_dispatcher.cpp",
+  ]
+
+  include_dirs = [
+    # The mock directory must come first so that the access-token / IPC
+    # headers resolve to the controllable test doubles.
+    "mock",
+    "${mms_sdk_path}/napi/include",
+    "${mms_client_path}/include",
+    "${mms_common_path}/include",
+    "${mms_utils_path}/include",
+    "${mms_interfaces_path}/innerkits",
+  ]
+
+  deps = [
+    "${mms_service_path}:mms_client_idl",
+  ]
+
+  external_deps = [
+    "ability_runtime:runtime",
+    "c_utils:utils",
+    "googletest:gtest_main",
+    "hilog:libhilog",
+    "init:libbegetutil",
+    "ipc:ipc_core",
+    "napi:ace_napi",
+  ]
+}
+
+group("unittest") {
+  testonly = true
+  deps = [
+    ":ModelManagerNapiErrorTest",
+    ":ModelManagerNapiTest",
+  ]
+}

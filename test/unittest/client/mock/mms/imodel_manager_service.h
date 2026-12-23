@@ -59,6 +59,7 @@ public:
                              int32_t outputSize) = 0;
     virtual ErrCode UnloadModel(const std::string &modelName) = 0;
     virtual ErrCode DownloadByAuth(const ModelDownloadInfo &info, int32_t authResult) = 0;
+    virtual ErrCode ReportModelUsage(const std::string &modelName) = 0;
     static constexpr int vectorMaxSize = 102400;
     static constexpr int setMaxSize = 102400;
     static constexpr int mapMaxSize = 102400;

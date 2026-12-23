@@ -275,6 +275,30 @@ HWTEST_F(ServiceCallbackManagerTest, ClearCallbacksByPid_MultipleModels_001, Tes
 }
 
 /**
+ * @tc.name: OnModelStatusChanged_NullCallbackSkipped_002
+ * @tc.desc: A null callback entry in the pid map is skipped (line 73 false branch)
+ *           while the valid callback for the same model is still notified.
+ * @tc.type: FUNC
+ */
+HWTEST_F(ServiceCallbackManagerTest, OnModelStatusChanged_NullCallbackSkipped_002, TestSize.Level1)
+{
+    sptr<MockModelStatusCallback> callback = new MockModelStatusCallback();
+    ASSERT_EQ(manager_->RegisterCallback(100, "test_model", callback), static_cast<int32_t>(MMSError::E_OK));
+    // Inject a null callback directly: RegisterCallback rejects nullptr, so this is
+    // the only way to exercise the "callback == nullptr" guard during notification.
+    manager_->callbackMap_["test_model"][200] = nullptr;
+
+    ModelDownloadInfo info("test_model");
+    info.SetStatus(ModelStatus::DOWNLOADING);
+    EXPECT_CALL(*callback, OnModelStatusChanged(_, _))
+        .Times(1)
+        .WillOnce(Return(static_cast<int32_t>(MMSError::E_OK)));
+
+    int32_t ret = manager_->OnModelStatusChanged(static_cast<int32_t>(MMSError::E_OK), info);
+    EXPECT_EQ(ret, static_cast<int32_t>(MMSError::E_OK));
+}
+
+/**
  * @tc.name: ClearCallbacksByPid_NoMatch_001
  * @tc.desc: Test ClearCallbacksByPid when PID has no registered callbacks
  * @tc.type: FUNC

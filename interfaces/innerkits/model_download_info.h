@@ -40,8 +40,8 @@ enum class ModelStatus {
     INSTALL_FAILED,
     WAITING_AUTH,
     // Compile Status
-    COMPILING,
-    COMPILE_FAILED,
+    COMPILING = 12,
+    COMPILE_FAILED = 13,
 };
 
 enum class DownloadAuthResult : int32_t {
@@ -197,7 +197,7 @@ public:
         }
 
         if (statusInt < static_cast<int32_t>(ModelStatus::UNKNOWN) ||
-            statusInt > static_cast<int32_t>(ModelStatus::WAITING_AUTH)) {
+            statusInt > static_cast<int32_t>(ModelStatus::COMPILE_FAILED)) {
             MMS_LOGE("Invalid status from parcel");
             return false;
         }
