@@ -570,8 +570,9 @@ HWTEST_F(MmsDownloadFlowTest, CancelFlow_CancelThenRedownload, TestSize.Level1)
 }
 
 // Control-API contracts on a READY model: Pause is a no-op (E_OK), Resume is
-// an invalid-state transition (E_INVALID_STATE), Cancel finds no active task
-// (E_TASK_NOT_FOUND), and none of them disturbs the installed state.
+// an invalid-state transition (E_INVALID_STATE), Cancel is also a no-op
+// (E_OK, no active task to cancel), and none of them disturbs the installed
+// state.
 HWTEST_F(MmsDownloadFlowTest, ControlFlow_StateContracts, TestSize.Level1)
 {
     const std::string modelName = DEFAULT_MODEL;
@@ -596,8 +597,7 @@ HWTEST_F(MmsDownloadFlowTest, ControlFlow_StateContracts, TestSize.Level1)
     EXPECT_EQ(MMSClient::GetInstance().Pause(controlInfo), E_OK_VALUE);
     EXPECT_EQ(MMSClient::GetInstance().Resume(controlInfo),
         static_cast<int32_t>(MMSError::E_INVALID_STATE));
-    EXPECT_EQ(MMSClient::GetInstance().Cancel(controlInfo),
-        static_cast<int32_t>(MMSError::E_TASK_NOT_FOUND));
+    EXPECT_EQ(MMSClient::GetInstance().Cancel(controlInfo), E_OK_VALUE);
 
     // The control calls must not have disturbed the installed model.
     ASSERT_EQ(MMSClient::GetInstance().GetInstallInfo(modelName, info), E_OK_VALUE);
