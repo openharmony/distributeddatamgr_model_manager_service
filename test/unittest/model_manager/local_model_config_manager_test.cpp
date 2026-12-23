@@ -38,6 +38,7 @@ namespace ModelManagerService {
 namespace {
 constexpr const char *OTA_MODEL_LIST = "model_ota_config.json";
 constexpr const char *OTA_MODEL_LIST_BACKUP = "model_ota_config_backup.json";
+constexpr const char *ROM_MODEL_LIST_PATH = "/system/etc/dcas/dcas_model_list.json";
 const std::string LOCAL_BOX_PATH = MMS_SERVICE_BOX_PATH;
 constexpr const char *MODEL_CONFIG_PREFERENCE = "dcas_model_config_list";
 constexpr const char *MODEL_CONFIG_PREFERENCE_BACKUP = "dcas_model_config_list_backup";
@@ -1722,7 +1723,10 @@ HWTEST_F(LocalModelConfigManagerTest, InitModelConfigOtaParseFail001, TestSize.L
     PreferenceManager::GetInstance().SetPreferenceInt(MODEL_CONFIG_PREFERENCE,
         static_cast<int32_t>(ConfigFileStatus::READY));
     // target file exists and is marked READY, but its content cannot be parsed
-    EXPECT_EQ(manager.InitModelConfig(), static_cast<int32_t>(MMSError::MANAGE_E_JSON_PARSE_ERROR));
+    // when the ROM descriptor is present; without the descriptor InitModelConfig skips local config
+    int32_t expected = FileUtils::IsExistPath(ROM_MODEL_LIST_PATH) ?
+        static_cast<int32_t>(MMSError::MANAGE_E_JSON_PARSE_ERROR) : static_cast<int32_t>(MMSError::E_OK);
+    EXPECT_EQ(manager.InitModelConfig(), expected);
 
     // restore a healthy OTA config for subsequent tests
     FileUtils::DeleteFile(targetPath);
@@ -1754,7 +1758,10 @@ HWTEST_F(LocalModelConfigManagerTest, InitModelConfigHandleOtaFail001, TestSize.
     PreferenceManager::GetInstance().SetPreferenceInt(MODEL_CONFIG_PREFERENCE_BACKUP,
         static_cast<int32_t>(ConfigFileStatus::READY));
     // backup is valid/READY but the target is blocked by a directory -> restore copy fails
-    EXPECT_EQ(manager.InitModelConfig(), static_cast<int32_t>(MMSError::E_FAULT));
+    // when the ROM descriptor is present; without the descriptor InitModelConfig skips local config
+    int32_t expected = FileUtils::IsExistPath(ROM_MODEL_LIST_PATH) ?
+        static_cast<int32_t>(MMSError::E_FAULT) : static_cast<int32_t>(MMSError::E_OK);
+    EXPECT_EQ(manager.InitModelConfig(), expected);
 
     // cleanup
     FileUtils::DeleteDir(targetPath);

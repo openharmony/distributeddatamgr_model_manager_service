@@ -257,7 +257,7 @@ HWTEST_F(CloudConfigManagerTest, MergePreservesInstallVersion001, TestSize.Level
 HWTEST_F(CloudConfigManagerTest, FlushModelConfigEmpty001, TestSize.Level1)
 {
     std::vector<ModelConfig> modelConfigs;
-    EXPECT_EQ(ModelConfigManager::GetInstance().FlushModelConfig(modelConfigs, true),
+    EXPECT_EQ(CloudConfigManager::GetInstance().FlushModelConfig(modelConfigs, true),
         static_cast<int32_t>(MMSError::E_OK));
 }
 #endif // MMS_USE_CLOUD_CONFIG
