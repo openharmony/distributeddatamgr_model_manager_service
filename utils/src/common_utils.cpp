@@ -15,23 +15,12 @@
 
 #include "common_utils.h"
 
-#include "mms_base_rdb_helper.h"
 #include "mms_error_code.h"
 #include "mms_logger.h"
 #include "wifi_device.h"
 
 namespace OHOS {
 namespace ModelManagerService {
-
-void CommonUtils::InitDataValue()
-{
-    MmsBaseRdbHelper::GetInstance().LoadDataValue();
-}
-
-bool CommonUtils::IsWlanAutoSwitchOn()
-{
-    return MmsBaseRdbHelper::GetInstance().IsWlanAutoSwitchOn();
-}
 
 bool CommonUtils::IsWifiConnected()
 {
@@ -49,8 +38,6 @@ int32_t CommonUtils::CheckWlanState()
         MMS_LOGE("Wifi is not connected");
         return static_cast<int32_t>(MMSError::E_WLAN_UNAVAILABLE);
     }
-    MMS_CHECK_RETURN_LOGE(IsWlanAutoSwitchOn(), static_cast<int32_t>(MMSError::E_WLAN_SWITCH_CLOSE),
-        "WLAN auto download switch is closed");
     return static_cast<int32_t>(MMSError::E_OK);
 }
 }  // namespace ModelManagerService

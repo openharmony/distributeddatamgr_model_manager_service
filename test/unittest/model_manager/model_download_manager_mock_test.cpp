@@ -837,16 +837,17 @@ HWTEST_F(ModelDownloadManagerMockTest, ProcessWifiConnected_FlushPending, TestSi
     EXPECT_TRUE(manager_->pendingDownloadQueue_.empty());
 }
 
-// The WLAN auto download switch keeps governing the automatic path: while it
-// is off, the Wi-Fi connect event alone does not restart a parked Wi-Fi-only
-// task. Only a repeated explicit request does (see
-// EntryJudge_RepeatedDownloadStartsWifiParkedHttpsTaskWithSwitchOff).
-HWTEST_F(ModelDownloadManagerMockTest, ProcessWifiConnected_ParkedTaskStaysWhileSwitchOff, TestSize.Level1)
+// The network condition keeps governing the automatic path: while the Wi-Fi
+// SDK still reports no connection when the Wi-Fi connect event is handled,
+// the event alone does not restart a parked Wi-Fi-only task. Only a repeated
+// explicit request does once the Wi-Fi is back (see
+// EntryJudge_RepeatedDownloadStartsWifiParkedHttpsTask).
+HWTEST_F(ModelDownloadManagerMockTest, ProcessWifiConnected_ParkedTaskStaysWhileWifiDown, TestSize.Level1)
 {
     ModelConfig config = CreateTestConfig();
     manager_->pendingDownloadQueue_[TEST_MODEL_NAME] = config;
     EXPECT_CALL(*commonUtilsMock_, CheckWlanState())
-        .WillRepeatedly(Return(static_cast<int32_t>(MMSError::E_WLAN_SWITCH_CLOSE)));
+        .WillRepeatedly(Return(static_cast<int32_t>(MMSError::E_WLAN_UNAVAILABLE)));
     EXPECT_CALL(downloadAdapterMock_, Download(_, _)).Times(0);
 
     manager_->ProcessWifiConnected();
@@ -1351,24 +1352,18 @@ HWTEST_F(ModelDownloadManagerMockTest, EntryJudge_RepeatedDownloadStartsPendingT
 }
 
 // A HTTPS task parked in the pending queue by a Wi-Fi loss is started again by
-// a repeated request once the Wi-Fi is back, although the WLAN auto download
-// switch is off. A repeated request is an explicit one: its network condition
-// is that of a newly accepted request (IsNetworkReady; a HTTPS download needs
-// a real Wi-Fi connection), whereas the pending queue is evaluated by the
-// automatic-background rule (CheckWlanState, which also needs the switch).
-// Evaluated by that rule alone the task stayed parked for good: the request
-// returned E_OK and nothing was downloaded.
-HWTEST_F(ModelDownloadManagerMockTest,
-    EntryJudge_RepeatedDownloadStartsWifiParkedHttpsTaskWithSwitchOff, TestSize.Level1)
+// a repeated request once the Wi-Fi is back. A repeated request is an explicit
+// one: its network condition is that of a newly accepted request
+// (IsNetworkReady; every download needs a real Wi-Fi connection).
+HWTEST_F(ModelDownloadManagerMockTest, EntryJudge_RepeatedDownloadStartsWifiParkedHttpsTask, TestSize.Level1)
 {
     ModelConfig config = CreateTestConfig("parked_https", true, NetworkType::NETWORK_ONLY_WIFI);
     config.updateType = UpdateType::HTTPS;
     manager_->pendingDownloadQueue_["parked_https"] = config;
     EXPECT_CALL(*modelStatusMock_, GetModelStatus(_)).WillRepeatedly(Return(ModelStatus::DOWNLOAD_PAUSED));
     EXPECT_CALL(*modelStatusMock_, SetModelStatus(_, _)).WillRepeatedly(Return(static_cast<int32_t>(MMSError::E_OK)));
-    // The CommonUtils mock reports a Wi-Fi connection; the switch is off.
-    EXPECT_CALL(*commonUtilsMock_, CheckWlanState())
-        .WillRepeatedly(Return(static_cast<int32_t>(MMSError::E_WLAN_SWITCH_CLOSE)));
+    // The CommonUtils mock reports a Wi-Fi connection.
+    EXPECT_CALL(*commonUtilsMock_, IsWifiConnected()).WillRepeatedly(Return(true));
     EXPECT_CALL(downloadAdapterMock_, Download(_, _)).WillOnce(Return(static_cast<int32_t>(MMSError::E_OK)));
 
     EXPECT_EQ(manager_->Resume(config), static_cast<int32_t>(MMSError::E_OK));

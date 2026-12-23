@@ -263,14 +263,6 @@ ReadyEnd WaitAllReady(CallbackGuard &guard, const std::vector<std::string> &mode
     return ReadyEnd::READY;
 }
 
-std::string QueryWlanSwitch()
-{
-    std::string cmd = std::string("sqlite3 ") + SETTINGS_DB_PATH +
-        " \"select VALUE from SETTINGSDATA where KEYWORD='wlan_auto_download_switch';\"";
-    std::string value = Trim(Capture(cmd));
-    return value.empty() ? std::string("<absent>") : value;
-}
-
 ModelDownloadInfo MakeInfo(const std::string &modelName)
 {
     ModelDownloadInfo info;

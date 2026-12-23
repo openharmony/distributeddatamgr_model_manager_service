@@ -152,15 +152,6 @@ bool CommonUtils::IsWifiConnected()
     return true;
 }
 
-bool CommonUtils::IsWlanAutoSwitchOn()
-{
-    return true;
-}
-
-void CommonUtils::InitDataValue()
-{
-}
-
 MMSTimer &MMSTimer::GetInstance()
 {
     static MMSTimer instance;

@@ -74,7 +74,7 @@ lite_adapter/
 | Wi-Fi 状态/事件 | wifi SDK | **真实依赖 wifi:wifi_sdk**（RegisterCallBack） |
 | PLUGIN / CLOUD_ROM(HOTA) | ✅ | ❌ 适配器返回 E_MODEL_NOT_SUPPORT，运行时不可达 |
 | DownloadByAuth / DownloadByCaller | ✅ | ❌ 返回 E_MODEL_NOT_SUPPORT（方法签名保留） |
-| 多用户 / 鉴权弹窗 / DataShare 开关 | ✅ | userId 恒 0 / 放行 / 不查询开关 |
+| 多用户 / 鉴权弹窗 | ✅ | userId 恒 0 / 放行 |
 
 > 关键：liteos_a 没有任何硬编码 IP/端口；联网与事件都走真实 `wifi_sdk`，系统参数走真实
 > `libbegetutil`。

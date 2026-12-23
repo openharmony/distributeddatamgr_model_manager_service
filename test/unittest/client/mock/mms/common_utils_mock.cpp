@@ -28,13 +28,5 @@ bool CommonUtils::IsWifiConnected()
     return true;
 }
 
-bool CommonUtils::IsWlanAutoSwitchOn()
-{
-    return true;
-}
-void CommonUtils::InitDataValue()
-{
-}
-
 }  // namespace ModelManagerService
 }  // namespace OHOS

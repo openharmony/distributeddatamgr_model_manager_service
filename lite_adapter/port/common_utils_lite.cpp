@@ -16,7 +16,6 @@
 // Lite implementation of CommonUtils. Connectivity is queried through the
 // Wi-Fi SDK (the lite wifi_sdk target, which is itself built on
 // samgr_lite/ipc_single), the same OHOS::Wifi::WifiDevice API used on L2.
-// There is no user-facing "auto download on Wi-Fi" switch on lite.
 
 #include "common_utils.h"
 
@@ -33,18 +32,6 @@ namespace {
 constexpr int32_t MMS_WIFI_DEVICE_ABILITY_ID = 1120;
 } // namespace
 
-void CommonUtils::InitDataValue()
-{
-    // No DataShare settings on lite.
-}
-
-// The switch is not queried on lite; keep the symbol (declared in the shared
-// header) and always report enabled so generic code links and never blocks.
-bool CommonUtils::IsWlanAutoSwitchOn()
-{
-    return true;
-}
-
 bool CommonUtils::IsWifiConnected()
 {
     auto wifiMgr = OHOS::Wifi::WifiDevice::GetInstance(MMS_WIFI_DEVICE_ABILITY_ID);
@@ -57,7 +44,7 @@ bool CommonUtils::IsWifiConnected()
     return isWifiConnected;
 }
 
-// On lite this checks connectivity only; there is no WLAN auto-switch.
+// Returns E_OK when Wi-Fi is connected, otherwise E_WLAN_UNAVAILABLE.
 int32_t CommonUtils::CheckWlanState()
 {
     if (!IsWifiConnected()) {

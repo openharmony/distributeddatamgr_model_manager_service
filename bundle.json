@@ -32,7 +32,6 @@
         "cJSON",
         "c_utils",
         "curl",
-        "data_share",
         "ffrt",
         "hilog",
         "init",

@@ -45,9 +45,9 @@
 //
 // Wi-Fi flap tolerance: a Wi-Fi drop during a wait auto-pauses an in-flight
 // NETWORK_ONLY_WIFI download server-side (the client sees DOWNLOAD_PAUSED);
-// with the WLAN auto-download switch off the paused task is not resumed
-// automatically on reconnect, so every download wait here resumes
-// explicitly on an unexpected pause.
+// the service resumes it when the Wi-Fi reconnect event arrives, and every
+// download wait here also resumes explicitly, so that the wait does not
+// depend on the timing of that event.
 //
 // Environment (same as mms_download_demo):
 //   - Runs as a shell-spawned root process and borrows the "msdp" native
@@ -363,11 +363,12 @@ enum class ReadyOutcome { READY, FAILED_EVENT, RESUMES_EXHAUSTED, TIMED_OUT };
 
 // Waits for READY after a Download/Resume trigger, tolerating unexpected
 // pauses: a Wi-Fi drop makes the service auto-pause an in-flight
-// NETWORK_ONLY_WIFI download (the client sees DOWNLOAD_PAUSED), and with the
-// WLAN auto-download switch off it is not resumed automatically -- the client
-// must Resume. Error pushes and terminal failure statuses fail fast. Each
-// pause consumes one resume attempt; E_INVALID_STATE from Resume is accepted
-// (the transfer may have been resumed concurrently on reconnect).
+// NETWORK_ONLY_WIFI download (the client sees DOWNLOAD_PAUSED); the service
+// resumes it on the Wi-Fi reconnect event, and the client also Resumes here
+// so that the wait does not depend on the timing of that event. Error pushes
+// and terminal failure statuses fail fast. Each pause consumes one resume
+// attempt; E_INVALID_STATE from Resume is accepted (the transfer may have
+// been resumed concurrently on reconnect).
 ReadyOutcome WaitForReadyToleratingPauses(const sptr<FlowStatusCallback> &callback, size_t startIdx,
     const ModelDownloadInfo &control, int32_t timeoutSeconds)
 {

@@ -137,7 +137,6 @@ int32_t ModelFileManager::Init()
         return ModelAuthManager::GetInstance().IsAuthorized(modelName, userId);
     };
     ModelDownloadManager::GetInstance().RegisterAuthCheckFunc(authCheck);
-    CommonUtils::InitDataValue();
     MMS_LOGI("Model file manager init success");
     return static_cast<int32_t>(MMSError::E_OK);
 }

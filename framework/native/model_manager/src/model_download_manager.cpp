@@ -81,12 +81,10 @@ std::optional<int> TryParseInt(const std::string &str)
     return value;
 }
 
-// Whether the configured network precondition is met for a download.
-// HTTPS cloud downloads are explicitly requested and are gated solely by a
-// real Wi-Fi connection (the user-facing "auto download on Wi-Fi" switch only
-// governs automatic background downloads). The PLUGIN/ROM extend paths only
-// reach this check when the model is restricted to Wi-Fi, where they keep the
-// stricter CheckWlanState behavior.
+// Whether the configured network precondition is met for a download. Every
+// download needs a real Wi-Fi connection; there is no user-facing switch for
+// it. The PLUGIN/ROM extend paths only reach this check when the model is
+// restricted to Wi-Fi.
 bool IsNetworkReady(const ModelConfig &config)
 {
     if (config.updateType == UpdateType::HTTPS) {
@@ -702,13 +700,8 @@ bool ModelDownloadManager::IsTaskQuotaExhausted()
 // Moves the task modelName from the pending queue to the download queue when
 // a repeated (explicit) request for it meets the network and auth conditions
 // of a launch, so that ExecuteNextDownload starts it in acceptance order as
-// soon as a download slot is free. The network condition is that of an
-// explicit request (IsNetworkReady; a HTTPS download needs a real Wi-Fi
-// connection), not the automatic-background rule of
-// FlushDownloadAndPendingQueue, which also requires the WLAN auto download
-// switch. Evaluated by that rule alone, a HTTPS task parked by a Wi-Fi loss
-// could never be resumed by the business while the switch is off. The task
-// keeps its acceptance order number and its slot in the task quota.
+// soon as a download slot is free. The task keeps its acceptance order
+// number and its slot in the task quota.
 void ModelDownloadManager::WakeParkedTask(const std::string &modelName)
 {
     auto it = pendingDownloadQueue_.find(modelName);
@@ -749,10 +742,9 @@ int32_t ModelDownloadManager::AcceptRepeatedDownload(const ModelConfig &modelCon
     // A waiting task keeps its slot and position. It takes the latest config
     // and is evaluated again, so a task parked in the pending queue (for
     // example while cellular auth was missing) starts once its conditions
-    // are met. As the repeated request is an explicit one, a parked task is
-    // also evaluated with the network condition of an explicit request
-    // (WakeParkedTask), not only with the automatic-background rule of the
-    // pending queue.
+    // are met. As the repeated request is an explicit one, the parked task
+    // is also woken by name (WakeParkedTask) before the whole pending queue
+    // is evaluated again.
     MMS_LOGI("Model %{public}s is already waiting, evaluate the queued task again",
         modelConfig.modelName.c_str());
     UpdateDownloadConfig(modelConfig);

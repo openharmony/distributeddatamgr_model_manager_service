@@ -11,7 +11,7 @@
 1. **业务核心零改动复用**：下载调度、文件/配置/版本管理、状态机、ZIP 解压、HTTPS
    下载链路等通用 `.cpp` 不复制、不 fork，liteos_a 直接编译同一份源码。
 2. **平台差异通过"同名头垫片 + 替换实现"隔离**：liteos_a 缺失的标准系统库（ffrt、
-   Preferences、ipc_core、c_utils、OpenSSL、Common Event、DataShare 等）由
+   Preferences、ipc_core、c_utils、OpenSSL、Common Event 等）由
    `lite_adapter/compat`（同名头）和 `lite_adapter/port`（替换实现）承接，业务源码无需修改。
 3. **形态外壳完全隔离**：服务进程注册、跨进程 IPC 的编解码与服务端/客户端放在
    `lite_adapter/service`、`lite_adapter/ipc`、`lite_adapter/client`，L2 仍走自己的 `services/`、`client/`。
@@ -43,7 +43,7 @@ lite_adapter/
 ├── port/                    # ② 平台能力替换实现（与 L2 同名头、同签名）
 │   ├── mms_ffrt_lite.cpp            # 定时器：FFRT -> std::thread；无 SA 按需卸载
 │   ├── mms_sha256_lite.cpp          # SHA256：mbedtls
-│   ├── common_utils_lite.cpp       # 经 Wi-Fi SDK 查连接状态；不含 WLAN 自动开关
+│   ├── common_utils_lite.cpp       # 经 Wi-Fi SDK 查连接状态
 │   ├── mms_wifi_event_lite.cpp     # 注册 wifi_sdk 连接事件回调并转发给事件管理器
 │   ├── mms_event_subscriber_lite.cpp
 │   ├── mms_auth_lite.cpp
@@ -112,7 +112,6 @@ lite_adapter/
 | Wi-Fi 连接事件 | Common Event Service | `wifi:wifi_sdk` 的 `RegisterCallBack`/`OnWifiConnectionChanged` 转发（`lite_adapter/port/mms_wifi_event_lite.cpp`） |
 | 公共事件/多用户 | Common Event Service | 事件桩，userId 恒 0 |
 | 鉴权弹窗 | Ability/AccessToken | 鉴权桩，HTTPS 直接放行 |
-| DataShare 设置项 | DataShareHelper | **不使用**（见 §6） |
 | XML（PLUGIN） | libxml2 | 桩（云模型走 JSON） |
 
 ### 4.2 IPC 与进程形态
@@ -150,26 +149,22 @@ liteos_a IPC 命令（`lite_adapter/ipc/mms_ipc_code.h`）：`CHECK_UPDATE`、
   | `/lib/libmms_download_adapter.z.so` | 下载适配器（dlopen） |
   | `/system/etc/cloud_config/mms_cloud_server.json` | 云端服务器描述符 |
 
-## 6. 网络策略（WLAN 自动下载开关）
+## 6. 网络策略
 
-L2 区分两个概念：
-- **实际 Wi-Fi 连接**（`CommonUtils::IsWifiConnected()`）；
-- **用户"仅 Wi-Fi 自动下载"开关**（`IsWlanAutoSwitchOn()`，来自 DataShare 设置）。
+下载的网络条件只有一个：**Wi-Fi 实际连接**。组件中没有面向用户的"WLAN 自动下载"
+开关，也不读取任何系统设置项。
 
-**liteos_a 不提供、也不查询该开关**：
 - `lite_adapter/port/common_utils_lite.cpp::IsWifiConnected()` 直接调用 Wi-Fi SDK
   `OHOS::Wifi::WifiDevice::GetInstance(1120)->IsConnected()`，与 L2 用法一致；
   该 SDK 由 `wifi:wifi_sdk` 提供（标准 wifi 部件在 `ohos_lite` 下的
   `shared_library("wifi_sdk")`，其内部基于 samgr_lite/ipc_single 实现）。
   产品需在 `communication` 子系统启用 `wifi` 部件。
-- `CheckWlanState()` 只判断 Wi-Fi 是否连接，不再读取任何 WLAN switch；
-- `IsWlanAutoSwitchOn()` 仅为满足通用头链接而保留，恒返回 `true`，不做任何查询；
-- 已移除 liteos_a 的 DataShare 开关实现与依赖（不再有 `mms_base_rdb_helper` 的
-  port/compat 文件，也不链接 DataShare）。
-
-云端 HTTPS 下载在通用代码 `IsNetworkReady()` 中本来就只看真实连接
-（`UpdateType::HTTPS -> IsWifiConnected()`），因此 liteos_a 的下载门控即
-"Wi-Fi SDK 报告的真实连接状态"。
+- `CheckWlanState()` 在 Wi-Fi 已连接时返回 `E_OK`，否则返回 `E_WLAN_UNAVAILABLE`，
+  与 L2 行为一致；
+- 组件不依赖 DataShare，也不链接 DataShare；
+- 云端 HTTPS 下载在通用代码 `IsNetworkReady()` 中直接看真实连接
+  （`UpdateType::HTTPS -> IsWifiConnected()`），因此 liteos_a 的下载门控即
+  "Wi-Fi SDK 报告的真实连接状态"：Wi-Fi 已连接且业务调用下载接口时直接下载。
 
 ## 7. liteos_a 相比 L2 裁剪的能力
 
@@ -179,7 +174,6 @@ L2 区分两个概念：
 | 鉴权弹窗 / DownloadByAuth/Caller 交互 | 不实现，SDK 接口返回 `E_MODEL_NOT_SUPPORT`（见 §7.1） |
 | PLUGIN / CLOUD_ROM(HOTA) 更新 | 配置层不产出、适配器返回 `E_MODEL_NOT_SUPPORT`（见 §7.1） |
 | PLUGIN/XML 模型通道 | XML parser 为桩（云模型走 HTTPS+JSON） |
-| DataShare WLAN 开关 | 去除，不查询（见 §6） |
 | 模型推理运行时 | 不在本组件范围（下载/更新独立） |
 
 下载、暂停、恢复、取消、检查更新、安装信息查询、旧版本清理、SHA256 校验、

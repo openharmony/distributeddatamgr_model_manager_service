@@ -61,6 +61,8 @@ enum class MMSError : int32_t {
     E_TASK_NOT_FOUND,
 
     E_WLAN_UNAVAILABLE,
+    // 28180499 is reserved: E_WLAN_SWITCH_CLOSE is no longer returned. The enumerator is kept so that the
+    // error codes after it keep their values.
     E_WLAN_SWITCH_CLOSE,
     E_ZIP_FAULT,
     E_NO_PERMISSION,

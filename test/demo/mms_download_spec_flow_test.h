@@ -95,8 +95,6 @@ constexpr long long PART_MIN_BYTES = 200 * 1024;
 constexpr const char *DEFAULT_MODEL = "ml_face_isface";
 constexpr const char *SERVICE_BOX_PATH = "/data/service/el1/public/dcas_service";
 constexpr const char *SERVICE_PROCESS = "dcas_service";
-constexpr const char *SETTINGS_DB_PATH =
-    "/data/app/el1/0/database/com.ohos.settingsdata/entry/rdb/settingsdata.db";
 // Preference file in which the service keeps the status and the installed
 // version of every model (PREFERENCE_FILE_NAME of its PreferenceManager).
 constexpr const char *STATUS_FILE_NAME = "dcasModelStatus";
@@ -450,10 +448,6 @@ ReadyEnd WaitReady(CallbackGuard &guard, const std::string &model, SpecEvent &ev
 ReadyEnd WaitAllReady(CallbackGuard &guard, const std::vector<std::string> &models, SpecEvent &event);
 
 std::string CloudRefusalMessage(const SpecEvent &event, bool allModels);
-
-// Value of the WLAN auto-download switch in the settings database, or
-// "<absent>" when the row does not exist.
-std::string QueryWlanSwitch();
 
 ModelDownloadInfo MakeInfo(const std::string &modelName);
 

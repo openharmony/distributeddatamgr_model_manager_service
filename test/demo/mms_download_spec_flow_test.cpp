@@ -53,11 +53,9 @@
 //                                      has no checksum (integrity gate)
 
 // Wi-Fi is the only network of the device, so "non-Wi-Fi" is produced by
-// taking wlan0 down; the WLAN auto-download switch is read from the
-// settings database because the service gates the automatic resume on
-// it. A Wi-Fi loss that interrupts a running transfer is simulated as an
-// access point going away instead (see StallCloud): taking wlan0 down
-// makes the transfer fail within a second, earlier than the service
+// taking wlan0 down. A Wi-Fi loss that interrupts a running transfer is
+// simulated as an access point going away instead (see StallCloud): taking
+// wlan0 down makes the transfer fail within a second, earlier than the
 // handles the Wi-Fi event, which is not what an access point loss looks
 // like to the service.
 
@@ -106,14 +104,6 @@ bool StartFreshDownload(const std::string &model, const char *label, ModelDownlo
         return false;
     }
     return ErrorOf(label, MMSClient::GetInstance().Download(MakeInfo(model))) == E_OK_VALUE;
-}
-
-// Logs the WLAN auto-download switch of the device; true when it is on.
-bool LogWlanSwitch()
-{
-    const std::string wlanSwitch = QueryWlanSwitch();
-    printf("[flow-spec] wlan_auto_download_switch=%s\n", wlanSwitch.c_str());
-    return wlanSwitch == "1";
 }
 
 // The pushes of one model: READY exactly once and a progress that never
@@ -603,32 +593,28 @@ HWTEST_F(MmsDownloadSpecFlowTest, A_Idempotent_ResubmitWhileInFlight, TestSize.L
     CheckSingleReadyAndRisingProgress(guard.cb->Snapshot(), model);
 }
 
-// A AC-2.3 (parked task) and the resume after a Wi-Fi loss. A download parked
-// by a Wi-Fi loss is not resumed by the reconnect event alone while the WLAN
-// auto-download switch is off; an explicit request of the business (Resume,
-// or a repeated Download) then completes it, continuing from the stored
-// offset (not from zero). With the
-// switch on the reconnect event resumes it (change C,
-// C_AutoResume_AfterNetworkRecovery_NoBusinessCall). Regression of the
-// task-admission change: the repeated request was evaluated with the
-// automatic-background rule only, so with the switch off it returned E_OK and
-// the model stayed DOWNLOAD_PAUSED for good.
+// A AC-2.3 (parked task): a download parked by a Wi-Fi loss is completed by
+// an explicit request of the business (Resume, or a repeated Download),
+// continuing from the stored offset (not from zero). The request is made
+// after the network is back and without the reconnect event, so that the
+// request alone continues the task; the automatic resume by the reconnect
+// event is covered by change C
+// (C_AutoResume_AfterNetworkRecovery_NoBusinessCall).
 
 // Device limit: the loss of the access point is simulated by the Wi-Fi event
 // only (see "Wi-Fi loss simulation" below the helpers: taking wlan0 down
 // fails the transfer within a second instead of parking it, and the Wi-Fi
 // service keeps reporting a connection while the interface is down). During
 // the parked phase the service therefore still sees a Wi-Fi connection and
-// answers a repeated request at once, as an explicit resume. A repeated
-// request while the network is really away (it has to leave the task parked)
-// is covered by the unit cases
+// answers a repeated request at once. A repeated request while the network
+// is really away (it has to leave the task parked) is covered by the unit
+// cases
 // EntryJudge_RepeatedDownloadKeepsTaskParkedWhileNetworkMissing and
 // EntryJudge_RepeatedDownloadKeepsHttpsTaskParkedWhileWifiDown.
 static void RunParkedTaskExplicitRequest(const std::string &entry)
 {
     const std::string model = DEFAULT_MODEL;
     ASSERT_TRUE(EnsureWifiUp());
-    const bool switchOn = LogWlanSwitch();
     (void)RunShell(CLOUD_STALL_RULE_DEL);  // nothing left behind by an aborted run
     CloudStallGuard stallGuard;
     ModelDownloadInfo info;
@@ -657,27 +643,15 @@ static void RunParkedTaskExplicitRequest(const std::string &entry)
     printf("[flow-spec] parked, part size=%lld\n", parkedSize);
     ASSERT_GE(parkedSize, 0);
 
-    // The access point is back.
+    // The access point is back. The reconnect event is not published here:
+    // the explicit request alone has to continue the parked task (the
+    // service queries the Wi-Fi connection itself for the request).
     ASSERT_TRUE(stallGuard.Release());
-    ASSERT_TRUE(PublishWifiState(WIFI_STATE_CONNECTED));
-    size_t cursor = guard.cb->Count();
-    int resumedIdx = guard.cb->Wait(cursor, QUIET_WINDOW_SECONDS, HasStatus(model, ModelStatus::DOWNLOADING), event);
     PartSampler sampler({ model });
-    if (!switchOn) {
-        // Automatic resume is gated on the switch: the task stays parked.
-        EXPECT_LT(resumedIdx, 0) << "the reconnect event resumed the parked task although the switch is off";
-        EXPECT_EQ(FileSize(part), parkedSize);
-
-        cursor = ResumeParkedTaskExplicitly(guard, model, entry, sampler);
-    } else {
-        EXPECT_GE(resumedIdx, 0) << "with the switch on the reconnect event resumes the parked task";
-    }
-
+    const size_t cursor = ResumeParkedTaskExplicitly(guard, model, entry, sampler);
     ASSERT_GE(guard.cb->Wait(cursor, DOWNLOAD_TIMEOUT_SECONDS, HasStatus(model, ModelStatus::READY), event), 0);
     sampler.Stop();
-    if (!switchOn) {
-        ExpectContinuedFromParkedSize(sampler, parkedSize);
-    }
+    ExpectContinuedFromParkedSize(sampler, parkedSize);
     ASSERT_EQ(ErrorOf("GetInstallInfo", MMSClient::GetInstance().GetInstallInfo(model, info)), E_OK_VALUE);
     EXPECT_EQ(info.GetStatus(), ModelStatus::READY);
 }
@@ -1388,18 +1362,11 @@ HWTEST_F(MmsDownloadSpecFlowTest, C_Gate_DownloadWithoutWifi_NoTransferNoPush, T
 // C AC-1.2: a download interrupted by a Wi-Fi loss is paused ("下载任务
 // 暂停", EB-2) and continues by itself after the network is back, without
 // a business call, from the stored offset. The Wi-Fi loss is simulated as
-// an access point going away (see StallCloud); the automatic resume is
-// gated on the WLAN auto-download switch of the device.
+// an access point going away (see StallCloud).
 HWTEST_F(MmsDownloadSpecFlowTest, C_AutoResume_AfterNetworkRecovery_NoBusinessCall, TestSize.Level1)
 {
     const std::string model = DEFAULT_MODEL;
     ASSERT_TRUE(EnsureWifiUp());
-    const std::string wlanSwitch = QueryWlanSwitch();
-    printf("[flow-spec] wlan_auto_download_switch=%s\n", wlanSwitch.c_str());
-    if (wlanSwitch != "1") {
-        GTEST_SKIP() << "condition not met: the WLAN auto-download switch is " << wlanSwitch <<
-            "; the service resumes a paused download by itself only with the switch on";
-    }
     (void)RunShell(CLOUD_STALL_RULE_DEL);  // nothing left behind by an aborted run
     CloudStallGuard stallGuard;
     ModelDownloadInfo info;

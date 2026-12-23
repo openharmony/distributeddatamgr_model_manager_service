@@ -48,7 +48,6 @@ ohos_unittest("MmsSdkMockTest") {
     "${mms_utils_path}/src/mms_scheduled_timer.cpp",
     "${mms_utils_path}/src/mms_timer_info.cpp",
     "mock/mms/common_utils_mock.cpp",
-    "mock/mms/mms_base_rdb_helper_mock.cpp",
     "${mms_framework_path}/common/src/mms_event_subscriber.cpp",
   ]
 
@@ -68,7 +67,6 @@ ohos_unittest("MmsSdkMockTest") {
   ]
 
   external_deps = [
-    "ability_runtime:dataobs_manager",
     "c_utils:utils",
     "googletest:gtest_main",
     "googletest:gmock",
@@ -78,7 +76,6 @@ ohos_unittest("MmsSdkMockTest") {
     "ability_runtime:wantagent_innerkits",
     "os_account:os_account_innerkits",
     "time_service:time_client",
-    "data_share:datashare_consumer",
     "wifi:wifi_sdk",
     "samgr:samgr_proxy",
   ]
@@ -104,7 +101,6 @@ ohos_unittest("MMSManagerTest") {
     "mock/samgr/iservice_registry.cpp",
     "mock/samgr/system_ability_manager_mock.cpp",
     "mock/mms/common_utils_mock.cpp",
-    "mock/mms/mms_base_rdb_helper_mock.cpp",
   ]
   include_dirs = [
     "${mms_common_path}/include",
@@ -121,7 +117,6 @@ ohos_unittest("MMSManagerTest") {
     "${mms_client_path}:mms_client",
   ]
   external_deps = [
-    "ability_runtime:dataobs_manager",
     "c_utils:utils",
     "googletest:gtest_main",
     "googletest:gmock",
@@ -131,7 +126,6 @@ ohos_unittest("MMSManagerTest") {
     "ability_runtime:wantagent_innerkits",
     "os_account:os_account_innerkits",
     "time_service:time_client",
-    "data_share:datashare_consumer",
     "wifi:wifi_sdk",
     "samgr:samgr_proxy",
   ]
@@ -182,7 +176,6 @@ ohos_unittest("MmsModelStatusCallbackTest") {
     "ability_runtime:wantagent_innerkits",
     "os_account:os_account_innerkits",
     "time_service:time_client",
-    "data_share:datashare_consumer",
     "wifi:wifi_sdk",
     "samgr:samgr_proxy",
   ]
