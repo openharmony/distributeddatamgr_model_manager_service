@@ -16,9 +16,9 @@
 // Behaviour tests of the built-in HTTPS download adapter: the .part file as
 // breakpoint, Range resume, the from-zero fallback when the server rejects
 // the stored offset, SHA-256 cleanup, the assets left behind by pause/cancel,
-// and the integrity gate (a package is requested only when a checksum is
-// known). A scripted HTTP stub on the loopback interface replaces the cloud,
-// so no real network is involved.
+// the progress reports, and the integrity gate (a package is requested only
+// when a checksum is known). A scripted HTTP stub on the loopback interface
+// stands in for the cloud, so no real network is involved.
 
 #include <gtest/gtest.h>
 
@@ -63,6 +63,8 @@ const std::string SANDBOX_ROOT = MMS_SERVICE_BOX_PATH + "ut_http_adapter/";
 const std::string PACKAGE_DIR = SANDBOX_ROOT + "pkg/";
 constexpr size_t BODY_SIZE = 512 * 1024;
 constexpr int WAIT_SECONDS = 30;
+// Progress of a completed download.
+constexpr int COMPLETE_PROGRESS = 100;
 // Slow delivery for the pause/cancel cases: they need a transfer that is
 // still running when they act (BODY_SIZE / chunk * delay = total time).
 constexpr size_t SLOW_CHUNK_SIZE = 8 * 1024;
@@ -119,6 +121,9 @@ struct StubScript {
         IGNORE_RANGE,
         // like HONOUR_RANGE, but the connection is cut after dropAfter bytes
         DROP_AFTER,
+        // like HONOUR_RANGE, in chunked transfer coding without a
+        // Content-Length header (the way the cloud delivers its packages)
+        CHUNKED,
     };
     Behaviour behaviour = Behaviour::HONOUR_RANGE;
     std::string body;
@@ -214,6 +219,50 @@ void SendDescriptor(int fd, const StubScript &script)
     SendAll(fd, head + body);
 }
 
+// Status line of a package answer, with the Content-Range of a partial one.
+std::string PackageStatusHead(bool partial, size_t offset, size_t total)
+{
+    if (!partial) {
+        return "HTTP/1.1 200 OK\r\n";
+    }
+    return "HTTP/1.1 206 Partial Content\r\nContent-Range: bytes " + std::to_string(offset) + "-" +
+        std::to_string(total - 1) + "/" + std::to_string(total) + "\r\n";
+}
+
+// Size of a chunk as the chunked transfer coding spells it: hexadecimal.
+std::string HexSize(size_t value)
+{
+    constexpr size_t HEX_SHIFT = 4;
+    constexpr size_t HEX_MASK = 0xF;
+    static const char *DIGITS = "0123456789abcdef";
+    std::string text = value == 0 ? "0" : "";
+    while (value > 0) {
+        text.insert(text.begin(), DIGITS[value & HEX_MASK]);
+        value >>= HEX_SHIFT;
+    }
+    return text;
+}
+
+// The body in chunked transfer coding: per chunk its size, the data and an
+// empty line; a zero-size chunk ends the body. No length is announced, so a
+// client cannot tell how far a transfer has progressed.
+void SendChunked(int fd, const std::string &data, const StubScript &script)
+{
+    size_t sent = 0;
+    while (sent < data.size()) {
+        size_t chunk = script.chunkSize == 0 ? data.size() - sent : std::min(script.chunkSize, data.size() - sent);
+        std::string piece = data.substr(sent, chunk);
+        if (!SendAll(fd, HexSize(piece.size()) + "\r\n" + piece + "\r\n")) {
+            return;
+        }
+        sent += chunk;
+        if (script.chunkDelayMs > 0) {
+            std::this_thread::sleep_for(std::chrono::milliseconds(script.chunkDelayMs));
+        }
+    }
+    SendAll(fd, "0\r\n\r\n");
+}
+
 void SendResponse(int fd, const std::string &range, const StubScript &script)
 {
     const std::string &body = script.body;
@@ -227,12 +276,15 @@ void SendResponse(int fd, const std::string &range, const StubScript &script)
         }
         partial = true;
     }
-    std::string head = partial
-        ? "HTTP/1.1 206 Partial Content\r\nContent-Range: bytes " + std::to_string(offset) + "-" +
-            std::to_string(body.size() - 1) + "/" + std::to_string(body.size()) + "\r\n"
-        : "HTTP/1.1 200 OK\r\n";
-    head += "Content-Length: " + std::to_string(body.size() - offset) +
-        "\r\nContent-Type: application/octet-stream\r\nConnection: close\r\n\r\n";
+    std::string head = PackageStatusHead(partial, offset, body.size());
+    const std::string tail = "\r\nContent-Type: application/octet-stream\r\nConnection: close\r\n\r\n";
+    if (script.behaviour == StubScript::Behaviour::CHUNKED) {
+        if (SendAll(fd, head + "Transfer-Encoding: chunked" + tail)) {
+            SendChunked(fd, body.substr(offset), script);
+        }
+        return;
+    }
+    head += "Content-Length: " + std::to_string(body.size() - offset) + tail;
     if (!SendAll(fd, head)) {
         return;
     }
@@ -434,6 +486,13 @@ public:
         return maxProgress_;
     }
 
+    // Progress of every DOWNLOADING callback, in callback order.
+    std::vector<int> Progresses()
+    {
+        std::lock_guard<std::mutex> guard(mutex_);
+        return progresses_;
+    }
+
     // Runs action once, inside the first progress callback that has visible
     // progress: the transfer is by construction still running at that point.
     void ActOnFirstProgress(std::function<void()> action)
@@ -450,6 +509,7 @@ private:
             std::lock_guard<std::mutex> guard(mutex_);
             statuses_.push_back(info.status);
             if (info.status == ModelUpgradeStatus::DOWNLOADING) {
+                progresses_.push_back(info.progress);
                 maxProgress_ = std::max(maxProgress_, info.progress);
                 if (info.progress > 0 && action_ != nullptr) {
                     action = std::move(action_);
@@ -468,6 +528,7 @@ private:
     std::mutex mutex_;
     std::condition_variable cv_;
     std::vector<ModelUpgradeStatus> statuses_;
+    std::vector<int> progresses_;  // progress of every DOWNLOADING callback
     ModelUpgradeStatus terminal_ = ModelUpgradeStatus::INIT;
     int maxProgress_ = 0;
     std::function<void()> action_;
@@ -476,6 +537,14 @@ private:
 size_t CountStatus(const std::vector<ModelUpgradeStatus> &statuses, ModelUpgradeStatus status)
 {
     return static_cast<size_t>(std::count(statuses.begin(), statuses.end(), status));
+}
+
+// DOWNLOADING callbacks whose progress lies strictly between the start and
+// the end of the transfer.
+size_t CountIntermediateProgress(const std::vector<int> &progresses)
+{
+    return static_cast<size_t>(std::count_if(progresses.begin(), progresses.end(),
+        [](int progress) { return progress > 0 && progress < COMPLETE_PROGRESS; }));
 }
 
 class HttpDownloadAdapterTest : public testing::Test {
@@ -748,6 +817,37 @@ HWTEST_F(HttpDownloadAdapterTest, HttpResume_NetworkLossKeepsPart, TestSize.Leve
     EXPECT_FALSE(FileUtils::IsExistPath(PartPath(config.modelName)));
 }
 
+// The package cannot be reached at all: the route to it fails, the connection
+// is closed before the first byte of the body. The download fails and nothing
+// is published. The failure is confined to this transfer: a later request
+// through a working route downloads the package whole.
+HWTEST_F(HttpDownloadAdapterTest, HttpDownload_PackageUnreachable_DownloadFailNoPublish, TestSize.Level1)
+{
+    CallbackRecorder recorder;
+    ModelConfig config = MakeConfig("unreachable_model", Sha256Of(body_));
+    StubScript unreachable = MakeScript(StubScript::Behaviour::DROP_AFTER);
+    unreachable.dropAfter = 0;
+    stub_->SetScript(unreachable);
+    ASSERT_EQ(Download(config, recorder), OK);
+    ASSERT_TRUE(recorder.WaitForTerminal()) << "no terminal status within " << WAIT_SECONDS << " s";
+    EXPECT_EQ(recorder.Terminal(), ModelUpgradeStatus::DOWNLOAD_FAIL);
+    EXPECT_EQ(CountStatus(recorder.Statuses(), ModelUpgradeStatus::DOWNLOAD_SUCCESS), 0u);
+    EXPECT_FALSE(FileUtils::IsExistPath(ZipPath(config.modelName)));
+
+    // The route works again: nothing was received from the failed one, so
+    // there is no breakpoint and the package is downloaded from zero.
+    stub_->SetScript(MakeScript(StubScript::Behaviour::HONOUR_RANGE));
+    CallbackRecorder retried;
+    ASSERT_EQ(Download(config, retried), OK);
+    ASSERT_TRUE(retried.WaitForTerminal()) << "no terminal status within " << WAIT_SECONDS << " s";
+    EXPECT_EQ(retried.Terminal(), ModelUpgradeStatus::DOWNLOAD_SUCCESS);
+    std::vector<std::string> ranges = stub_->RangeHeaders();
+    ASSERT_EQ(ranges.size(), 2u);
+    EXPECT_TRUE(ranges[1].empty()) << "the retry must not resume from the failed route, got: " << ranges[1];
+    EXPECT_EQ(ReadFile(ZipPath(config.modelName)), body_);
+    EXPECT_FALSE(FileUtils::IsExistPath(PartPath(config.modelName)));
+}
+
 HWTEST_F(HttpDownloadAdapterTest, HttpResume_PauseKeepsPart, TestSize.Level1)
 {
     HttpDownloadAdapter &adapter = HttpDownloadAdapter::GetInstance();
@@ -822,6 +922,54 @@ HWTEST_F(HttpDownloadAdapterTest, HttpResume_SupersededTransferStaysSilent, Test
     EXPECT_EQ(superseded.Terminal(), ModelUpgradeStatus::INIT) << "a superseded transfer must not report";
     EXPECT_EQ(CountStatus(superseded.Statuses(), ModelUpgradeStatus::DOWNLOAD_FAIL), 0u);
     EXPECT_EQ(CountStatus(current.Statuses(), ModelUpgradeStatus::DOWNLOAD_FAIL), 0u);
+    EXPECT_FALSE(FileUtils::IsExistPath(PartPath(config.modelName)));
+}
+
+// ---- progress reporting -----------------------------------------------------
+// DOWNLOADING is reported from the transfer progress of libcurl, which can
+// only tell how far a transfer has got when the size of the package is known.
+
+// The size of the package is announced with Content-Length: DOWNLOADING is
+// reported while the body is being delivered, with a progress strictly
+// between the start and the end of the transfer.
+HWTEST_F(HttpDownloadAdapterTest, HttpProgress_BodyWithContentLength_ReportsIntermediateDownloading, TestSize.Level1)
+{
+    CallbackRecorder recorder;
+    ModelConfig config = MakeConfig("progress_model", Sha256Of(body_));
+    stub_->SetScript(MakeScript(StubScript::Behaviour::HONOUR_RANGE, true));
+    ASSERT_EQ(Download(config, recorder), OK);
+    ASSERT_TRUE(recorder.WaitForTerminal()) << "no terminal status within " << WAIT_SECONDS << " s";
+    EXPECT_EQ(recorder.Terminal(), ModelUpgradeStatus::DOWNLOAD_SUCCESS);
+    std::vector<ModelUpgradeStatus> statuses = recorder.Statuses();
+    ASSERT_FALSE(statuses.empty());
+    ASSERT_EQ(statuses.back(), ModelUpgradeStatus::DOWNLOAD_SUCCESS);
+    // Everything before the terminal status is a progress report ...
+    EXPECT_EQ(CountStatus(statuses, ModelUpgradeStatus::DOWNLOADING), statuses.size() - 1);
+    // ... and at least one of them lies strictly between the start and the end.
+    EXPECT_GT(CountIntermediateProgress(recorder.Progresses()), 0u);
+    EXPECT_LE(recorder.MaxProgress(), COMPLETE_PROGRESS);
+    EXPECT_EQ(ReadFile(ZipPath(config.modelName)), body_);
+}
+
+// The package is delivered in chunked transfer coding without a
+// Content-Length header (the way the cloud delivers its packages): the total
+// is unknown, so no progress can be computed and no DOWNLOADING status is
+// reported. The download nevertheless completes with a whole package.
+HWTEST_F(HttpDownloadAdapterTest, HttpProgress_ChunkedWithoutContentLength_NoProgressReported, TestSize.Level1)
+{
+    CallbackRecorder recorder;
+    ModelConfig config = MakeConfig("chunked_model", Sha256Of(body_));
+    // As slow as the case above: with a known total this delivery reports progress for seconds.
+    stub_->SetScript(MakeScript(StubScript::Behaviour::CHUNKED, true));
+    ASSERT_EQ(Download(config, recorder), OK);
+    ASSERT_TRUE(recorder.WaitForTerminal()) << "no terminal status within " << WAIT_SECONDS << " s";
+    EXPECT_EQ(recorder.Terminal(), ModelUpgradeStatus::DOWNLOAD_SUCCESS);
+    EXPECT_EQ(CountStatus(recorder.Statuses(), ModelUpgradeStatus::DOWNLOADING), 0u);
+    EXPECT_EQ(PackageRequests(), 1u);
+    std::vector<std::string> ranges = stub_->RangeHeaders();
+    ASSERT_EQ(ranges.size(), 1u);
+    EXPECT_TRUE(ranges[0].empty());
+    EXPECT_EQ(ReadFile(ZipPath(config.modelName)), body_);
     EXPECT_FALSE(FileUtils::IsExistPath(PartPath(config.modelName)));
 }
 
@@ -913,6 +1061,28 @@ HWTEST_F(HttpDownloadAdapterTest, HttpChecksum_DescriptorChecksum_DownloadedAndV
     EXPECT_NE(paths[0].find("/version.json"), std::string::npos);
     EXPECT_EQ(paths[1], "/model.zip");
     EXPECT_EQ(ReadFile(ZipPath(config.modelName)), body_);
+    EXPECT_FALSE(FileUtils::IsExistPath(PartPath(config.modelName)));
+}
+
+// The package was downloaded, but its SHA-256 differs from the checksum the
+// cloud descriptor names: the package is neither published nor requested a
+// second time, and the outcome is the one of a failed verification of the
+// install chain (EB-5).
+HWTEST_F(HttpDownloadAdapterTest, HttpChecksum_DescriptorChecksumMismatch_InstallFailedNotPublished, TestSize.Level1)
+{
+    CallbackRecorder recorder;
+    ModelConfig config = MakeConfig("descriptor_mismatch_model", "");
+    config.versionUrl = DescriptorUrl();
+    StubScript script = MakeScript(StubScript::Behaviour::HONOUR_RANGE);
+    script.descriptorStatus = 200;
+    script.descriptorBody = MakeDescriptor("v1.0.0", Sha256Of(body_ + "differs"));
+    stub_->SetScript(script);
+    ASSERT_EQ(Download(config, recorder), OK);
+    ASSERT_TRUE(recorder.WaitForTerminal()) << "no terminal status within " << WAIT_SECONDS << " s";
+    EXPECT_EQ(recorder.Terminal(), ModelUpgradeStatus::INSTALL_FAILED);
+    EXPECT_EQ(CountStatus(recorder.Statuses(), ModelUpgradeStatus::DOWNLOAD_SUCCESS), 0u);
+    EXPECT_EQ(PackageRequests(), 1u) << "a whole package with a wrong checksum is not requested again";
+    EXPECT_FALSE(FileUtils::IsExistPath(ZipPath(config.modelName)));
     EXPECT_FALSE(FileUtils::IsExistPath(PartPath(config.modelName)));
 }
 

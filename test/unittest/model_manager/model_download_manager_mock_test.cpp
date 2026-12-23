@@ -1310,6 +1310,76 @@ HWTEST_F(ModelDownloadManagerMockTest, EntryJudge_RepeatedDownloadOfWaitingModel
     EXPECT_EQ(it->second.modelVersionCode, std::string("22200000002"));
 }
 
+// Hands the failure of a running transfer to the manager the way the adapter
+// does: as a DOWNLOAD_FAIL status of the named model.
+void ReportRouteFailure(ModelDownloadManager* manager, const std::string& modelName)
+{
+    ModelUpdateCallbackInfo failure;
+    failure.pluginName = modelName;
+    failure.status = ModelUpgradeStatus::DOWNLOAD_FAIL;
+    manager->DownloadCallback(failure);
+}
+
+// One of the running downloads fails on its route (the adapter reports
+// DOWNLOAD_FAIL): only that task ends, and the client gets the download
+// error for it. The other running tasks are neither paused nor canceled. When
+// the scheduler runs after the failure, the waiting tasks start in their
+// acceptance order, not in the alphabetical order of their names.
+HWTEST_F(ModelDownloadManagerMockTest, RouteFailure_OthersContinue_BackfillInAcceptanceOrder, TestSize.Level1)
+{
+    constexpr int32_t ok = static_cast<int32_t>(MMSError::E_OK);
+    OccupyRunningSlots(manager_);
+    // Accepted in this order on purpose: "alpha_second" sorts first.
+    ASSERT_EQ(manager_->Download(CreateTestConfig("zeta_first")), ok);
+    ASSERT_EQ(manager_->Download(CreateTestConfig("alpha_second")), ok);
+    ASSERT_EQ(manager_->downloadQueue_.size(), static_cast<size_t>(MAX_WAITING_TASKS));
+
+    EXPECT_CALL(*modelStatusMock_, GetModelStatus(_)).WillRepeatedly(Return(ModelStatus::UNDOWNLOADED));
+    EXPECT_CALL(*modelStatusMock_, SetModelStatus(_, _)).WillRepeatedly(Return(ok));
+    EXPECT_CALL(*commonUtilsMock_, CheckWlanState()).WillRepeatedly(Return(ok));
+    EXPECT_CALL(*timerMock_, StartTimer(_, _, _)).WillRepeatedly(Return(ok));
+    EXPECT_CALL(downloadAdapterMock_, Pause(_)).Times(0);
+    EXPECT_CALL(downloadAdapterMock_, Cancel(_)).Times(0);
+    std::vector<std::string> launched;
+    EXPECT_CALL(downloadAdapterMock_, Download(_, _))
+        .WillRepeatedly([&launched](const ModelConfig& config, const ModelDownloadCallback&) {
+            launched.push_back(config.modelName);
+            return static_cast<int32_t>(MMSError::E_OK);
+        });
+    std::vector<int32_t> clientCodes;
+    std::vector<ModelStatus> clientStatuses;
+    manager_->downloadCallback_ = [&clientCodes, &clientStatuses](int32_t ret, ModelDownloadInfo& info) {
+        clientCodes.push_back(ret);
+        clientStatuses.push_back(info.GetStatus());
+        return static_cast<int32_t>(MMSError::E_OK);
+    };
+
+    // The route of slot_b fails: the task ends with the download error, the others keep running.
+    ReportRouteFailure(manager_, "slot_b");
+    ASSERT_EQ(clientCodes.size(), 1u);
+    EXPECT_EQ(clientCodes[0], static_cast<int32_t>(MMSError::MANAGE_E_MODEL_DOWNLOAD_FAILED));
+    EXPECT_EQ(clientStatuses[0], ModelStatus::DOWNLOAD_FAILED);
+    EXPECT_EQ(manager_->activeDownloads_.count("slot_b"), 0);
+    EXPECT_EQ(manager_->activeDownloads_.count("slot_a"), 1);
+    EXPECT_EQ(manager_->activeDownloads_.count("slot_c"), 1);
+    EXPECT_TRUE(launched.empty()) << "a waiting task starts only when the scheduler runs";
+
+    // The scheduler timer of the ended task fires: the first accepted waiting task takes the free slot.
+    EXPECT_EQ(manager_->ExecuteNextDownload(), ok);
+    ASSERT_EQ(launched.size(), 1u);
+    EXPECT_EQ(launched[0], "zeta_first");
+    EXPECT_EQ(manager_->downloadQueue_.size(), 1u);
+    EXPECT_EQ(manager_->downloadQueue_.count("alpha_second"), 1);
+
+    // A second route failure frees the next slot for the second accepted task.
+    ReportRouteFailure(manager_, "slot_a");
+    EXPECT_EQ(manager_->ExecuteNextDownload(), ok);
+    ASSERT_EQ(launched.size(), 2u);
+    EXPECT_EQ(launched[1], "alpha_second");
+    EXPECT_EQ(manager_->downloadQueue_.size(), 0);
+    EXPECT_EQ(manager_->activeDownloads_.size(), static_cast<size_t>(MAX_RUNNING_TASKS));
+}
+
 // Idempotency is checked before overload: while the quota is used up, a
 // repeated request is still accepted with E_OK and changes nothing.
 HWTEST_F(ModelDownloadManagerMockTest, EntryJudge_RepeatedRequestWinsOverOverload, TestSize.Level1)

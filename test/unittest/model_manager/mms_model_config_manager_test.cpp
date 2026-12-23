@@ -27,6 +27,7 @@
 #include <sstream>
 #include <vector>
 #include <map>
+#include <mutex>
 #include <string>
 #include <thread>
 #include <future>
@@ -99,6 +100,33 @@ HWTEST_F(ModelConfigManagerCommonTest, GetAllModelConfig001, TestSize.Level1)
     std::vector<ModelConfig> modelConfigs;
     ASSERT_NO_FATAL_FAILURE(ModelConfigManager::GetInstance().GetAllModelConfig(modelConfigs));
 }
+
+#ifdef MMS_USE_CLOUD_CONFIG
+namespace {
+// Names of the entries of the cloud install table, in table order.
+std::vector<std::string> TableEntryNames()
+{
+    std::vector<ModelConfig> configs;
+    CloudConfigManager::GetInstance().GetAllModelConfig(configs);
+    std::vector<std::string> names;
+    for (const ModelConfig &config : configs) {
+        names.push_back(config.modelName);
+    }
+    return names;
+}
+
+// Takes the entries a case merged out of the table again, so that the table
+// holds the same entries after the case as before it.
+void RemoveTableEntries(const std::vector<std::string> &names)
+{
+    CloudConfigManager &manager = CloudConfigManager::GetInstance();
+    std::lock_guard<std::mutex> lock(manager.configMutex_);
+    for (const std::string &name : names) {
+        manager.installModelConfigs_.erase(name);
+    }
+}
+}  // namespace
+#endif
 
 // ---------------------------------------------------------------------------
 // HTTPS cloud configuration tests
@@ -210,6 +238,152 @@ HWTEST_F(CloudConfigManagerTest, MergeSupportListInvalid001, TestSize.Level1)
         static_cast<int32_t>(MMSError::E_OK));
     EXPECT_NE(CloudConfigManager::GetInstance().MergeSupportList(R"({"foo":1})", newModels),
         static_cast<int32_t>(MMSError::E_OK));
+}
+
+// ---------------------------------------------------------------------------
+// Invalid support lists (case B-05 of the manual test) and entries with a
+// wrong field type or a type this service cannot download (case B-06).
+// Neither the cloud nor its cooperation delivers such a list, so the
+// behaviour is verified here.
+// ---------------------------------------------------------------------------
+
+// A body that is not a JSON document is rejected with the parse error: the
+// output is empty and the install table is left as it was.
+HWTEST_F(CloudConfigManagerTest, MergeSupportListInvalid_ErrorCodeAndOutputUntouched, TestSize.Level1)
+{
+    CloudConfigManager &manager = CloudConfigManager::GetInstance();
+    std::vector<std::string> namesBefore = TableEntryNames();
+    std::vector<std::string> newModels;
+    newModels.push_back("left over from an earlier merge");
+    int32_t ret = manager.MergeSupportList("not json", newModels);
+    EXPECT_EQ(ret, static_cast<int32_t>(MMSError::MANAGE_E_JSON_PARSE_ERROR));
+    EXPECT_TRUE(newModels.empty());
+    EXPECT_EQ(TableEntryNames(), namesBefore);
+}
+
+// A support list cut off before its end (an interrupted transfer) is
+// rejected as a whole: none of its entries reaches the table.
+HWTEST_F(CloudConfigManagerTest, MergeSupportListTruncatedJson_RejectedExistingEntriesKept, TestSize.Level1)
+{
+    CloudConfigManager &manager = CloudConfigManager::GetInstance();
+    const std::string complete = R"({"modellist":[
+        {"modelName": "cut_off_first", "enable": true, "supportVersions": ["v1.0.0"], "updateType": "HTTPS"},
+        {"modelName": "cut_off_second", "enable": true, "supportVersions": ["v1.0.0"], "updateType": "HTTPS"}
+    ]})";
+    const std::string cutOff = complete.substr(0, complete.find("cut_off_second"));
+    std::vector<std::string> namesBefore = TableEntryNames();
+    std::vector<std::string> newModels;
+    int32_t ret = manager.MergeSupportList(cutOff, newModels);
+    EXPECT_EQ(ret, static_cast<int32_t>(MMSError::MANAGE_E_JSON_PARSE_ERROR));
+    EXPECT_TRUE(newModels.empty());
+    EXPECT_EQ(TableEntryNames(), namesBefore);
+    ModelConfig config;
+    EXPECT_NE(manager.GetModelConfig("cut_off_first", config), static_cast<int32_t>(MMSError::E_OK));
+}
+
+// A JSON document whose root is not an object carries no support list.
+HWTEST_F(CloudConfigManagerTest, MergeSupportListRootNotObject_Rejected, TestSize.Level1)
+{
+    std::vector<std::string> namesBefore = TableEntryNames();
+    for (const std::string &body : std::vector<std::string>{ "[]", "\"modellist\"", "123", "null" }) {
+        std::vector<std::string> newModels;
+        int32_t ret = CloudConfigManager::GetInstance().MergeSupportList(body, newModels);
+        EXPECT_EQ(ret, static_cast<int32_t>(MMSError::MANAGE_E_JSON_PARSE_ERROR)) << "body: " << body;
+        EXPECT_TRUE(newModels.empty()) << "body: " << body;
+    }
+    EXPECT_EQ(TableEntryNames(), namesBefore);
+}
+
+// "modellist" is present but is not an array.
+HWTEST_F(CloudConfigManagerTest, MergeSupportListModelListNotArray_Rejected, TestSize.Level1)
+{
+    std::vector<std::string> namesBefore = TableEntryNames();
+    for (const std::string &body : std::vector<std::string>{
+             R"({"modellist": {}})", R"({"modellist": "model"})", R"({"modellist": null})" }) {
+        std::vector<std::string> newModels;
+        int32_t ret = CloudConfigManager::GetInstance().MergeSupportList(body, newModels);
+        EXPECT_EQ(ret, static_cast<int32_t>(MMSError::MANAGE_E_JSON_PARSE_ERROR)) << "body: " << body;
+        EXPECT_TRUE(newModels.empty()) << "body: " << body;
+    }
+    EXPECT_EQ(TableEntryNames(), namesBefore);
+}
+
+// An entry whose type is not HTTPS cannot be downloaded by this service: it
+// is left out of the table, the other entries of the same list are merged.
+HWTEST_F(CloudConfigManagerTest, MergeSupportListEntryNotHttps_IgnoredOthersMerged, TestSize.Level1)
+{
+    const std::string body = R"({"modellist":[
+        {"modelName": "type_plugin_model", "enable": true, "supportVersions": ["v1.0.0"], "updateType": "PLUGIN"},
+        {"modelName": "type_cloud_rom_model", "enable": true, "supportVersions": ["v1.0.0"], "updateType": "CLOUD_ROM"},
+        {"modelName": "type_no_type_model", "enable": true, "supportVersions": ["v1.0.0"]},
+        {"modelName": "type_https_model", "enable": true, "supportVersions": ["v1.0.0"], "updateType": "HTTPS"}
+    ]})";
+    CloudConfigManager &manager = CloudConfigManager::GetInstance();
+    std::vector<std::string> newModels;
+    int32_t ret = manager.MergeSupportList(body, newModels);
+    ASSERT_EQ(ret, static_cast<int32_t>(MMSError::E_OK));
+    ASSERT_EQ(newModels.size(), 1u);
+    EXPECT_EQ(newModels[0], "type_https_model");
+    ModelConfig config;
+    EXPECT_NE(manager.GetModelConfig("type_plugin_model", config), static_cast<int32_t>(MMSError::E_OK));
+    EXPECT_NE(manager.GetModelConfig("type_cloud_rom_model", config), static_cast<int32_t>(MMSError::E_OK));
+    EXPECT_NE(manager.GetModelConfig("type_no_type_model", config), static_cast<int32_t>(MMSError::E_OK));
+    EXPECT_EQ(manager.GetModelConfig("type_https_model", config), static_cast<int32_t>(MMSError::E_OK));
+    EXPECT_EQ(config.updateType, UpdateType::HTTPS);
+    RemoveTableEntries(newModels);
+}
+
+// An entry without a usable model name is left out without disturbing the
+// rest of the list.
+HWTEST_F(CloudConfigManagerTest, MergeSupportListEntryWithoutName_SilentlyIgnored, TestSize.Level1)
+{
+    const std::string body = R"({"modellist":[
+        {"enable": true, "supportVersions": ["v1.0.0"], "updateType": "HTTPS"},
+        {"modelName": "", "enable": true, "supportVersions": ["v1.0.0"], "updateType": "HTTPS"},
+        {"modelName": 123, "enable": true, "supportVersions": ["v1.0.0"], "updateType": "HTTPS"}
+    ]})";
+    std::vector<std::string> namesBefore = TableEntryNames();
+    std::vector<std::string> newModels;
+    int32_t ret = CloudConfigManager::GetInstance().MergeSupportList(body, newModels);
+    EXPECT_EQ(ret, static_cast<int32_t>(MMSError::E_OK));
+    EXPECT_TRUE(newModels.empty());
+    EXPECT_EQ(TableEntryNames(), namesBefore);
+}
+
+// An entry whose supportVersions is not an array is still a model of the
+// cloud: it is merged, with no supported version.
+HWTEST_F(CloudConfigManagerTest, MergeSupportListEntrySupportVersionsNotArray_AcceptedNoVersions, TestSize.Level1)
+{
+    const std::string body = R"({"modellist":[
+        {"modelName": "type_versions_model", "enable": true, "supportVersions": "v1.0.0", "updateType": "HTTPS"}
+    ]})";
+    CloudConfigManager &manager = CloudConfigManager::GetInstance();
+    std::vector<std::string> newModels;
+    int32_t ret = manager.MergeSupportList(body, newModels);
+    ASSERT_EQ(ret, static_cast<int32_t>(MMSError::E_OK));
+    ASSERT_EQ(newModels.size(), 1u);
+    ModelConfig config;
+    ASSERT_EQ(manager.GetModelConfig("type_versions_model", config), static_cast<int32_t>(MMSError::E_OK));
+    EXPECT_TRUE(config.supportVersions.empty());
+    RemoveTableEntries(newModels);
+}
+
+// An entry whose enable flag is not a boolean is merged as a disabled
+// model: only the boolean true enables a model.
+HWTEST_F(CloudConfigManagerTest, MergeSupportListEntryEnableWrongType_AcceptedAsDisabled, TestSize.Level1)
+{
+    const std::string body = R"({"modellist":[
+        {"modelName": "type_enable_model", "enable": "true", "supportVersions": ["v1.0.0"], "updateType": "HTTPS"}
+    ]})";
+    CloudConfigManager &manager = CloudConfigManager::GetInstance();
+    std::vector<std::string> newModels;
+    int32_t ret = manager.MergeSupportList(body, newModels);
+    ASSERT_EQ(ret, static_cast<int32_t>(MMSError::E_OK));
+    ASSERT_EQ(newModels.size(), 1u);
+    ModelConfig config;
+    ASSERT_EQ(manager.GetModelConfig("type_enable_model", config), static_cast<int32_t>(MMSError::E_OK));
+    EXPECT_FALSE(config.modelEnable);
+    RemoveTableEntries(newModels);
 }
 
 HWTEST_F(CloudConfigManagerTest, MergePreservesInstallVersion001, TestSize.Level1)
