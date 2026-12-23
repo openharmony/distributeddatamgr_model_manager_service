@@ -1129,6 +1129,8 @@ class InterleavedCallbackAdapter : public IModelDownloadAdapter {
 public:
     int32_t Download(const ModelConfig& config, const ModelDownloadCallback& callback) override
     {
+        // Progress reported by a launch that completes synchronously.
+        constexpr int32_t COMPLETED_PROGRESS = 50;
         bool completeNow = (++launchCount_) % 2 == 1;
         if (!completeNow) {
             return Ok();
@@ -1136,7 +1138,7 @@ public:
         ModelUpdateCallbackInfo info;
         info.pluginName = config.modelName;
         info.status = ModelUpgradeStatus::DOWNLOAD_FAIL;
-        info.progress = 50;
+        info.progress = COMPLETED_PROGRESS;
         ++completedCount_;
         callback(info);
         return Ok();
@@ -1202,6 +1204,25 @@ private:
     std::atomic<int32_t> launchCount_{0};
     std::atomic<int32_t> completedCount_{0};
 };
+
+// Submits the models threadIndex, threadIndex + threadCount, ... through the
+// Download entry and counts the results: accepted with E_OK, rejected with
+// E_NO_MORE_TASKS, and anything else as unexpected.
+void SubmitModels(ModelDownloadManager* manager, int32_t threadIndex, int32_t threadCount, int32_t modelCount,
+                  std::atomic<int32_t>& accepted, std::atomic<int32_t>& rejected,
+                  std::atomic<int32_t>& unexpected)
+{
+    for (int32_t i = threadIndex; i < modelCount; i += threadCount) {
+        int32_t ret = manager->Download(CreateTestConfig("concurrent_" + std::to_string(i)));
+        if (ret == static_cast<int32_t>(MMSError::E_OK)) {
+            ++accepted;
+        } else if (ret == static_cast<int32_t>(MMSError::E_NO_MORE_TASKS)) {
+            ++rejected;
+        } else {
+            ++unexpected;
+        }
+    }
+}
 }  // namespace
 
 // Full load (3 running + 2 waiting): the request of a sixth, different model
@@ -1337,7 +1358,8 @@ HWTEST_F(ModelDownloadManagerMockTest, EntryJudge_RepeatedDownloadStartsPendingT
 // automatic-background rule (CheckWlanState, which also needs the switch).
 // Evaluated by that rule alone the task stayed parked for good: the request
 // returned E_OK and nothing was downloaded.
-HWTEST_F(ModelDownloadManagerMockTest, EntryJudge_RepeatedDownloadStartsWifiParkedHttpsTaskWithSwitchOff, TestSize.Level1)
+HWTEST_F(ModelDownloadManagerMockTest,
+    EntryJudge_RepeatedDownloadStartsWifiParkedHttpsTaskWithSwitchOff, TestSize.Level1)
 {
     ModelConfig config = CreateTestConfig("parked_https", true, NetworkType::NETWORK_ONLY_WIFI);
     config.updateType = UpdateType::HTTPS;
@@ -1424,17 +1446,8 @@ HWTEST_F(ModelDownloadManagerMockTest, EntryJudge_ConcurrentSubmissionsKeepTaskL
     std::vector<std::thread> threads;
 
     for (int32_t t = 0; t < submitThreadCount; ++t) {
-        threads.emplace_back([this, &accepted, &rejected, &unexpected, t]() {
-            for (int32_t i = t; i < modelCount; i += submitThreadCount) {
-                int32_t ret = manager_->Download(CreateTestConfig("concurrent_" + std::to_string(i)));
-                if (ret == static_cast<int32_t>(MMSError::E_OK)) {
-                    ++accepted;
-                } else if (ret == static_cast<int32_t>(MMSError::E_NO_MORE_TASKS)) {
-                    ++rejected;
-                } else {
-                    ++unexpected;
-                }
-            }
+        threads.emplace_back([this, t, &accepted, &rejected, &unexpected]() {
+            SubmitModels(manager_, t, submitThreadCount, modelCount, accepted, rejected, unexpected);
         });
     }
     for (auto& thread : threads) {
@@ -1462,9 +1475,9 @@ HWTEST_F(ModelDownloadManagerMockTest, EntryJudge_ConcurrentSubmissionsKeepTaskL
     EXPECT_EQ(adapter.LaunchCount(), acceptedCount - static_cast<int32_t>(waiting));
     for (int32_t i = 0; i < modelCount; ++i) {
         std::string name = "concurrent_" + std::to_string(i);
-        size_t places = manager_->activeDownloads_.count(name) + manager_->downloadQueue_.count(name) +
+        size_t locations = manager_->activeDownloads_.count(name) + manager_->downloadQueue_.count(name) +
             manager_->pendingDownloadQueue_.count(name);
-        EXPECT_LE(places, 1u);
+        EXPECT_LE(locations, 1u);
     }
     manager_->SetDownloadExtend(&downloadAdapterMock_);
 }
@@ -1544,7 +1557,8 @@ HWTEST_F(ModelDownloadManagerMockTest, VerifyAndExtractModel_AdapterGivesNoCheck
     ModelConfig config = CreateTestConfig("gate_empty_checksum");
     config.updateType = UpdateType::PLUGIN;
     config.downloadPath = "/data/service/el1/public/dcas_service/models/";
-    ASSERT_TRUE(FileUtils::CreateDirectory(config.downloadPath, 0755)) << "precondition: model directory of the service box";
+    ASSERT_TRUE(FileUtils::CreateDirectory(config.downloadPath, 0755))
+        << "precondition: model directory of the service box";
     std::vector<ModelVersionInfo> noInfo;
     EXPECT_CALL(downloadAdapterMock_, CheckModelInfo(_, _))
         .WillOnce(DoAll(SetArgReferee<1>(noInfo), Return(static_cast<int32_t>(MMSError::E_OK))));
@@ -1560,7 +1574,8 @@ HWTEST_F(ModelDownloadManagerMockTest, VerifyAndExtractModel_AdapterInfoFailed_N
     ModelConfig config = CreateTestConfig("gate_info_failed");
     config.updateType = UpdateType::PLUGIN;
     config.downloadPath = "/data/service/el1/public/dcas_service/models/";
-    ASSERT_TRUE(FileUtils::CreateDirectory(config.downloadPath, 0755)) << "precondition: model directory of the service box";
+    ASSERT_TRUE(FileUtils::CreateDirectory(config.downloadPath, 0755))
+        << "precondition: model directory of the service box";
     EXPECT_CALL(downloadAdapterMock_, CheckModelInfo(_, _))
         .WillOnce(Return(static_cast<int32_t>(MMSError::E_FAULT)));
 

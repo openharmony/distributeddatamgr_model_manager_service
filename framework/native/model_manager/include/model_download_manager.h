@@ -87,8 +87,18 @@ public:
 
         Entry &operator*() const { return *operator->(); }
         Entry *operator->() const { return &entry_.value(); }
-        iterator &operator++() { ++it_; Refresh(); return *this; }
-        iterator operator++(int) { iterator tmp(*this); ++(*this); return tmp; }
+        iterator &operator++()
+        {
+            ++it_;
+            Refresh();
+            return *this;
+        }
+        iterator operator++(int)
+        {
+            iterator tmp(*this);
+            ++(*this);
+            return tmp;
+        }
         bool operator==(const iterator &other) const { return it_ == other.it_; }
         bool operator!=(const iterator &other) const { return it_ != other.it_; }
 

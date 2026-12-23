@@ -467,7 +467,7 @@ HWTEST_F(CloudConfigSeedBaselineTest, SeedBaselineInstalledVersionSurvivesMerge0
         { SeedMakeEntry("builtin_installed", UpdateType::PLUGIN, SEED_BUILT_IN_VERSION) }), SEED_OK);
     std::vector<std::string> newModels;
     ASSERT_EQ(manager.MergeSupportList(R"({"modellist":[
-        {"modelName":"cloud_new","enable":true,"supportVersions":["v1.0.0"],"updateType":"HTTPS"}
+        {"modelName":"cloud_new", "enable":true, "supportVersions":["v1.0.0"], "updateType":"HTTPS"}
     ]})", newModels), SEED_OK);
 
     ModelConfig seeded;
@@ -485,7 +485,7 @@ HWTEST_F(CloudConfigSeedBaselineTest, SeedBaselineInstalledVersionSurvivesReload
         { SeedMakeEntry("builtin_installed", UpdateType::PLUGIN, SEED_BUILT_IN_VERSION) }), SEED_OK);
     std::vector<std::string> newModels;
     ASSERT_EQ(manager.MergeSupportList(R"({"modellist":[
-        {"modelName":"cloud_new","enable":true,"supportVersions":["v1.0.0"],"updateType":"HTTPS"}
+        {"modelName":"cloud_new", "enable":true, "supportVersions":["v1.0.0"], "updateType":"HTTPS"}
     ]})", newModels), SEED_OK);
 
     manager.installModelConfigs_.clear();
@@ -532,7 +532,7 @@ HWTEST_F(CloudConfigSeedBaselineTest, ReattachBuiltInDescriptorAfterReload001, T
     ASSERT_EQ(manager.SeedBaseline({ romEntry, pluginEntry }), SEED_OK);
     std::vector<std::string> newModels;
     ASSERT_EQ(manager.MergeSupportList(R"({"modellist":[
-        {"modelName":"builtin_rom","enable":true,"supportVersions":["v1.0.0"],"updateType":"HTTPS"}
+        {"modelName":"builtin_rom", "enable":true, "supportVersions":["v1.0.0"], "updateType":"HTTPS"}
     ]})", newModels), SEED_OK);
 
     manager.installModelConfigs_.clear();
@@ -622,7 +622,7 @@ HWTEST_F(CloudConfigSeedBaselineTest, MergeDropsBuiltInDescriptorOfCloudListedEn
     ASSERT_EQ(manager.SeedBaseline({ romEntry, pluginEntry }), SEED_OK);
     std::vector<std::string> newModels;
     ASSERT_EQ(manager.MergeSupportList(R"({"modellist":[
-        {"modelName":"builtin_rom","enable":true,"supportVersions":["v1.0.0"],"updateType":"HTTPS"}
+        {"modelName":"builtin_rom", "enable":true, "supportVersions":["v1.0.0"], "updateType":"HTTPS"}
     ]})", newModels), SEED_OK);
 
     ModelConfig listed;
@@ -707,7 +707,7 @@ HWTEST_F(CloudConfigSeedBaselineTest, SeedBaselineInitKeepsLoadedTable001, TestS
         GTEST_SKIP() << "cloud config descriptor not present, cloud backend inactive";
     }
     SeedWriteFile(SEED_TARGET_PATH, R"({"modellist":[{"modelName":")" + std::string(SEED_MARKER_NAME) +
-        R"(","enable":true,"supportVersions":["v1.0.0"],"updateType":"HTTPS"}]})");
+        R"(", "enable":true, "supportVersions":["v1.0.0"], "updateType":"HTTPS"}]})");
     ASSERT_EQ(ModelConfigManager::GetInstance().InitModelConfig(), SEED_OK);
 
     CloudConfigManager &manager = CloudConfigManager::GetInstance();
@@ -746,7 +746,7 @@ HWTEST_F(CloudConfigSeedBaselineTest, InitReattachesBuiltInDescriptorAfterReload
         GTEST_SKIP() << "no PLUGIN/CLOUD_ROM model in the built-in list on this device";
     }
     SeedWriteFile(SEED_TARGET_PATH, R"({"modellist":[{"modelName":")" + carried.modelName +
-        R"(","enable":true,"supportVersions":[],"updateType":")" +
+        R"(", "enable":true, "supportVersions":[], "updateType":")" +
         (carried.updateType == UpdateType::CLOUD_ROM ? "CLOUD_ROM" : "PLUGIN") + R"("}]})");
 
     ASSERT_EQ(ModelConfigManager::GetInstance().InitModelConfig(), SEED_OK);

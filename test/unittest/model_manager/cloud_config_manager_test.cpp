@@ -256,8 +256,8 @@ HWTEST_F(CloudConfigManagerAtomicWriteTest, UpdateTypeRoundTrip001, TestSize.Lev
 HWTEST_F(CloudConfigManagerAtomicWriteTest, UpdateTypeLegacyValueReadsAsPlugin001, TestSize.Level1)
 {
     WriteFileContent(TARGET_PATH, R"({"modellist":[
-        {"modelName":"legacy_model","enable":true,"supportVersions":["v1.0.0"],"updateType":"LEGACY"},
-        {"modelName":"typed_model","enable":true,"supportVersions":["v1.0.0"]}
+        {"modelName":"legacy_model", "enable":true, "supportVersions":["v1.0.0"], "updateType":"LEGACY"},
+        {"modelName":"typed_model", "enable":true, "supportVersions":["v1.0.0"]}
     ]})");
     CloudConfigManager &manager = CloudConfigManager::GetInstance();
     ASSERT_EQ(manager.LoadInstallModelsFile(), OK);
@@ -361,8 +361,8 @@ HWTEST_F(CloudConfigManagerAtomicWriteTest, AtomicWriteBackupFailureLeavesTarget
 // the backup taken before that rewrite.
 HWTEST_F(CloudConfigManagerAtomicWriteTest, RecoverInterruptedWriteRestoresFromBackup001, TestSize.Level1)
 {
-    const std::string complete = R"({"modellist":[{"modelName":"recover_model","enable":true,
-        "supportVersions":["v1.0.0"],"updateType":"HTTPS"}]})";
+    const std::string complete = R"({"modellist":[{"modelName":"recover_model", "enable":true,
+        "supportVersions":["v1.0.0"], "updateType":"HTTPS"}]})";
     WriteFileContent(TARGET_PATH, "{\"modellist\":[{\"modelName\":\"rec");
     WriteFileContent(BACKUP_PATH, complete);
     SetStatus(INSTALL_LIST_STATUS_KEY, ConfigFileStatus::MODIFYING);
@@ -396,8 +396,8 @@ HWTEST_F(CloudConfigManagerAtomicWriteTest, RecoverInterruptedFirstWriteDropsPar
 // A crash while the backup was being created never touched the file itself.
 HWTEST_F(CloudConfigManagerAtomicWriteTest, RecoverInterruptedBackupDiscardsPartialBackup001, TestSize.Level1)
 {
-    const std::string complete = R"({"modellist":[{"modelName":"kept_model","enable":true,
-        "supportVersions":["v1.0.0"],"updateType":"HTTPS"}]})";
+    const std::string complete = R"({"modellist":[{"modelName":"kept_model", "enable":true,
+        "supportVersions":["v1.0.0"], "updateType":"HTTPS"}]})";
     WriteFileContent(TARGET_PATH, complete);
     WriteFileContent(BACKUP_PATH, "{\"mod");
     SetStatus(INSTALL_LIST_STATUS_KEY, ConfigFileStatus::READY);
@@ -412,8 +412,8 @@ HWTEST_F(CloudConfigManagerAtomicWriteTest, RecoverInterruptedBackupDiscardsPart
 
 HWTEST_F(CloudConfigManagerAtomicWriteTest, RecoverCleanStateLeavesFileUntouched001, TestSize.Level1)
 {
-    const std::string complete = R"({"modellist":[{"modelName":"kept_model","enable":true,
-        "supportVersions":["v1.0.0"],"updateType":"HTTPS"}]})";
+    const std::string complete = R"({"modellist":[{"modelName":"kept_model", "enable":true,
+        "supportVersions":["v1.0.0"], "updateType":"HTTPS"}]})";
     WriteFileContent(TARGET_PATH, complete);
     SetStatus(INSTALL_LIST_STATUS_KEY, ConfigFileStatus::READY);
     SetStatus(INSTALL_LIST_BACKUP_STATUS_KEY, ConfigFileStatus::NOEXIST);
@@ -430,8 +430,8 @@ HWTEST_F(CloudConfigManagerAtomicWriteTest, RecoverCleanStateLeavesFileUntouched
 // service came up with no list at all.
 HWTEST_F(CloudConfigManagerAtomicWriteTest, RecoverKeepsBackupWhenRestoreFails001, TestSize.Level1)
 {
-    const std::string complete = R"({"modellist":[{"modelName":"kept_model","enable":true,
-        "supportVersions":["v1.0.0"],"updateType":"HTTPS"}]})";
+    const std::string complete = R"({"modellist":[{"modelName":"kept_model", "enable":true,
+        "supportVersions":["v1.0.0"], "updateType":"HTTPS"}]})";
     WriteFileContent(BACKUP_PATH, complete);
     SetStatus(INSTALL_LIST_STATUS_KEY, ConfigFileStatus::MODIFYING);
     SetStatus(INSTALL_LIST_BACKUP_STATUS_KEY, ConfigFileStatus::READY);
@@ -448,8 +448,8 @@ HWTEST_F(CloudConfigManagerAtomicWriteTest, RecoverKeepsBackupWhenRestoreFails00
 // is refused and the kept backup is not rebuilt from the partial file.
 HWTEST_F(CloudConfigManagerAtomicWriteTest, WriteRefusedWhileKeptBackupCannotBeRestored001, TestSize.Level1)
 {
-    const std::string complete = R"({"modellist":[{"modelName":"kept_model","enable":true,
-        "supportVersions":["v1.0.0"],"updateType":"HTTPS"}]})";
+    const std::string complete = R"({"modellist":[{"modelName":"kept_model", "enable":true,
+        "supportVersions":["v1.0.0"], "updateType":"HTTPS"}]})";
     WriteFileContent(BACKUP_PATH, complete);
     SetStatus(INSTALL_LIST_STATUS_KEY, ConfigFileStatus::MODIFYING);
     SetStatus(INSTALL_LIST_BACKUP_STATUS_KEY, ConfigFileStatus::READY);
@@ -467,8 +467,8 @@ HWTEST_F(CloudConfigManagerAtomicWriteTest, WriteRefusedWhileKeptBackupCannotBeR
 // version in place. Before the fix the partial file was taken as the backup.
 HWTEST_F(CloudConfigManagerAtomicWriteTest, FailedWriteAfterPendingRestoreKeepsCompleteVersion001, TestSize.Level1)
 {
-    const std::string complete = R"({"modellist":[{"modelName":"kept_model","enable":true,
-        "supportVersions":["v1.0.0"],"updateType":"HTTPS"}]})";
+    const std::string complete = R"({"modellist":[{"modelName":"kept_model", "enable":true,
+        "supportVersions":["v1.0.0"], "updateType":"HTTPS"}]})";
     WriteFileContent(TARGET_PATH, "{\"modellist\":[{\"modelName\":\"kee");
     WriteFileContent(BACKUP_PATH, complete);
     SetStatus(INSTALL_LIST_STATUS_KEY, ConfigFileStatus::MODIFYING);
@@ -506,8 +506,8 @@ HWTEST_F(CloudConfigManagerAtomicWriteTest, MergeAfterSeedKeepsBuiltInTypeOfUnli
 
     std::vector<std::string> newModels;
     ASSERT_EQ(manager.MergeSupportList(R"({"modellist":[
-        {"modelName":"seeded_cloud","enable":false,"supportVersions":["v2.0.0"],"updateType":"HTTPS"},
-        {"modelName":"brand_new","enable":true,"supportVersions":["v1.0.0"],"updateType":"HTTPS"}
+        {"modelName":"seeded_cloud", "enable":false, "supportVersions":["v2.0.0"], "updateType":"HTTPS"},
+        {"modelName":"brand_new", "enable":true, "supportVersions":["v1.0.0"], "updateType":"HTTPS"}
     ]})", newModels), OK);
     ASSERT_EQ(newModels.size(), 1u);
     EXPECT_EQ(newModels[0], "brand_new");

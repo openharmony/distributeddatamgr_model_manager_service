@@ -23,6 +23,7 @@
 #include <iproxy_client.h>
 #include <samgr_lite.h>
 #include <ipc_skeleton.h>
+#include <securec.h>
 #include <serializer.h>
 
 #include "mms_client.h"
@@ -125,9 +126,12 @@ int32_t OnSyncReply(void *owner, int32_t code, IpcIo *reply)
     // plain values and length-prefixed strings only (no object handles).
     if (code == EC_SUCCESS && reply != nullptr && reply->bufferLeft > 0 &&
         reply->bufferLeft <= ctx->replyBufSize) {
-        std::memcpy(ctx->replyBuf, reply->bufferCur, reply->bufferLeft);
-        IpcIoInit(ctx->reply, ctx->replyBuf, reply->bufferLeft, 0);
-        ctx->replyCopied = true;
+        if (memcpy_s(ctx->replyBuf, ctx->replyBufSize, reply->bufferCur, reply->bufferLeft) != EOK) {
+            MMS_LOGE("Lite client failed to copy the service reply");
+        } else {
+            IpcIoInit(ctx->reply, ctx->replyBuf, reply->bufferLeft, 0);
+            ctx->replyCopied = true;
+        }
     }
     ctx->done = true;
     ctx->cond.notify_all();

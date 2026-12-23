@@ -106,6 +106,59 @@ bool SyncFileData(const std::string &path)
     return true;
 }
 
+// Writes content to the install models file, truncating it. Returns
+// MANAGE_E_FILE_OPEN_FAILED when the file cannot be opened and E_FAULT when
+// the content cannot be written; on success the data is in the file but not
+// durable yet.
+int32_t WriteInstallModelsContent(const std::string &path, const std::string &content)
+{
+    std::ofstream out(path, std::ios::out | std::ios::trunc);
+    if (!out.is_open()) {
+        MMS_LOGE("Open install models file for write failed");
+        return static_cast<int32_t>(MMSError::MANAGE_E_FILE_OPEN_FAILED);
+    }
+    out << content;
+    out.flush();
+    out.close();
+    if (!out) {
+        MMS_LOGE("Write install models file failed");
+        return static_cast<int32_t>(MMSError::E_FAULT);
+    }
+    return static_cast<int32_t>(MMSError::E_OK);
+}
+
+// Replaces the content of the install models file: the list is marked
+// MODIFYING, the content is written, made durable and given its permission,
+// and the list is marked READY. A failed step stops with E_FAULT (or with
+// the error of the write) and leaves the list in the state of that step, so
+// that the caller can roll the write back.
+int32_t RewriteInstallModelsFile(const std::string &path, const std::string &content)
+{
+    if (SetConfigStatus(INSTALL_LIST_STATUS_KEY, ConfigFileStatus::MODIFYING) !=
+        static_cast<int32_t>(MMSError::E_OK)) {
+        MMS_LOGE("Failed to write install list status to modifying");
+        return static_cast<int32_t>(MMSError::E_FAULT);
+    }
+    int32_t ret = WriteInstallModelsContent(path, content);
+    if (ret != static_cast<int32_t>(MMSError::E_OK)) {
+        return ret;
+    }
+    // Durable before the status says "ready" (see SyncFileData).
+    if (!SyncFileData(path)) {
+        return static_cast<int32_t>(MMSError::E_FAULT);
+    }
+    if (!FileUtils::ChmodFileOrDir(path.c_str(), CONFIG_FILE_PERMISSION)) {
+        MMS_LOGE("Failed to set install models file permission");
+        return static_cast<int32_t>(MMSError::E_FAULT);
+    }
+    if (SetConfigStatus(INSTALL_LIST_STATUS_KEY, ConfigFileStatus::READY) !=
+        static_cast<int32_t>(MMSError::E_OK)) {
+        MMS_LOGE("Failed to write install list status to ready");
+        return static_cast<int32_t>(MMSError::E_FAULT);
+    }
+    return static_cast<int32_t>(MMSError::E_OK);
+}
+
 // Spelling of each update type in install_models.json.
 const char *UpdateTypeToString(UpdateType type)
 {
@@ -118,6 +171,64 @@ const char *UpdateTypeToString(UpdateType type)
         default:
             return UPDATE_TYPE_HTTPS.c_str();
     }
+}
+
+// Serializes one entry of the install table into a cJSON object. Returns
+// nullptr when cJSON cannot allocate the entry.
+cJSON *SerializeInstallEntry(const ModelConfig &stored)
+{
+    cJSON *entry = cJSON_CreateObject();
+    cJSON *versions = cJSON_CreateArray();
+    if (entry == nullptr || versions == nullptr) {
+        cJSON_Delete(entry);
+        cJSON_Delete(versions);
+        return nullptr;
+    }
+    for (const auto &value : stored.supportVersions) {
+        cJSON *item = cJSON_CreateString(value.c_str());
+        if (item != nullptr) {
+            cJSON_AddItemToArray(versions, item);
+        }
+    }
+    cJSON_AddStringToObject(entry, KEY_MODEL_NAME, stored.modelName.c_str());
+    cJSON_AddBoolToObject(entry, KEY_ENABLE, stored.modelEnable);
+    cJSON_AddItemToObject(entry, KEY_SUPPORT_VERSIONS, versions);
+    // Keep the type of built-in PLUGIN/CLOUD_ROM entries; only the type
+    // that was actually stored is written back.
+    cJSON_AddStringToObject(entry, KEY_UPDATE_TYPE, UpdateTypeToString(stored.updateType));
+    return entry;
+}
+
+// Serializes the install table into the content of install_models.json.
+// Returns false when the table cannot be serialized; content is only
+// replaced on success.
+bool SerializeInstallModels(const std::map<std::string, ModelConfig> &configs, std::string &content)
+{
+    cJSON *root = cJSON_CreateObject();
+    cJSON *array = cJSON_CreateArray();
+    if (root == nullptr || array == nullptr || !cJSON_AddItemToObject(root, KEY_MODELLIST, array)) {
+        cJSON_Delete(array);
+        cJSON_Delete(root);
+        return false;
+    }
+    for (const auto &[name, stored] : configs) {
+        cJSON *entry = SerializeInstallEntry(stored);
+        if (entry == nullptr) {
+            cJSON_Delete(root);
+            MMS_LOGE("Serialize install models failed");
+            return false;
+        }
+        cJSON_AddItemToArray(array, entry);
+    }
+    char *jsonStr = cJSON_PrintUnformatted(root);
+    cJSON_Delete(root);
+    if (jsonStr == nullptr) {
+        MMS_LOGE("Serialize install models failed");
+        return false;
+    }
+    content = jsonStr;
+    cJSON_free(jsonStr);
+    return true;
 }
 
 // Inverse of UpdateTypeToString. A legacy spelling that is not known is read
@@ -420,45 +531,10 @@ int32_t CloudConfigManager::WriteInstallModelsFile()
 {
     // The table is serialized first so the file is only touched once the
     // complete content exists.
-    cJSON *root = cJSON_CreateObject();
-    cJSON *array = cJSON_CreateArray();
-    if (root == nullptr || array == nullptr || !cJSON_AddItemToObject(root, KEY_MODELLIST, array)) {
-        cJSON_Delete(array);
-        cJSON_Delete(root);
+    std::string content;
+    if (!SerializeInstallModels(installModelConfigs_, content)) {
         return static_cast<int32_t>(MMSError::E_FAULT);
     }
-    for (const auto &[name, stored] : installModelConfigs_) {
-        cJSON *entry = cJSON_CreateObject();
-        cJSON *versions = cJSON_CreateArray();
-        if (entry == nullptr || versions == nullptr) {
-            cJSON_Delete(entry);
-            cJSON_Delete(versions);
-            cJSON_Delete(root);
-            MMS_LOGE("Serialize install models failed");
-            return static_cast<int32_t>(MMSError::E_FAULT);
-        }
-        for (const auto &value : stored.supportVersions) {
-            cJSON *item = cJSON_CreateString(value.c_str());
-            if (item != nullptr) {
-                cJSON_AddItemToArray(versions, item);
-            }
-        }
-        cJSON_AddStringToObject(entry, KEY_MODEL_NAME, stored.modelName.c_str());
-        cJSON_AddBoolToObject(entry, KEY_ENABLE, stored.modelEnable);
-        cJSON_AddItemToObject(entry, KEY_SUPPORT_VERSIONS, versions);
-        // Keep the type of built-in PLUGIN/CLOUD_ROM entries; only the type
-        // that was actually stored is written back.
-        cJSON_AddStringToObject(entry, KEY_UPDATE_TYPE, UpdateTypeToString(stored.updateType));
-        cJSON_AddItemToArray(array, entry);
-    }
-    char *jsonStr = cJSON_PrintUnformatted(root);
-    cJSON_Delete(root);
-    if (jsonStr == nullptr) {
-        MMS_LOGE("Serialize install models failed");
-        return static_cast<int32_t>(MMSError::E_FAULT);
-    }
-    std::string content(jsonStr);
-    cJSON_free(jsonStr);
 
     // Atomic write: the previous complete file is backed up first, the new
     // content is written while the status is MODIFYING, and any failure puts
@@ -471,63 +547,11 @@ int32_t CloudConfigManager::WriteInstallModelsFile()
         MMS_LOGE("Failed to backup install models file, write aborted");
         return ret;
     }
-    ret = static_cast<int32_t>(MMSError::E_FAULT);
-    do {
-        if (SetConfigStatus(INSTALL_LIST_STATUS_KEY, ConfigFileStatus::MODIFYING) !=
-            static_cast<int32_t>(MMSError::E_OK)) {
-            MMS_LOGE("Failed to write install list status to modifying");
-            break;
-        }
-        {
-            std::ofstream out(path, std::ios::out | std::ios::trunc);
-            if (!out.is_open()) {
-                MMS_LOGE("Open install models file for write failed");
-                ret = static_cast<int32_t>(MMSError::MANAGE_E_FILE_OPEN_FAILED);
-                break;
-            }
-            out << content;
-            out.flush();
-            out.close();
-            if (!out) {
-                MMS_LOGE("Write install models file failed");
-                break;
-            }
-        }
-        // Durable before the status says "ready" (see SyncFileData).
-        if (!SyncFileData(path)) {
-            break;
-        }
-        if (!FileUtils::ChmodFileOrDir(path.c_str(), CONFIG_FILE_PERMISSION)) {
-            MMS_LOGE("Failed to set install models file permission");
-            break;
-        }
-        if (SetConfigStatus(INSTALL_LIST_STATUS_KEY, ConfigFileStatus::READY) !=
-            static_cast<int32_t>(MMSError::E_OK)) {
-            MMS_LOGE("Failed to write install list status to ready");
-            break;
-        }
-        ret = static_cast<int32_t>(MMSError::E_OK);
-    } while (false);
-
+    ret = RewriteInstallModelsFile(path, content);
     if (ret != static_cast<int32_t>(MMSError::E_OK)) {
-        if (FileUtils::IsExistPath(backupPath)) {
-            if (RestoreInstallModelsFromBackup()) {
-                SetConfigStatus(INSTALL_LIST_STATUS_KEY, ConfigFileStatus::READY);
-                CleanupInstallModelsBackup();
-            } else {
-                // Keep the backup and the MODIFYING status so that the next
-                // InitModelConfig retries the restore.
-                MMS_LOGE("Restore install models file from backup failed, will retry on next init");
-            }
-        } else {
-            // The interrupted write was the first one: nothing to restore.
-            FileUtils::DeleteFile(path);
-            SetConfigStatus(INSTALL_LIST_STATUS_KEY, ConfigFileStatus::NOEXIST);
-            CleanupInstallModelsBackup();
-        }
+        RollbackFailedInstallModelsWrite(path, backupPath);
         return ret;
     }
-
     ret = CleanupInstallModelsBackup();
     if (ret != static_cast<int32_t>(MMSError::E_OK)) {
         MMS_LOGW("Failed to cleanup install models backup, but config update succeeded");
@@ -536,15 +560,33 @@ int32_t CloudConfigManager::WriteInstallModelsFile()
     return static_cast<int32_t>(MMSError::E_OK);
 }
 
+void CloudConfigManager::RollbackFailedInstallModelsWrite(const std::string &path, const std::string &backupPath)
+{
+    if (!FileUtils::IsExistPath(backupPath)) {
+        // The interrupted write was the first one: nothing to restore.
+        FileUtils::DeleteFile(path);
+        SetConfigStatus(INSTALL_LIST_STATUS_KEY, ConfigFileStatus::NOEXIST);
+        CleanupInstallModelsBackup();
+        return;
+    }
+    if (RestoreInstallModelsFromBackup()) {
+        SetConfigStatus(INSTALL_LIST_STATUS_KEY, ConfigFileStatus::READY);
+        CleanupInstallModelsBackup();
+        return;
+    }
+    // Keep the backup and the MODIFYING status so that the next
+    // InitModelConfig retries the restore.
+    MMS_LOGE("Restore install models file from backup failed, will retry on next init");
+}
+
 int32_t CloudConfigManager::BackupInstallModelsFile()
 {
-    std::string targetPath = GetInstallModelsPath();
-    std::string backupPath = GetInstallModelsBackupPath();
-
     // A write whose restore failed left the list marked MODIFYING with the
     // backup kept: that backup is the only complete copy. The restore is
     // retried first and the write is refused while it still fails, so the
     // backup is never rebuilt from the partial file.
+    std::string targetPath = GetInstallModelsPath();
+    std::string backupPath = GetInstallModelsBackupPath();
     if (GetConfigStatus(INSTALL_LIST_STATUS_KEY) == static_cast<int32_t>(ConfigFileStatus::MODIFYING) &&
         FileUtils::IsExistPath(backupPath)) {
         MMS_LOGW("Install models file still marked modifying, restore it before the next backup");
@@ -621,11 +663,10 @@ int32_t CloudConfigManager::CleanupInstallModelsBackup()
 void CloudConfigManager::RecoverInstallModelsFile()
 {
     std::lock_guard<std::mutex> fileLock(fileMutex_);
-    std::string targetPath = GetInstallModelsPath();
-    std::string backupPath = GetInstallModelsBackupPath();
-
     // Interrupted while the backup was being created: the file itself had not
     // been touched yet, so only the partial backup is dropped.
+    std::string targetPath = GetInstallModelsPath();
+    std::string backupPath = GetInstallModelsBackupPath();
     if (GetConfigStatus(INSTALL_LIST_BACKUP_STATUS_KEY) == static_cast<int32_t>(ConfigFileStatus::MODIFYING)) {
         MMS_LOGW("Install models backup was interrupted, discarding it");
         if (FileUtils::IsExistPath(backupPath)) {

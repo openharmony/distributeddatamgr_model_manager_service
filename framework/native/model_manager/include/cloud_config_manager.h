@@ -118,6 +118,13 @@ private:
     // The caller holds configMutex_ (the table is read under it); fileMutex_
     // serialises the file-level sequence between the flush and merge paths.
     int32_t WriteInstallModelsFile();
+    // Undoes a failed write of path after BackupInstallModelsFile succeeded:
+    // a previous complete list is restored from the backup at backupPath and
+    // marked READY again, while a failed first write is removed so the next
+    // load sees "not fetched yet". The backup and the MODIFYING status are
+    // kept when the restore fails, so the next InitModelConfig retries it.
+    // fileMutex_ is held by the caller.
+    void RollbackFailedInstallModelsWrite(const std::string &path, const std::string &backupPath);
     int32_t ReplaceInstallModels(const std::vector<ModelConfig> &models);
     void FillRuntimeModelConfig(ModelConfig &config) const;
 

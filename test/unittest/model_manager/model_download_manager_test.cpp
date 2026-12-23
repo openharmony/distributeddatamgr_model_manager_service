@@ -925,7 +925,8 @@ HWTEST_F(ModelDownloadManagerTest, VerifyAndExtractModel_Https_NotRefusedByCheck
     ModelConfig modelConfig;
     modelConfig.modelName = "https_gate_control";
     modelConfig.downloadPath = MMS_SERVICE_BOX_PATH + "models/";
-    ASSERT_TRUE(FileUtils::CreateDirectory(modelConfig.downloadPath, 0755)) << "precondition: model directory of the service box";
+    ASSERT_TRUE(FileUtils::CreateDirectory(modelConfig.downloadPath, 0755))
+        << "precondition: model directory of the service box";
     modelConfig.packagePath = MMS_SERVICE_BOX_PATH;
     modelConfig.modelVersionCode = "v1.0.0";
     modelConfig.updateType = UpdateType::HTTPS;

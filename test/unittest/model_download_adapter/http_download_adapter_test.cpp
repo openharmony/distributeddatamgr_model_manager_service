@@ -70,11 +70,14 @@ constexpr int SLOW_CHUNK_DELAY_MS = 50;
 
 std::string MakeBody(size_t size, uint32_t seed)
 {
+    // Middle bits of the generator state: the low bits of a linear congruential
+    // generator repeat too quickly.
+    constexpr uint32_t BYTE_SHIFT = 16;
     std::string body(size, '\0');
     uint32_t state = seed * 2654435761u + 1u;
     for (size_t i = 0; i < size; ++i) {
         state = state * 1103515245u + 12345u;
-        body[i] = static_cast<char>((state >> 16) & 0xFF);
+        body[i] = static_cast<char>((state >> BYTE_SHIFT) & 0xFF);
     }
     return body;
 }
@@ -275,8 +278,10 @@ public:
         addr.sin_family = AF_INET;
         addr.sin_addr.s_addr = htonl(INADDR_LOOPBACK);
         addr.sin_port = 0;  // any free port
+        // Pending connections the kernel keeps before it refuses one.
+        constexpr int LISTEN_BACKLOG = 8;
         if (bind(listenFd_, reinterpret_cast<sockaddr *>(&addr), sizeof(addr)) != 0 ||
-            listen(listenFd_, 8) != 0) {
+            listen(listenFd_, LISTEN_BACKLOG) != 0) {
             close(listenFd_);
             listenFd_ = -1;
             return false;
@@ -340,13 +345,18 @@ private:
 
     void Handle(int fd)
     {
+        // Bounds a client that connects but never sends, or that stops reading.
+        constexpr int SOCKET_TIMEOUT_SECONDS = 5;
+        // Upper bound of the request head, so that a client which never sends
+        // the end-of-head marker cannot stall its handler for good.
+        constexpr size_t MAX_REQUEST_SIZE = 64 * 1024;
         timeval timeout = {};
-        timeout.tv_sec = 5;  // bounds a client that connects but never sends
+        timeout.tv_sec = SOCKET_TIMEOUT_SECONDS;
         setsockopt(fd, SOL_SOCKET, SO_RCVTIMEO, &timeout, sizeof(timeout));
         setsockopt(fd, SOL_SOCKET, SO_SNDTIMEO, &timeout, sizeof(timeout));
         std::string request;
         char buf[2048];
-        while (request.find("\r\n\r\n") == std::string::npos && request.size() < 64 * 1024) {
+        while (request.find("\r\n\r\n") == std::string::npos && request.size() < MAX_REQUEST_SIZE) {
             ssize_t n = recv(fd, buf, sizeof(buf), 0);
             if (n <= 0) {
                 close(fd);
@@ -477,8 +487,11 @@ protected:
 
     void SetUp() override
     {
-        ASSERT_TRUE(FileUtils::CreateDirectory(PACKAGE_DIR, 0755));
-        body_ = MakeBody(BODY_SIZE, 7);
+        constexpr mode_t PACKAGE_DIR_PERMISSION = 0755;
+        // Fixed so that every case runs against the same pseudo-random body.
+        constexpr uint32_t BODY_SEED = 7;
+        ASSERT_TRUE(FileUtils::CreateDirectory(PACKAGE_DIR, PACKAGE_DIR_PERMISSION));
+        body_ = MakeBody(BODY_SIZE, BODY_SEED);
         stub_ = std::make_shared<StubServer>();
         ASSERT_TRUE(stub_->Start());
     }
