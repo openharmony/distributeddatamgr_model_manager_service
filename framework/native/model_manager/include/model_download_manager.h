@@ -233,7 +233,7 @@ public:
         return !activeDownloads_.empty();
     }
     // Runtime sole criterion for download routing: true when the download
-    // adapter SO was loaded and set; false means no adapter backend is set.
+    // adapter was created and set; false means no adapter backend is set.
     bool HasDownloadExtend() const { return hasDownloadExtend_; }
 
 private:
@@ -334,10 +334,10 @@ private:
     mutable std::recursive_mutex mapMutex_;
     DownloadCallbackFunc downloadCallback_;
     AuthCheckFunc authCheckFunc_;
-    // True only while the download adapter SO is active.
+    // True only while the download adapter is set.
     bool hasDownloadExtend_ = false;
-    // Active download backend, always supplied by the adapter SO loaded
-    // through MmsExtendLoader; null when no adapter is available.
+    // Active download backend, supplied by MmsExtendLoader; null when no
+    // adapter is available.
     IModelDownloadAdapter *downloadAdapter_ = nullptr;
 };
 }  // namespace ModelManagerService

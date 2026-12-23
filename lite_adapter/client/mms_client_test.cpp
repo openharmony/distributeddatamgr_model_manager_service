@@ -14,7 +14,7 @@
  */
 
 // Command-line smoke test for the lite model manager client. It links the
-// same mms_client.z.so SDK that applications use and drives the cloud
+// same libmms_client.so SDK that applications use and drives the cloud
 // download/update flow over ipc_single:
 //
 //   mms_client_test check    <modelName>

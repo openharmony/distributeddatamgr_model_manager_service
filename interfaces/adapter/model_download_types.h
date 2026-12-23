@@ -34,20 +34,21 @@ enum class NetworkType {
     NETWORK_WIFI_AND_CELLULAR = 1,
 };
 
-// How a model package is obtained. PLUGIN/CLOUD_ROM models are transferred
-// by an extend adapter; HTTPS models are fetched directly from downloadUrl.
+// How a model package is obtained. Only HTTPS is implemented by the built-in
+// download adapter (direct download from downloadUrl); its PLUGIN/CLOUD_ROM
+// entry points return E_MODEL_NOT_SUPPORT.
 enum class UpdateType {
     PLUGIN = 0,
     CLOUD_ROM = 1,
-    // Models downloaded directly over HTTPS through the adapter SO.
+    // Models downloaded directly over HTTPS through the download adapter.
     HTTPS = 2,
 };
 
 using ModelParamMap = std::map<std::string, std::string>;
 
 // Pure download/config data shared across the download-adapter boundary. It is
-// intentionally free of any configuration-manager facade so that an external
-// adapter component only depends on this stable data contract.
+// intentionally free of any configuration-manager facade so that a download
+// adapter only depends on this stable data contract.
 struct ModelConfig {
     std::string modelName;
     std::string romPath;

@@ -56,14 +56,14 @@ int32_t ModelManagerService::Init()
     //    and require instance_ to be non-null.
     MmsCommonEventManager::GetInstance().Subscribe();
 
-    // 2. Load the download adapter SO
+    // 2. Create the built-in download adapter
     int32_t ret = MmsExtendLoader::GetInstance().LoadExtends();
     if (ret != 0) {
         MMS_LOGE("Load extends failed");
         return ret;
     }
 
-    // 3. Inject the loaded download adapter into ModelDownloadManager
+    // 3. Inject the download adapter into ModelDownloadManager
     auto *downloadExtend = MmsExtendLoader::GetInstance().GetDownloadExtend();
     if (downloadExtend != nullptr) {
         ModelDownloadManager::GetInstance().SetDownloadExtend(downloadExtend);

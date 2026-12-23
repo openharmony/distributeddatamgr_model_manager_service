@@ -38,7 +38,7 @@ enum class RefreshResult {
 
 // Default HTTPS configuration manager. It is the framework-internal
 // IModelConfigManager implementation for the cloud-descriptor path. The
-// download adapter is a separate component with its own boundary; HTTPS
+// download adapter sits behind the IModelDownloadAdapter boundary; HTTPS
 // configuration management stays inside the core service.
 // It owns the install_models.json persistence, the installed-version
 // preferences and the runtime URL derivation, and additionally fetches
