@@ -11,13 +11,14 @@
     "name": "model_manager_service",
     "subsystem": "distributeddatamgr",
     "adapted_system_type": [
-      "standard",
-      "small"
+      "standard"
     ],
     "hisysevent_config": [
       "//foundation/distributeddatamgr/model_manager_service/etc/hisysevent/mms_model_telemetry.yaml"
     ],
-    "syscap": [],
+    "syscap": [
+      "SystemCapability.DistributedDataManager.ModelManager"
+    ],
     "features": [
       "model_manager_service_enable_cloud_config"
     ],
