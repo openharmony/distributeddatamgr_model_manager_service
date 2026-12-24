@@ -79,6 +79,25 @@ function callPromiseCase(promiseFactory) {
     });
 }
 
+// The native entry check (sdk/napi/src/modelmanager_public_error.cpp,
+// SUPPORT_DEVICE_TYPE) only exposes @ohos.data.modelManager on the phone / pc /
+// tablet / 2in1 form factors; on any other device type every API rejects with
+// 801 before any parameter or model check runs. Each case therefore skips
+// itself on an unsupported device instead of asserting against the 801 gate.
+const MODEL_MANAGER_SUPPORTED_DEVICE_TYPES = ['phone', 'pc', 'tablet', '2in1'];
+let deviceTypeSupportedCache = null;
+function isDeviceTypeSupported() {
+    if (deviceTypeSupportedCache === null) {
+        let deviceType = '';
+        if (typeof deviceInfo.deviceType === 'string') {
+            deviceType = deviceInfo.deviceType;
+        }
+        deviceTypeSupportedCache = MODEL_MANAGER_SUPPORTED_DEVICE_TYPES.indexOf(deviceType) >= 0;
+        console.info(`device type: ${deviceType}, modelManager API supported: ${deviceTypeSupportedCache}`);
+    }
+    return deviceTypeSupportedCache;
+}
+
 // Device-dependent model probe. The cases below rely on the models actually
 // being provisioned on the device (phones provision both; PC/tablet images may
 // not). Each dependent case first probes whether its model is usable on this
@@ -240,6 +259,10 @@ describe('ModelManagerJsTest', function () {
      */
     it('SUB_DCAS_ModelManager_API_0100', 0, async function () {
         console.info('SUB_DCAS_ModelManager_API_0100 enter');
+        if (!isDeviceTypeSupported()) {
+            console.info('SUB_DCAS_ModelManager_API_0100 device type not supported, skip');
+            return;
+        }
         expect(modelManager.DownloadAuthResult.DENIED).assertEqual(0);
         expect(modelManager.DownloadAuthResult.AUTHORIZED).assertEqual(1);
         console.info('SUB_DCAS_ModelManager_API_0100 pass');
@@ -255,6 +278,10 @@ describe('ModelManagerJsTest', function () {
      */
     it('SUB_DCAS_ModelManager_API_0200', 0, async function () {
         console.info('SUB_DCAS_ModelManager_API_0200 enter');
+        if (!isDeviceTypeSupported()) {
+            console.info('SUB_DCAS_ModelManager_API_0200 device type not supported, skip');
+            return;
+        }
         expect(modelManager.ModelStatus.UNKNOWN).assertEqual(0);
         expect(modelManager.ModelStatus.READY).assertEqual(1);
         expect(modelManager.ModelStatus.UNDOWNLOADED).assertEqual(2);
@@ -282,6 +309,10 @@ describe('ModelManagerJsTest', function () {
      */
     it('SUB_DCAS_ModelManager_API_0300', 0, async function () {
         console.info('SUB_DCAS_ModelManager_API_0300 enter');
+        if (!isDeviceTypeSupported()) {
+            console.info('SUB_DCAS_ModelManager_API_0300 device type not supported, skip');
+            return;
+        }
         if (!(await isModelInstalled(MODEL_PREINSTALLED))) {
             console.info('SUB_DCAS_ModelManager_API_0300 model not provisioned on this device, skip');
             return;
@@ -305,6 +336,10 @@ describe('ModelManagerJsTest', function () {
      */
     it('SUB_DCAS_ModelManager_API_0400', 0, async function () {
         console.info('SUB_DCAS_ModelManager_API_0400 enter');
+        if (!isDeviceTypeSupported()) {
+            console.info('SUB_DCAS_ModelManager_API_0400 device type not supported, skip');
+            return;
+        }
         try {
             modelManager.checkModelUpdate({ modelName: '' });
             expect().assertFail();
@@ -325,6 +360,10 @@ describe('ModelManagerJsTest', function () {
      */
     it('SUB_DCAS_ModelManager_API_0500', 0, async function () {
         console.info('SUB_DCAS_ModelManager_API_0500 enter');
+        if (!isDeviceTypeSupported()) {
+            console.info('SUB_DCAS_ModelManager_API_0500 device type not supported, skip');
+            return;
+        }
         try {
             modelManager.checkModelUpdate({ modelName: repeat('m', MODEL_NAME_LIMIT + 1) });
             expect().assertFail();
@@ -345,6 +384,10 @@ describe('ModelManagerJsTest', function () {
      */
     it('SUB_DCAS_ModelManager_API_0600', 0, async function () {
         console.info('SUB_DCAS_ModelManager_API_0600 enter');
+        if (!isDeviceTypeSupported()) {
+            console.info('SUB_DCAS_ModelManager_API_0600 device type not supported, skip');
+            return;
+        }
         try {
             modelManager.checkModelUpdate('not-an-object');
             expect().assertFail();
@@ -373,6 +416,10 @@ describe('ModelManagerJsTest', function () {
      */
     it('SUB_DCAS_ModelManager_API_0700', 0, async function () {
         console.info('SUB_DCAS_ModelManager_API_0700 enter');
+        if (!isDeviceTypeSupported()) {
+            console.info('SUB_DCAS_ModelManager_API_0700 device type not supported, skip');
+            return;
+        }
         try {
             modelManager.checkModelUpdate({
                 modelName: MODEL_PREINSTALLED, modelVersion: repeat('v', MODEL_VERSION_LIMIT + 1)
@@ -414,6 +461,10 @@ describe('ModelManagerJsTest', function () {
      */
     it('SUB_DCAS_ModelManager_API_0800', 0, async function () {
         console.info('SUB_DCAS_ModelManager_API_0800 enter');
+        if (!isDeviceTypeSupported()) {
+            console.info('SUB_DCAS_ModelManager_API_0800 device type not supported, skip');
+            return;
+        }
         if (!(await isModelInstalled(MODEL_PREINSTALLED))) {
             console.info('SUB_DCAS_ModelManager_API_0800 model not provisioned on this device, skip');
             return;
@@ -442,6 +493,10 @@ describe('ModelManagerJsTest', function () {
      */
     it('SUB_DCAS_ModelManager_API_0900', 0, async function () {
         console.info('SUB_DCAS_ModelManager_API_0900 enter');
+        if (!isDeviceTypeSupported()) {
+            console.info('SUB_DCAS_ModelManager_API_0900 device type not supported, skip');
+            return;
+        }
         try {
             modelManager.getInstallModelInfo('');
             expect().assertFail();
@@ -485,6 +540,10 @@ describe('ModelManagerJsTest', function () {
      */
     it('SUB_DCAS_ModelManager_API_1000', 0, async function () {
         console.info('SUB_DCAS_ModelManager_API_1000 enter');
+        if (!isDeviceTypeSupported()) {
+            console.info('SUB_DCAS_ModelManager_API_1000 device type not supported, skip');
+            return;
+        }
         if (!(await isModelInstalled(MODEL_PREINSTALLED))) {
             console.info('SUB_DCAS_ModelManager_API_1000 model not provisioned on this device, skip');
             return;
@@ -510,6 +569,10 @@ describe('ModelManagerJsTest', function () {
      */
     it('SUB_DCAS_ModelManager_API_1100', 0, async function () {
         console.info('SUB_DCAS_ModelManager_API_1100 enter');
+        if (!isDeviceTypeSupported()) {
+            console.info('SUB_DCAS_ModelManager_API_1100 device type not supported, skip');
+            return;
+        }
         try {
             modelManager.downloadModel({ modelName: '' });
             expect().assertFail();
@@ -546,6 +609,10 @@ describe('ModelManagerJsTest', function () {
      */
     it('SUB_DCAS_ModelManager_API_1200', 0, async function () {
         console.info('SUB_DCAS_ModelManager_API_1200 enter');
+        if (!isDeviceTypeSupported()) {
+            console.info('SUB_DCAS_ModelManager_API_1200 device type not supported, skip');
+            return;
+        }
         if (!(await isModelInstalled(MODEL_PREINSTALLED))) {
             console.info('SUB_DCAS_ModelManager_API_1200 model not provisioned on this device, skip');
             return;
@@ -577,6 +644,10 @@ describe('ModelManagerJsTest', function () {
      */
     it('SUB_DCAS_ModelManager_API_1300', 0, async function () {
         console.info('SUB_DCAS_ModelManager_API_1300 enter');
+        if (!isDeviceTypeSupported()) {
+            console.info('SUB_DCAS_ModelManager_API_1300 device type not supported, skip');
+            return;
+        }
         if (!(await isModelInstalled(MODEL_PREINSTALLED))) {
             console.info('SUB_DCAS_ModelManager_API_1300 model not provisioned on this device, skip');
             return;
@@ -602,6 +673,10 @@ describe('ModelManagerJsTest', function () {
      */
     it('SUB_DCAS_ModelManager_API_1400', 0, async function () {
         console.info('SUB_DCAS_ModelManager_API_1400 enter');
+        if (!isDeviceTypeSupported()) {
+            console.info('SUB_DCAS_ModelManager_API_1400 device type not supported, skip');
+            return;
+        }
         if (!(await isModelInstalled(MODEL_PREINSTALLED))) {
             console.info('SUB_DCAS_ModelManager_API_1400 model not provisioned on this device, skip');
             return;
@@ -632,6 +707,10 @@ describe('ModelManagerJsTest', function () {
      */
     it('SUB_DCAS_ModelManager_API_1500', 0, async function () {
         console.info('SUB_DCAS_ModelManager_API_1500 enter');
+        if (!isDeviceTypeSupported()) {
+            console.info('SUB_DCAS_ModelManager_API_1500 device type not supported, skip');
+            return;
+        }
         try {
             modelManager.pauseDownload({ modelName: '' });
             expect().assertFail();
@@ -667,6 +746,10 @@ describe('ModelManagerJsTest', function () {
      */
     it('SUB_DCAS_ModelManager_API_1600', 0, async function () {
         console.info('SUB_DCAS_ModelManager_API_1600 enter');
+        if (!isDeviceTypeSupported()) {
+            console.info('SUB_DCAS_ModelManager_API_1600 device type not supported, skip');
+            return;
+        }
         if (!(await isModelConfigured(MODEL_DOWNLOADABLE))) {
             console.info('SUB_DCAS_ModelManager_API_1600 model not provisioned on this device, skip');
             return;
@@ -705,6 +788,10 @@ describe('ModelManagerJsTest', function () {
      */
     it('SUB_DCAS_ModelManager_API_1700', 0, async function () {
         console.info('SUB_DCAS_ModelManager_API_1700 enter');
+        if (!isDeviceTypeSupported()) {
+            console.info('SUB_DCAS_ModelManager_API_1700 device type not supported, skip');
+            return;
+        }
         try {
             modelManager.downloadWithAuthorization({ modelName: MODEL_DOWNLOADABLE }, 2);
             expect().assertFail();
@@ -746,6 +833,10 @@ describe('ModelManagerJsTest', function () {
      */
     it('SUB_DCAS_ModelManager_API_1800', 0, async function () {
         console.info('SUB_DCAS_ModelManager_API_1800 enter');
+        if (!isDeviceTypeSupported()) {
+            console.info('SUB_DCAS_ModelManager_API_1800 device type not supported, skip');
+            return;
+        }
         try {
             modelManager.downloadWithAuthorization(
                 { modelName: '' }, modelManager.DownloadAuthResult.AUTHORIZED);
@@ -767,6 +858,10 @@ describe('ModelManagerJsTest', function () {
      */
     it('SUB_DCAS_ModelManager_API_1900', 0, async function () {
         console.info('SUB_DCAS_ModelManager_API_1900 enter');
+        if (!isDeviceTypeSupported()) {
+            console.info('SUB_DCAS_ModelManager_API_1900 device type not supported, skip');
+            return;
+        }
         if (!(await isModelInstalled(MODEL_PREINSTALLED))) {
             console.info('SUB_DCAS_ModelManager_API_1900 model not provisioned on this device, skip');
             return;
@@ -789,6 +884,10 @@ describe('ModelManagerJsTest', function () {
      */
     it('SUB_DCAS_ModelManager_API_2000', 0, async function () {
         console.info('SUB_DCAS_ModelManager_API_2000 enter');
+        if (!isDeviceTypeSupported()) {
+            console.info('SUB_DCAS_ModelManager_API_2000 device type not supported, skip');
+            return;
+        }
         try {
             modelManager.reportModelUsage('');
             expect().assertFail();
@@ -824,6 +923,10 @@ describe('ModelManagerJsTest', function () {
      */
     it('SUB_DCAS_ModelManager_API_2100', 0, async function () {
         console.info('SUB_DCAS_ModelManager_API_2100 enter');
+        if (!isDeviceTypeSupported()) {
+            console.info('SUB_DCAS_ModelManager_API_2100 device type not supported, skip');
+            return;
+        }
         if (!(await isModelInstalled(MODEL_PREINSTALLED))) {
             console.info('SUB_DCAS_ModelManager_API_2100 model not provisioned on this device, skip');
             return;
@@ -861,6 +964,10 @@ describe('ModelManagerJsTest', function () {
      */
     it('SUB_DCAS_ModelManager_API_2200', 0, async function () {
         console.info('SUB_DCAS_ModelManager_API_2200 enter');
+        if (!isDeviceTypeSupported()) {
+            console.info('SUB_DCAS_ModelManager_API_2200 device type not supported, skip');
+            return;
+        }
         try {
             modelManager.onModelStatusChange('', (statusInfo) => {});
             expect().assertFail();
@@ -910,6 +1017,10 @@ describe('ModelManagerJsTest', function () {
      */
     it('SUB_DCAS_ModelManager_API_2300', 0, async function () {
         console.info('SUB_DCAS_ModelManager_API_2300 enter');
+        if (!isDeviceTypeSupported()) {
+            console.info('SUB_DCAS_ModelManager_API_2300 device type not supported, skip');
+            return;
+        }
         if (!(await isModelInstalled(MODEL_PREINSTALLED))) {
             console.info('SUB_DCAS_ModelManager_API_2300 model not provisioned on this device, skip');
             return;
@@ -948,6 +1059,10 @@ describe('ModelManagerJsTest', function () {
      */
     it('SUB_DCAS_ModelManager_API_2400', 0, async function () {
         console.info('SUB_DCAS_ModelManager_API_2400 enter');
+        if (!isDeviceTypeSupported()) {
+            console.info('SUB_DCAS_ModelManager_API_2400 device type not supported, skip');
+            return;
+        }
         try {
             modelManager.offModelStatusChange(MODEL_PREINSTALLED, (statusInfo) => {});
             console.info('SUB_DCAS_ModelManager_API_2400 unmatched-callback off is no-op');
@@ -985,6 +1100,10 @@ describe('ModelManagerJsTest', function () {
      */
     it('SUB_DCAS_ModelManager_API_2500', 0, async function () {
         console.info('SUB_DCAS_ModelManager_API_2500 enter');
+        if (!isDeviceTypeSupported()) {
+            console.info('SUB_DCAS_ModelManager_API_2500 device type not supported, skip');
+            return;
+        }
         try {
             modelManager.offModelStatusChange(123);
             expect().assertFail();
@@ -1021,6 +1140,11 @@ describe('ModelManagerJsTest', function () {
      */
     it('SUB_DCAS_ModelManager_API_2600', 0, async function (done) {
         console.info('SUB_DCAS_ModelManager_API_2600 enter');
+        if (!isDeviceTypeSupported()) {
+            console.info('SUB_DCAS_ModelManager_API_2600 device type not supported, skip');
+            done();
+            return;
+        }
         if (!(await isModelInstalled(MODEL_PREINSTALLED)) ||
             !(await isModelConfigured(MODEL_DOWNLOADABLE))) {
             console.info('SUB_DCAS_ModelManager_API_2600 model not provisioned on this device, skip');
@@ -1079,6 +1203,11 @@ describe('ModelManagerJsTest', function () {
      */
     it('SUB_DCAS_ModelManager_API_2700', 0, async function (done) {
         console.info('SUB_DCAS_ModelManager_API_2700 enter');
+        if (!isDeviceTypeSupported()) {
+            console.info('SUB_DCAS_ModelManager_API_2700 device type not supported, skip');
+            done();
+            return;
+        }
         if (!(await isModelInstalled(MODEL_PREINSTALLED))) {
             console.info('SUB_DCAS_ModelManager_API_2700 model not provisioned on this device, skip');
             done();
@@ -1134,6 +1263,11 @@ describe('ModelManagerJsTest', function () {
      */
     it('SUB_DCAS_ModelManager_API_2800', 0, async function (done) {
         console.info('SUB_DCAS_ModelManager_API_2800 enter');
+        if (!isDeviceTypeSupported()) {
+            console.info('SUB_DCAS_ModelManager_API_2800 device type not supported, skip');
+            done();
+            return;
+        }
         if (!(await isModelConfigured(MODEL_DOWNLOADABLE))) {
             console.info('SUB_DCAS_ModelManager_API_2800 model not provisioned on this device, skip');
             done();
@@ -1165,6 +1299,11 @@ describe('ModelManagerJsTest', function () {
      */
     it('SUB_DCAS_ModelManager_API_2900', 0, async function (done) {
         console.info('SUB_DCAS_ModelManager_API_2900 enter');
+        if (!isDeviceTypeSupported()) {
+            console.info('SUB_DCAS_ModelManager_API_2900 device type not supported, skip');
+            done();
+            return;
+        }
         let result = await callPromiseCase(() => {
             return modelManager.checkModelUpdate({ modelName: MODEL_UNREGISTERED });
         });
@@ -1185,6 +1324,11 @@ describe('ModelManagerJsTest', function () {
      */
     it('SUB_DCAS_ModelManager_API_3000', 0, async function (done) {
         console.info('SUB_DCAS_ModelManager_API_3000 enter');
+        if (!isDeviceTypeSupported()) {
+            console.info('SUB_DCAS_ModelManager_API_3000 device type not supported, skip');
+            done();
+            return;
+        }
         let result = await callPromiseCase(() => {
             return modelManager.getInstallModelInfo(MODEL_UNREGISTERED);
         });
@@ -1206,6 +1350,11 @@ describe('ModelManagerJsTest', function () {
      */
     it('SUB_DCAS_ModelManager_API_3100', 0, async function (done) {
         console.info('SUB_DCAS_ModelManager_API_3100 enter');
+        if (!isDeviceTypeSupported()) {
+            console.info('SUB_DCAS_ModelManager_API_3100 device type not supported, skip');
+            done();
+            return;
+        }
         if (!(await isModelInstalled(MODEL_PREINSTALLED))) {
             console.info('SUB_DCAS_ModelManager_API_3100 model not provisioned on this device, skip');
             done();
@@ -1265,6 +1414,11 @@ describe('ModelManagerJsTest', function () {
      */
     it('SUB_DCAS_ModelManager_API_3200', 0, async function (done) {
         console.info('SUB_DCAS_ModelManager_API_3200 enter');
+        if (!isDeviceTypeSupported()) {
+            console.info('SUB_DCAS_ModelManager_API_3200 device type not supported, skip');
+            done();
+            return;
+        }
         if (!(await isModelInstalled(MODEL_PREINSTALLED))) {
             console.info('SUB_DCAS_ModelManager_API_3200 model not provisioned on this device, skip');
             done();
@@ -1290,6 +1444,11 @@ describe('ModelManagerJsTest', function () {
      */
     it('SUB_DCAS_ModelManager_API_3300', 0, async function (done) {
         console.info('SUB_DCAS_ModelManager_API_3300 enter');
+        if (!isDeviceTypeSupported()) {
+            console.info('SUB_DCAS_ModelManager_API_3300 device type not supported, skip');
+            done();
+            return;
+        }
         if (!(await isModelInstalled(MODEL_PREINSTALLED))) {
             console.info('SUB_DCAS_ModelManager_API_3300 model not provisioned on this device, skip');
             done();
@@ -1319,6 +1478,11 @@ describe('ModelManagerJsTest', function () {
      */
     it('SUB_DCAS_ModelManager_API_3400', 0, async function (done) {
         console.info('SUB_DCAS_ModelManager_API_3400 enter');
+        if (!isDeviceTypeSupported()) {
+            console.info('SUB_DCAS_ModelManager_API_3400 device type not supported, skip');
+            done();
+            return;
+        }
         if (!(await isModelConfigured(MODEL_DOWNLOADABLE))) {
             console.info('SUB_DCAS_ModelManager_API_3400 model not provisioned on this device, skip');
             done();
@@ -1352,6 +1516,11 @@ describe('ModelManagerJsTest', function () {
      */
     it('SUB_DCAS_ModelManager_API_3500', 0, async function (done) {
         console.info('SUB_DCAS_ModelManager_API_3500 enter');
+        if (!isDeviceTypeSupported()) {
+            console.info('SUB_DCAS_ModelManager_API_3500 device type not supported, skip');
+            done();
+            return;
+        }
         if (!(await isModelInstalled(MODEL_PREINSTALLED)) ||
             !(await isModelConfigured(MODEL_DOWNLOADABLE))) {
             console.info('SUB_DCAS_ModelManager_API_3500 model not provisioned on this device, skip');
@@ -1386,6 +1555,10 @@ describe('ModelManagerJsTest', function () {
      */
     it('SUB_DCAS_ModelManager_API_3600', 0, async function () {
         console.info('SUB_DCAS_ModelManager_API_3600 enter');
+        if (!isDeviceTypeSupported()) {
+            console.info('SUB_DCAS_ModelManager_API_3600 device type not supported, skip');
+            return;
+        }
         let invalidInfo = { modelName: '' };
         try {
             modelManager.checkModelUpdate(invalidInfo);
@@ -1436,6 +1609,10 @@ describe('ModelManagerJsTest', function () {
      */
     it('SUB_DCAS_ModelManager_API_3700', 0, async function () {
         console.info('SUB_DCAS_ModelManager_API_3700 enter');
+        if (!isDeviceTypeSupported()) {
+            console.info('SUB_DCAS_ModelManager_API_3700 device type not supported, skip');
+            return;
+        }
         let invalidInfo = { modelName: repeat('a', 257) };
         try {
             modelManager.checkModelUpdate(invalidInfo);
@@ -1488,6 +1665,11 @@ describe('ModelManagerJsTest', function () {
      */
     it('SUB_DCAS_ModelManager_API_3800', 0, async function (done) {
         console.info('SUB_DCAS_ModelManager_API_3800 enter');
+        if (!isDeviceTypeSupported()) {
+            console.info('SUB_DCAS_ModelManager_API_3800 device type not supported, skip');
+            done();
+            return;
+        }
         if (!(await isModelInstalled(MODEL_PREINSTALLED))) {
             console.info('SUB_DCAS_ModelManager_API_3800 model not provisioned on this device, skip');
             done();
@@ -1545,6 +1727,11 @@ describe('ModelManagerJsTest', function () {
      */
     it('SUB_DCAS_ModelManager_API_3900', 0, async function (done) {
         console.info('SUB_DCAS_ModelManager_API_3900 enter');
+        if (!isDeviceTypeSupported()) {
+            console.info('SUB_DCAS_ModelManager_API_3900 device type not supported, skip');
+            done();
+            return;
+        }
         if (!(await isModelInstalled(MODEL_PREINSTALLED))) {
             console.info('SUB_DCAS_ModelManager_API_3900 model not provisioned on this device, skip');
             done();
@@ -1601,6 +1788,11 @@ describe('ModelManagerJsTest', function () {
      */
     it('SUB_DCAS_ModelManager_API_4000', 0, async function (done) {
         console.info('SUB_DCAS_ModelManager_API_4000 enter');
+        if (!isDeviceTypeSupported()) {
+            console.info('SUB_DCAS_ModelManager_API_4000 device type not supported, skip');
+            done();
+            return;
+        }
         if (!(await isModelInstalled(MODEL_PREINSTALLED))) {
             console.info('SUB_DCAS_ModelManager_API_4000 model not provisioned on this device, skip');
             done();
@@ -1651,6 +1843,11 @@ describe('ModelManagerJsTest', function () {
      */
     it('SUB_DCAS_ModelManager_API_4100', 0, async function (done) {
         console.info('SUB_DCAS_ModelManager_API_4100 enter');
+        if (!isDeviceTypeSupported()) {
+            console.info('SUB_DCAS_ModelManager_API_4100 device type not supported, skip');
+            done();
+            return;
+        }
         if (!(await isModelConfigured(MODEL_DOWNLOADABLE))) {
             console.info('SUB_DCAS_ModelManager_API_4100 model not provisioned on this device, skip');
             done();
@@ -1713,6 +1910,11 @@ describe('ModelManagerJsTest', function () {
      */
     it('SUB_DCAS_ModelManager_API_4200', 0, async function (done) {
         console.info('SUB_DCAS_ModelManager_API_4200 enter');
+        if (!isDeviceTypeSupported()) {
+            console.info('SUB_DCAS_ModelManager_API_4200 device type not supported, skip');
+            done();
+            return;
+        }
         if (!(await isModelConfigured(MODEL_DOWNLOADABLE))) {
             console.info('SUB_DCAS_ModelManager_API_4200 model not provisioned on this device, skip');
             done();
@@ -1784,6 +1986,11 @@ describe('ModelManagerJsTest', function () {
      */
     it('SUB_DCAS_ModelManager_API_4300', 0, async function (done) {
         console.info('SUB_DCAS_ModelManager_API_4300 enter');
+        if (!isDeviceTypeSupported()) {
+            console.info('SUB_DCAS_ModelManager_API_4300 device type not supported, skip');
+            done();
+            return;
+        }
         if (!(await isModelConfigured(MODEL_DOWNLOADABLE))) {
             console.info('SUB_DCAS_ModelManager_API_4300 model not provisioned on this device, skip');
             done();
