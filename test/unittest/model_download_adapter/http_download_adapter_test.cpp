@@ -74,12 +74,12 @@ std::string MakeBody(size_t size, uint32_t seed)
 {
     // Middle bits of the generator state: the low bits of a linear congruential
     // generator repeat too quickly.
-    constexpr uint32_t BYTE_SHIFT = 16;
+    constexpr uint32_t byteShift = 16;
     std::string body(size, '\0');
     uint32_t state = seed * 2654435761u + 1u;
     for (size_t i = 0; i < size; ++i) {
         state = state * 1103515245u + 12345u;
-        body[i] = static_cast<char>((state >> BYTE_SHIFT) & 0xFF);
+        body[i] = static_cast<char>((state >> byteShift) & 0xFF);
     }
     return body;
 }
@@ -232,13 +232,13 @@ std::string PackageStatusHead(bool partial, size_t offset, size_t total)
 // Size of a chunk as the chunked transfer coding spells it: hexadecimal.
 std::string HexSize(size_t value)
 {
-    constexpr size_t HEX_SHIFT = 4;
-    constexpr size_t HEX_MASK = 0xF;
-    static const char *DIGITS = "0123456789abcdef";
+    constexpr size_t hexShift = 4;
+    constexpr size_t hexMask = 0xF;
+    static const char *digits = "0123456789abcdef";
     std::string text = value == 0 ? "0" : "";
     while (value > 0) {
-        text.insert(text.begin(), DIGITS[value & HEX_MASK]);
-        value >>= HEX_SHIFT;
+        text.insert(text.begin(), digits[value & hexMask]);
+        value >>= hexShift;
     }
     return text;
 }
@@ -331,9 +331,9 @@ public:
         addr.sin_addr.s_addr = htonl(INADDR_LOOPBACK);
         addr.sin_port = 0;  // any free port
         // Pending connections the kernel keeps before it refuses one.
-        constexpr int LISTEN_BACKLOG = 8;
+        constexpr int listenBacklog = 8;
         if (bind(listenFd_, reinterpret_cast<sockaddr *>(&addr), sizeof(addr)) != 0 ||
-            listen(listenFd_, LISTEN_BACKLOG) != 0) {
+            listen(listenFd_, listenBacklog) != 0) {
             close(listenFd_);
             listenFd_ = -1;
             return false;
@@ -398,17 +398,17 @@ private:
     void Handle(int fd)
     {
         // Bounds a client that connects but never sends, or that stops reading.
-        constexpr int SOCKET_TIMEOUT_SECONDS = 5;
+        constexpr int socketTimeoutSeconds = 5;
         // Upper bound of the request head, so that a client which never sends
         // the end-of-head marker cannot stall its handler for good.
-        constexpr size_t MAX_REQUEST_SIZE = 64 * 1024;
+        constexpr size_t maxRequestSize = 64 * 1024;
         timeval timeout = {};
-        timeout.tv_sec = SOCKET_TIMEOUT_SECONDS;
+        timeout.tv_sec = socketTimeoutSeconds;
         setsockopt(fd, SOL_SOCKET, SO_RCVTIMEO, &timeout, sizeof(timeout));
         setsockopt(fd, SOL_SOCKET, SO_SNDTIMEO, &timeout, sizeof(timeout));
         std::string request;
         char buf[2048];
-        while (request.find("\r\n\r\n") == std::string::npos && request.size() < MAX_REQUEST_SIZE) {
+        while (request.find("\r\n\r\n") == std::string::npos && request.size() < maxRequestSize) {
             ssize_t n = recv(fd, buf, sizeof(buf), 0);
             if (n <= 0) {
                 close(fd);
@@ -556,11 +556,11 @@ protected:
 
     void SetUp() override
     {
-        constexpr mode_t PACKAGE_DIR_PERMISSION = 0755;
+        constexpr mode_t packageDirPermission = 0755;
         // Fixed so that every case runs against the same pseudo-random body.
-        constexpr uint32_t BODY_SEED = 7;
-        ASSERT_TRUE(FileUtils::CreateDirectory(PACKAGE_DIR, PACKAGE_DIR_PERMISSION));
-        body_ = MakeBody(BODY_SIZE, BODY_SEED);
+        constexpr uint32_t bodySeed = 7;
+        ASSERT_TRUE(FileUtils::CreateDirectory(PACKAGE_DIR, packageDirPermission));
+        body_ = MakeBody(BODY_SIZE, bodySeed);
         stub_ = std::make_shared<StubServer>();
         ASSERT_TRUE(stub_->Start());
     }

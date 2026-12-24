@@ -63,7 +63,7 @@ lite_adapter/
     ├── mms_lite_client.h
     └── mms_client_test.cpp         # 上机自测可执行
 ├── test/host/                # ⑥ 编译机 host 单元测试（版本解析等纯逻辑）
-└── docs/                    # 适配说明与测试指引（L1_ADAPTATION_REVIEW_AND_TEST.md）
+└── docs/                    # 适配说明与测试指引
 ```
 
 下载适配器（HTTPS 下载、断点续传）的源码在本仓 `framework/native/model_download_adapter/`，
