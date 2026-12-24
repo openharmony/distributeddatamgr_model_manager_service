@@ -18,14 +18,9 @@
 #include "mms_error_code.h"
 #include "mms_logger.h"
 #include "mms_manager.h"
-#include "mms_scheduled_timer.h"
 
 namespace OHOS {
 namespace ModelManagerService {
-namespace {
-    constexpr uint64_t CHECK_UPDATE_INTERVAL = 12 * 60 * 60 * 1000; // 12 hour
-    const static std::string AUTO_CHECK_UPDATE = "StartAutoCheckUpdate";
-}
 
 MMSClient::MMSClient()
 {
@@ -43,50 +38,6 @@ MMSClient &MMSClient::GetInstance()
 {
     static MMSClient instance;
     return instance;
-}
-
-void MMSClient::RunUpdateChecker()
-{
-    MMS_LOGI("Start runUpdateChecker");
-    std::lock_guard<std::mutex> lock(mutex_);
-    for (const auto& modelName : registeredModels_) {
-        ModelDownloadInfo info(modelName);
-        bool isUpdateAvailable = false;
-        int32_t ret = CheckUpdate(info, isUpdateAvailable);
-        if (ret != static_cast<int32_t>(MMSError::E_OK)) {
-            MMS_LOGE("AutoCheckUpdate failed, modelName: %{public}s, ret=%{public}d", modelName.c_str(), ret);
-            continue;
-        }
-        if (isUpdateAvailable) {
-            MMS_LOGI("AutoCheckUpdate modelName: %{public}s need update", modelName.c_str());
-            mmsModelCallback_->OnModelStatusChanged(static_cast<int32_t>(MMSError::E_OK), info);
-        }
-    }
-    auto callback = []() {
-        MMSClient::GetInstance().RunUpdateChecker();
-    };
-    int32_t ret = MmsScheduledTimer::GetInstance().StartTimer(AUTO_CHECK_UPDATE, CHECK_UPDATE_INTERVAL, callback);
-    if (ret != static_cast<int32_t>(MMSError::E_OK)) {
-        MMS_LOGE("Restart timer failed, ret=%{public}d", ret);
-    }
-    MMS_LOGI("End runUpdateChecker");
-}
-
-void MMSClient::StartAutoCheckUpdate(const std::string &modelName)
-{
-    auto callback = []() {
-        MMSClient::GetInstance().RunUpdateChecker();
-    };
-    if (!registeredModels_.empty()) {
-        registeredModels_.insert(modelName);
-        return;
-    }
-
-    registeredModels_.insert(modelName);
-    int32_t ret = MmsScheduledTimer::GetInstance().StartTimer(AUTO_CHECK_UPDATE, CHECK_UPDATE_INTERVAL, callback);
-    if (ret != static_cast<int32_t>(MMSError::E_OK)) {
-        MMS_LOGE("Start auto check task failed");
-    }
 }
 
 int32_t MMSClient::CheckUpdate(ModelDownloadInfo &modelInfo, bool &isUpdateAvailable)
@@ -134,7 +85,6 @@ int32_t MMSClient::RegisterStatusCallback(const ModelDownloadInfo &info,
         return static_cast<int32_t>(MMSError::E_NULL_POINTER);
     }
     mmsModelCallback_->RegisterCallback(info.GetName(), statusCallback);
-    StartAutoCheckUpdate(info.GetName());
 
     auto proxy = MMSManager::GetInstance().GetMMSProxy();
     MMS_CHECK_NULL_RETURN(proxy, static_cast<int32_t>(MMSError::E_NULL_POINTER));
@@ -158,12 +108,6 @@ int32_t MMSClient::UnregisterStatusCallback(const ModelDownloadInfo &info)
         return static_cast<int32_t>(MMSError::E_NULL_POINTER);
     }
     mmsModelCallback_->UnregisterCallback(info.GetName());
-    registeredModels_.erase(info.GetName());
-    // No registered models left, stop the auto-check timer to avoid useless wakeups.
-    if (registeredModels_.empty()) {
-        MmsScheduledTimer::GetInstance().CancelTimer(AUTO_CHECK_UPDATE);
-        MMS_LOGI("No registered models, auto-check timer stopped");
-    }
 
     // Notify the server to remove the callback it still holds so it stops pushing
     // status. A null proxy means the SA is unreachable; local cleanup has already
@@ -285,6 +229,21 @@ int32_t MMSClient::DownloadByAuth(const ModelDownloadInfo &info, DownloadAuthRes
     int32_t ret = proxy->DownloadByAuth(info, static_cast<int32_t>(authResult));
     MMS_CHECK_RETURN_LOGE(ret == static_cast<int32_t>(MMSError::E_OK), ret,
         "DownloadByAuth failed, ret=%{public}d", ret);
+    return static_cast<int32_t>(MMSError::E_OK);
+}
+
+int32_t MMSClient::ReportModelUsage(const std::string &modelName)
+{
+    if (modelName.empty() || modelName.length() > MAX_MODEL_NAME_LENGTH) {
+        MMS_LOGE("ReportModelUsage failed: invalid modelName");
+        return static_cast<int32_t>(MMSError::E_INVALID_PARAM);
+    }
+    auto proxy = MMSManager::GetInstance().GetMMSProxy();
+    MMS_CHECK_NULL_RETURN(proxy, static_cast<int32_t>(MMSError::E_NULL_POINTER));
+
+    int32_t ret = proxy->ReportModelUsage(modelName);
+    MMS_CHECK_RETURN_LOGE(ret == static_cast<int32_t>(MMSError::E_OK), ret,
+        "ReportModelUsage failed, ret=%{public}d", ret);
     return static_cast<int32_t>(MMSError::E_OK);
 }
 

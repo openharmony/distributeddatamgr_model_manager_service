@@ -27,11 +27,12 @@
 #include "model_status_manager.h"
 #include "file_utils.h"
 #include "mms_event_subscriber.h"
-#include "wifi_device.h"
 #include "model_download_info.h"
 #include "i_model_download_adapter.h"
 #include "parameters.h"
 #include "mms_sha256_hasher.h"
+#include "parcel.h"
+#include "preference_manager.h"
 
 using namespace testing::ext;
 using namespace std::filesystem;
@@ -40,6 +41,12 @@ const std::string MMS_SERVICE_BOX_PATH = "/data/service/el1/public/dcas_service/
 
 namespace OHOS {
 namespace ModelManagerService {
+// downloadQueue_/pendingDownloadQueue_ are deques of (name, config) pairs.
+static size_t DequeCount(const std::deque<std::pair<std::string, ModelConfig>> &queue, const std::string &name)
+{
+    return static_cast<size_t>(std::count_if(queue.begin(), queue.end(),
+        [&name](const std::pair<std::string, ModelConfig> &item) { return item.first == name; }));
+}
 class ModelDownloadManagerTest : public testing::Test {
 public:
     static void SetUpTestCase()
@@ -558,7 +565,7 @@ HWTEST_F(ModelDownloadManagerTest, DownloadCallback_DownloadFail_001, TestSize.L
     manager.RegisterDownloadCallback(callback);
     ModelConfig activeConfig;
     activeConfig.modelName = info.pluginName;
-    manager.activeDownloads_[info.pluginName] = activeConfig;
+    manager.activeDownloads_[info.pluginName].config = activeConfig;
     EXPECT_NO_FATAL_FAILURE(manager.DownloadCallback(info));
 }
 
@@ -577,7 +584,7 @@ HWTEST_F(ModelDownloadManagerTest, DownloadCallback_DownloadPause_001, TestSize.
     manager.RegisterDownloadCallback(callback);
     ModelConfig activeConfig;
     activeConfig.modelName = info.pluginName;
-    manager.activeDownloads_[info.pluginName] = activeConfig;
+    manager.activeDownloads_[info.pluginName].config = activeConfig;
     EXPECT_NO_FATAL_FAILURE(manager.DownloadCallback(info));
 }
 
@@ -596,7 +603,7 @@ HWTEST_F(ModelDownloadManagerTest, DownloadCallback_DownloadCancel_001, TestSize
     manager.RegisterDownloadCallback(callback);
     ModelConfig activeConfig;
     activeConfig.modelName = info.pluginName;
-    manager.activeDownloads_[info.pluginName] = activeConfig;
+    manager.activeDownloads_[info.pluginName].config = activeConfig;
     EXPECT_NO_FATAL_FAILURE(manager.DownloadCallback(info));
 }
 
@@ -615,7 +622,7 @@ HWTEST_F(ModelDownloadManagerTest, DownloadCallback_PackageTransFail_001, TestSi
     manager.RegisterDownloadCallback(callback);
     ModelConfig activeConfig;
     activeConfig.modelName = info.pluginName;
-    manager.activeDownloads_[info.pluginName] = activeConfig;
+    manager.activeDownloads_[info.pluginName].config = activeConfig;
     EXPECT_NO_FATAL_FAILURE(manager.DownloadCallback(info));
 }
 
@@ -634,7 +641,7 @@ HWTEST_F(ModelDownloadManagerTest, DownloadCallback_Default_001, TestSize.Level1
     manager.RegisterDownloadCallback(callback);
     ModelConfig activeConfig;
     activeConfig.modelName = info.pluginName;
-    manager.activeDownloads_[info.pluginName] = activeConfig;
+    manager.activeDownloads_[info.pluginName].config = activeConfig;
     EXPECT_NO_FATAL_FAILURE(manager.DownloadCallback(info));
 }
 
@@ -872,7 +879,7 @@ HWTEST_F(ModelDownloadManagerTest, DownloadCallback_InitStatus_001, TestSize.Lev
     manager.RegisterDownloadCallback(callback);
     ModelConfig activeConfig;
     activeConfig.modelName = info.pluginName;
-    manager.activeDownloads_[info.pluginName] = activeConfig;
+    manager.activeDownloads_[info.pluginName].config = activeConfig;
     EXPECT_NO_FATAL_FAILURE(manager.DownloadCallback(info));
 }
 
@@ -894,7 +901,7 @@ HWTEST_F(ModelDownloadManagerTest, ConvertConfigToModelInfo_NetworkCellularAndWi
     EXPECT_EQ(ret, static_cast<int32_t>(MMSError::E_MODEL_NOT_SUPPORT));
 }
  
-HWTEST_F(ModelDownloadManagerTest, ProcessWifiDisConnected_CloudRom_001, TestSize.Level1)
+HWTEST_F(ModelDownloadManagerTest, ProcessNetworkDisConnected_CloudRom_001, TestSize.Level1)
 {
     ModelDownloadManager& manager = ModelDownloadManager::GetInstance();
     ModelConfig modelConfig;
@@ -904,12 +911,12 @@ HWTEST_F(ModelDownloadManagerTest, ProcessWifiDisConnected_CloudRom_001, TestSiz
     modelConfig.network = NetworkType::NETWORK_ONLY_WIFI;
     modelConfig.updateType = UpdateType::CLOUD_ROM;
  
-    manager.activeDownloads_[modelConfig.modelName] = modelConfig;
-    EXPECT_NO_FATAL_FAILURE(manager.ProcessWifiDisConnected());
+    manager.activeDownloads_[modelConfig.modelName].config = modelConfig;
+    EXPECT_NO_FATAL_FAILURE(manager.ProcessNetworkDisConnected());
     manager.activeDownloads_.clear();
 }
  
-HWTEST_F(ModelDownloadManagerTest, ProcessWifiDisConnected_Plugin_001, TestSize.Level1)
+HWTEST_F(ModelDownloadManagerTest, ProcessNetworkDisConnected_Plugin_001, TestSize.Level1)
 {
     ModelDownloadManager& manager = ModelDownloadManager::GetInstance();
     ModelConfig modelConfig;
@@ -919,8 +926,8 @@ HWTEST_F(ModelDownloadManagerTest, ProcessWifiDisConnected_Plugin_001, TestSize.
     modelConfig.network = NetworkType::NETWORK_ONLY_WIFI;
     modelConfig.updateType = UpdateType::PLUGIN;
  
-    manager.activeDownloads_[modelConfig.modelName] = modelConfig;
-    EXPECT_NO_FATAL_FAILURE(manager.ProcessWifiDisConnected());
+    manager.activeDownloads_[modelConfig.modelName].config = modelConfig;
+    EXPECT_NO_FATAL_FAILURE(manager.ProcessNetworkDisConnected());
     manager.activeDownloads_.clear();
 }
  
@@ -933,7 +940,7 @@ HWTEST_F(ModelDownloadManagerTest, FlushDownloadAndPendingQueue_CellularAndWifi_
     modelConfig.modelVersionCode = "11100000001";
     modelConfig.network = NetworkType::NETWORK_WIFI_AND_CELLULAR;
  
-    manager.pendingDownloadQueue_[modelConfig.modelName] = modelConfig;
+    manager.pendingDownloadQueue_.push_back({modelConfig.modelName, modelConfig});
     EXPECT_NO_FATAL_FAILURE(manager.FlushDownloadAndPendingQueue());
 }
  
@@ -982,7 +989,7 @@ HWTEST_F(ModelDownloadManagerTest, DownloadCallback_InitStatus_CancelBranch_001,
     modelConfig.downloadPath = "/data/download";
     modelConfig.modelVersionCode = "11100000001";
  
-    manager.activeDownloads_[modelConfig.modelName] = modelConfig;
+    manager.activeDownloads_[modelConfig.modelName].config = modelConfig;
  
     ModelUpdateCallbackInfo info;
     info.pluginName = "init_cancel_model";
@@ -1035,7 +1042,7 @@ HWTEST_F(ModelDownloadManagerTest, FlushDownloadAndPendingQueue_WifiOnly_001, Te
     modelConfig.modelVersionCode = "11100000001";
     modelConfig.network = NetworkType::NETWORK_ONLY_WIFI;
  
-    manager.pendingDownloadQueue_[modelConfig.modelName] = modelConfig;
+    manager.pendingDownloadQueue_.push_back({modelConfig.modelName, modelConfig});
     EXPECT_NO_FATAL_FAILURE(manager.FlushDownloadAndPendingQueue());
 }
  
@@ -1085,14 +1092,14 @@ HWTEST_F(ModelDownloadManagerTest, ProcessDownloadSuccess_Plugin_CopyModel_001, 
 HWTEST_F(ModelDownloadManagerTest, CommEventCallback_WifiConnected_001, TestSize.Level1)
 {
     ModelDownloadManager& manager = ModelDownloadManager::GetInstance();
-    EXPECT_NO_FATAL_FAILURE(manager.CommEventCallback(MmsCommonEvent::EVENT_WIFI_CONNECTED));
+    EXPECT_NO_FATAL_FAILURE(manager.CommEventCallback(MmsCommonEvent::EVENT_NETWORK_CONNECTED));
 }
 
 HWTEST_F(ModelDownloadManagerTest, CommEventCallback_WifiDisconnected_001, TestSize.Level1)
 {
     ModelDownloadManager& manager = ModelDownloadManager::GetInstance();
     manager.activeDownloads_.clear();
-    EXPECT_NO_FATAL_FAILURE(manager.CommEventCallback(MmsCommonEvent::EVENT_WIFI_DISCONNECTED));
+    EXPECT_NO_FATAL_FAILURE(manager.CommEventCallback(MmsCommonEvent::EVENT_NETWORK_DISCONNECTED));
 }
 
 HWTEST_F(ModelDownloadManagerTest, CommEventCallback_Default_001, TestSize.Level1)
@@ -1101,27 +1108,27 @@ HWTEST_F(ModelDownloadManagerTest, CommEventCallback_Default_001, TestSize.Level
     EXPECT_NO_FATAL_FAILURE(manager.CommEventCallback(static_cast<MmsCommonEvent>(99)));
 }
 
-HWTEST_F(ModelDownloadManagerTest, ProcessWifiConnected_001, TestSize.Level1)
+HWTEST_F(ModelDownloadManagerTest, ProcessNetworkConnected_001, TestSize.Level1)
 {
     ModelDownloadManager& manager = ModelDownloadManager::GetInstance();
-    EXPECT_NO_FATAL_FAILURE(manager.ProcessWifiConnected());
+    EXPECT_NO_FATAL_FAILURE(manager.ProcessNetworkConnected());
 }
 
-HWTEST_F(ModelDownloadManagerTest, ProcessWifiDisConnected_NotDownloading_001, TestSize.Level1)
+HWTEST_F(ModelDownloadManagerTest, ProcessNetworkDisConnected_NotDownloading_001, TestSize.Level1)
 {
     ModelDownloadManager& manager = ModelDownloadManager::GetInstance();
     manager.activeDownloads_.clear();
-    EXPECT_NO_FATAL_FAILURE(manager.ProcessWifiDisConnected());
+    EXPECT_NO_FATAL_FAILURE(manager.ProcessNetworkDisConnected());
 }
 
-HWTEST_F(ModelDownloadManagerTest, ProcessWifiDisConnected_NotWifiNetwork_001, TestSize.Level1)
+HWTEST_F(ModelDownloadManagerTest, ProcessNetworkDisConnected_NotWifiNetwork_001, TestSize.Level1)
 {
     ModelDownloadManager& manager = ModelDownloadManager::GetInstance();
     ModelConfig activeConfig;
     activeConfig.network = NetworkType::NETWORK_ONLY_WIFI;
     activeConfig.modelName = "wifi_not_wifi_net";
-    manager.activeDownloads_[activeConfig.modelName] = activeConfig;
-    EXPECT_NO_FATAL_FAILURE(manager.ProcessWifiDisConnected());
+    manager.activeDownloads_[activeConfig.modelName].config = activeConfig;
+    EXPECT_NO_FATAL_FAILURE(manager.ProcessNetworkDisConnected());
 }
 
 HWTEST_F(ModelDownloadManagerTest, ProcessDownloadOver_NullCallback_001, TestSize.Level1)
@@ -1164,7 +1171,7 @@ HWTEST_F(ModelDownloadManagerTest, FindDownloadConfig_Current_001, TestSize.Leve
     ModelDownloadManager& manager = ModelDownloadManager::GetInstance();
     ModelConfig activeConfig;
     activeConfig.modelName = "find_current";
-    manager.activeDownloads_[activeConfig.modelName] = activeConfig;
+    manager.activeDownloads_[activeConfig.modelName].config = activeConfig;
     ModelConfig config;
     int32_t ret = manager.FindDownloadConfig("find_current", config);
     EXPECT_EQ(ret, static_cast<int32_t>(MMSError::E_OK));
@@ -1189,7 +1196,7 @@ HWTEST_F(ModelDownloadManagerTest, FindDownloadConfig_FromPending_001, TestSize.
     manager.downloadQueue_.clear();
     ModelConfig pc;
     pc.modelName = "find_from_pending";
-    manager.pendingDownloadQueue_[pc.modelName] = pc;
+    manager.pendingDownloadQueue_.push_back({pc.modelName, pc});
     ModelConfig config;
     int32_t ret = manager.FindDownloadConfig("find_from_pending", config);
     EXPECT_EQ(ret, static_cast<int32_t>(MMSError::E_OK));
@@ -1216,7 +1223,7 @@ HWTEST_F(ModelDownloadManagerTest, DownloadCallback_Downloading_001, TestSize.Le
     info.currentPluginVersion = "1110000001";
     ModelConfig activeConfig;
     activeConfig.modelName = "cb_downloading";
-    manager.activeDownloads_[activeConfig.modelName] = activeConfig;
+    manager.activeDownloads_[activeConfig.modelName].config = activeConfig;
     auto callback = [](int32_t ret, ModelDownloadInfo& info) {
         return static_cast<int32_t>(MMSError::E_OK);
     };
@@ -1234,7 +1241,7 @@ HWTEST_F(ModelDownloadManagerTest, DownloadCallback_PackageTransing_001, TestSiz
     info.currentPluginVersion = "1110000001";
     ModelConfig activeConfig;
     activeConfig.modelName = "cb_transing";
-    manager.activeDownloads_[activeConfig.modelName] = activeConfig;
+    manager.activeDownloads_[activeConfig.modelName].config = activeConfig;
     auto callback = [](int32_t ret, ModelDownloadInfo& info) {
         return static_cast<int32_t>(MMSError::E_OK);
     };
@@ -1252,7 +1259,7 @@ HWTEST_F(ModelDownloadManagerTest, DownloadCallback_PackageTransSuccess_001, Tes
     info.currentPluginVersion = "1110000001";
     ModelConfig activeConfig;
     activeConfig.modelName = "cb_trans_success";
-    manager.activeDownloads_[activeConfig.modelName] = activeConfig;
+    manager.activeDownloads_[activeConfig.modelName].config = activeConfig;
     auto callback = [](int32_t ret, ModelDownloadInfo& info) {
         return static_cast<int32_t>(MMSError::E_OK);
     };
@@ -1409,14 +1416,14 @@ HWTEST_F(ModelDownloadManagerTest, IsSystemVersionCompatible_ParseFail_001, Test
     EXPECT_FALSE(manager.IsSystemVersionCompatible("6.0.0", "abc.def.ghi"));
 }
 
-HWTEST_F(ModelDownloadManagerTest, ProcessWifiDisConnected_PauseFail_001, TestSize.Level1)
+HWTEST_F(ModelDownloadManagerTest, ProcessNetworkDisConnected_PauseFail_001, TestSize.Level1)
 {
     ModelDownloadManager& manager = ModelDownloadManager::GetInstance();
     ModelConfig activeConfig;
     activeConfig.network = NetworkType::NETWORK_ONLY_WIFI;
     activeConfig.modelName = "wifi_disconnect_pause_fail";
-    manager.activeDownloads_[activeConfig.modelName] = activeConfig;
-    EXPECT_NO_FATAL_FAILURE(manager.ProcessWifiDisConnected());
+    manager.activeDownloads_[activeConfig.modelName].config = activeConfig;
+    EXPECT_NO_FATAL_FAILURE(manager.ProcessNetworkDisConnected());
 }
 
 HWTEST_F(ModelDownloadManagerTest, FlushDownloadAndPendingQueue_Empty_001, TestSize.Level1)
@@ -1436,7 +1443,7 @@ HWTEST_F(ModelDownloadManagerTest, FlushDownloadAndPendingQueue_MoveToDownload_0
     config.downloadPath = "/data/download";
     config.modelVersionCode = "11100000001";
     config.network = NetworkType::NETWORK_ONLY_WIFI;
-    manager.pendingDownloadQueue_[config.modelName] = config;
+    manager.pendingDownloadQueue_.push_back({config.modelName, config});
     EXPECT_NO_FATAL_FAILURE(manager.FlushDownloadAndPendingQueue());
 }
 
@@ -1450,7 +1457,7 @@ HWTEST_F(ModelDownloadManagerTest, DownloadCallback_DownloadStart_001, TestSize.
     info.currentPluginVersion = "1110000001";
     ModelConfig activeConfig;
     activeConfig.modelName = "cb_download_start";
-    manager.activeDownloads_[activeConfig.modelName] = activeConfig;
+    manager.activeDownloads_[activeConfig.modelName].config = activeConfig;
     auto callback = [](int32_t ret, ModelDownloadInfo& info) {
         return static_cast<int32_t>(MMSError::E_OK);
     };
@@ -1576,8 +1583,8 @@ HWTEST_F(ModelDownloadManagerTest, RemovePendingDownload_FromBoth_001, TestSize.
     manager.pendingDownloadQueue_.clear();
     ModelConfig qc;
     qc.modelName = "remove_both";
-    manager.downloadQueue_[qc.modelName] = qc;
-    manager.pendingDownloadQueue_[qc.modelName] = qc;
+    manager.downloadQueue_.push_back({qc.modelName, qc});
+    manager.pendingDownloadQueue_.push_back({qc.modelName, qc});
     EXPECT_EQ(manager.downloadQueue_.size(), 1);
     EXPECT_EQ(manager.pendingDownloadQueue_.size(), 1);
     manager.RemovePendingDownload("remove_both");
@@ -1592,7 +1599,7 @@ HWTEST_F(ModelDownloadManagerTest, RemovePendingDownload_FromPendingOnly_001, Te
     manager.pendingDownloadQueue_.clear();
     ModelConfig pc;
     pc.modelName = "remove_pending_only";
-    manager.pendingDownloadQueue_[pc.modelName] = pc;
+    manager.pendingDownloadQueue_.push_back({pc.modelName, pc});
     EXPECT_EQ(manager.pendingDownloadQueue_.size(), 1);
     manager.RemovePendingDownload("remove_pending_only");
     EXPECT_EQ(manager.pendingDownloadQueue_.size(), 0);
@@ -1731,7 +1738,7 @@ HWTEST_F(ModelDownloadManagerTest, DownloadCallback_DownloadSuccess_001, TestSiz
     activeConfig.otaPath = "/data/ota";
     activeConfig.serviceName = "mms_service";
     activeConfig.modelEnable = true;
-    manager.activeDownloads_[activeConfig.modelName] = activeConfig;
+    manager.activeDownloads_[activeConfig.modelName].config = activeConfig;
     auto callback = [](int32_t ret, ModelDownloadInfo& info) {
         return static_cast<int32_t>(MMSError::E_OK);
     };
@@ -1830,6 +1837,811 @@ HWTEST_F(ModelDownloadManagerTest, ScheduleOldMinorCleanup_SameMajorPatch_001, T
     EXPECT_TRUE(exists(otherDir));
 
     remove_all(modelDir);
+}
+
+// ============================================================================
+// Cases migrated from the DCAS test suites (dcas_model_file_manager_test.cpp
+// and model_download_manager_test.cpp); adapted to the open-source MMS APIs.
+// ============================================================================
+
+/**
+ * @tc.name: ModelDownloadManager_CommEventCallback_001
+ * @tc.desc: CommEventCallback dispatches all three registered events without crashing.
+ * @tc.type: FUNC
+ */
+HWTEST_F(ModelDownloadManagerTest, ModelDownloadManager_CommEventCallback_001, TestSize.Level1)
+{
+    ModelDownloadManager& manager = ModelDownloadManager::GetInstance();
+    manager.downloadQueue_.clear();
+    manager.pendingDownloadQueue_.clear();
+    manager.activeDownloads_.clear();
+    EXPECT_NO_FATAL_FAILURE(manager.CommEventCallback(MmsCommonEvent::EVENT_NETWORK_CONNECTED));
+    EXPECT_NO_FATAL_FAILURE(manager.CommEventCallback(MmsCommonEvent::EVENT_NETWORK_DISCONNECTED));
+    EXPECT_NO_FATAL_FAILURE(manager.CommEventCallback(MmsCommonEvent::EVENT_USER_SWITCHED));
+    EXPECT_TRUE(manager.activeDownloads_.empty());
+}
+
+/**
+ * @tc.name: ModelDownloadManager_CopySingleModelFromOta_CreateDirFail_001
+ * @tc.desc: CopySingleModelFromOta fails when the download directory cannot be created.
+ * @tc.type: FUNC
+ */
+HWTEST_F(ModelDownloadManagerTest, ModelDownloadManager_CopySingleModelFromOta_CreateDirFail_001, TestSize.Level1)
+{
+    ModelDownloadManager& manager = ModelDownloadManager::GetInstance();
+    ModelConfig config;
+    config.modelName = "copy_dir_fail_model";
+    config.modelVersionCode = "v1";
+    config.downloadPath = "/proc/mms_no_such_dir_xyz";
+
+    int32_t ret = manager.CopySingleModelFromOta(config);
+    EXPECT_EQ(ret, static_cast<int32_t>(MMSError::MANAGE_E_MODEL_DOWNLOAD_FAILED));
+}
+
+/**
+ * @tc.name: ModelDownloadManager_CopySingleModelFromOta_OpenFail_001
+ * @tc.desc: CopySingleModelFromOta fails when the zip path cannot be opened for writing.
+ * @tc.type: FUNC
+ */
+HWTEST_F(ModelDownloadManagerTest, ModelDownloadManager_CopySingleModelFromOta_OpenFail_001, TestSize.Level1)
+{
+    ModelDownloadManager& manager = ModelDownloadManager::GetInstance();
+    ModelConfig config;
+    config.modelName = "copy_open_fail";
+    config.modelVersionCode = "v1";
+    config.downloadPath = MMS_SERVICE_BOX_PATH + "mms_copy_open/";
+    std::error_code ec;
+    // Create a directory at the zip path so fopen(..., "wb") fails.
+    create_directories(path(config.downloadPath + "copy_open_fail.zip"), ec);
+
+    int32_t ret = manager.CopySingleModelFromOta(config);
+    EXPECT_EQ(ret, static_cast<int32_t>(MMSError::MANAGE_E_MODEL_DOWNLOAD_FAILED));
+    remove_all(path(config.downloadPath), ec);
+}
+
+/**
+ * @tc.name: ModelDownloadManager_DownloadCallback_Downloading_001
+ * @tc.desc: DownloadCallback forwards a DOWNLOADING progress event to the registered callback.
+ * @tc.type: FUNC
+ */
+HWTEST_F(ModelDownloadManagerTest, ModelDownloadManager_DownloadCallback_Downloading_001, TestSize.Level1)
+{
+    ModelDownloadManager& manager = ModelDownloadManager::GetInstance();
+    ModelConfig task;
+    task.modelName = "mgr_dl_cb_model";
+    task.modelVersionCode = "v1";
+    manager.activeDownloads_[task.modelName].config = task;
+    int32_t captured = -1;
+    ModelStatus capturedStatus = ModelStatus::UNKNOWN;
+    auto callback = [&captured, &capturedStatus](int32_t status, ModelDownloadInfo& info) {
+        captured = status;
+        capturedStatus = info.GetStatus();
+        return static_cast<int32_t>(MMSError::E_OK);
+    };
+    manager.RegisterDownloadCallback(callback);
+
+    ModelUpdateCallbackInfo info;
+    info.pluginName = "mgr_dl_cb_model";
+    info.packageName = "mgr_dl_cb_model";
+    info.currentPluginVersion = "v1";
+    info.status = ModelUpgradeStatus::DOWNLOADING;
+    info.progress = 42;
+
+    EXPECT_NO_FATAL_FAILURE(manager.DownloadCallback(info));
+    EXPECT_EQ(captured, static_cast<int32_t>(MMSError::E_OK));
+    EXPECT_EQ(capturedStatus, ModelStatus::DOWNLOADING);
+    manager.RegisterDownloadCallback(nullptr);
+}
+
+/**
+ * @tc.name: ModelDownloadManager_DownloadCallback_UnknownStatus_001
+ * @tc.desc: DownloadCallback maps an unknown upgrade status to a download-failed callback.
+ * @tc.type: FUNC
+ */
+HWTEST_F(ModelDownloadManagerTest, ModelDownloadManager_DownloadCallback_UnknownStatus_001, TestSize.Level1)
+{
+    ModelDownloadManager& manager = ModelDownloadManager::GetInstance();
+    ModelConfig task;
+    task.modelName = "mgr_unk_cb_model";
+    task.modelVersionCode = "v1";
+    manager.activeDownloads_[task.modelName].config = task;
+    manager.downloadQueue_.clear();
+    manager.pendingDownloadQueue_.clear();
+    int32_t captured = 0;
+    ModelStatus capturedStatus = ModelStatus::UNKNOWN;
+    auto callback = [&captured, &capturedStatus](int32_t status, ModelDownloadInfo& info) {
+        captured = status;
+        capturedStatus = info.GetStatus();
+        return static_cast<int32_t>(MMSError::E_OK);
+    };
+    manager.RegisterDownloadCallback(callback);
+    ModelUpdateCallbackInfo info;
+    info.pluginName = "mgr_unk_cb_model";
+    info.currentPluginVersion = "v1";
+    info.status = static_cast<ModelUpgradeStatus>(9999);
+    info.progress = 1;
+
+    EXPECT_NO_FATAL_FAILURE(manager.DownloadCallback(info));
+    EXPECT_EQ(captured, static_cast<int32_t>(MMSError::MANAGE_E_MODEL_DOWNLOAD_FAILED));
+    EXPECT_EQ(capturedStatus, ModelStatus::DOWNLOADING);
+    manager.RegisterDownloadCallback(nullptr);
+}
+
+/**
+ * @tc.name: ModelDownloadManager_ExecuteNextDownload_CellularNoAuth_001
+ * @tc.desc: ExecuteNextDownload moves a cellular task without auth out of the active queue.
+ * @tc.type: FUNC
+ */
+HWTEST_F(ModelDownloadManagerTest, ModelDownloadManager_ExecuteNextDownload_CellularNoAuth_001, TestSize.Level1)
+{
+    ModelDownloadManager& manager = ModelDownloadManager::GetInstance();
+    manager.downloadQueue_.clear();
+    manager.pendingDownloadQueue_.clear();
+    manager.activeDownloads_.clear();
+    manager.RegisterAuthCheckFunc([](const std::string&) { return false; });
+    ModelConfig config;
+    config.modelName = "mgr_exec_cell_model";
+    config.modelVersionCode = "v1";
+    config.network = NetworkType::NETWORK_WIFI_AND_CELLULAR;
+    manager.AddTaskToQueue(config);
+
+    EXPECT_NO_FATAL_FAILURE(manager.ExecuteNextDownload());
+    EXPECT_EQ(DequeCount(manager.pendingDownloadQueue_, "mgr_exec_cell_model"), static_cast<size_t>(1));
+    manager.RegisterAuthCheckFunc(nullptr);
+}
+
+/**
+ * @tc.name: ModelDownloadManager_FlushDownloadAndPendingQueue_001
+ * @tc.desc: FlushDownloadAndPendingQueue evaluates a non-empty pending queue.
+ * @tc.type: FUNC
+ */
+HWTEST_F(ModelDownloadManagerTest, ModelDownloadManager_FlushDownloadAndPendingQueue_001, TestSize.Level1)
+{
+    ModelDownloadManager& manager = ModelDownloadManager::GetInstance();
+    manager.downloadQueue_.clear();
+    manager.pendingDownloadQueue_.clear();
+    ModelConfig config;
+    config.modelName = "mgr_flush_model";
+    config.modelVersionCode = "v1";
+    manager.pendingDownloadQueue_.push_back({config.modelName, config});
+
+    EXPECT_NO_FATAL_FAILURE(manager.FlushDownloadAndPendingQueue());
+    manager.downloadQueue_.clear();
+    manager.pendingDownloadQueue_.clear();
+}
+
+/**
+ * @tc.name: ModelDownloadManager_InstallModel_VerifyFail_001
+ * @tc.desc: InstallModel releases the download slot when verification fails (null callback).
+ * @tc.type: FUNC
+ */
+HWTEST_F(ModelDownloadManagerTest, ModelDownloadManager_InstallModel_VerifyFail_001, TestSize.Level1)
+{
+    ModelDownloadManager& manager = ModelDownloadManager::GetInstance();
+    manager.RegisterDownloadCallback(nullptr);
+    manager.downloadQueue_.clear();
+    manager.pendingDownloadQueue_.clear();
+    ModelConfig config;
+    config.modelName = "mgr_install_fail_model";
+    config.modelVersionCode = "v1";
+    config.downloadPath = "/data/download";
+    manager.activeDownloads_[config.modelName] = DownloadingTask{config, true};
+
+    EXPECT_NO_FATAL_FAILURE(manager.InstallModel(config));
+    EXPECT_TRUE(manager.activeDownloads_.empty());
+}
+
+/**
+ * @tc.name: ModelDownloadManager_IsModelCompatible_EmptyXml_001
+ * @tc.desc: IsModelCompatible returns false for an empty xml path.
+ * @tc.type: FUNC
+ */
+HWTEST_F(ModelDownloadManagerTest, ModelDownloadManager_IsModelCompatible_EmptyXml_001, TestSize.Level1)
+{
+    ModelDownloadManager& manager = ModelDownloadManager::GetInstance();
+    ModelDownloadInfo info("mgr_compat_model");
+    EXPECT_FALSE(manager.IsModelCompatible("", info, "1000260616"));
+}
+
+/**
+ * @tc.name: ModelDownloadManager_IsModelVersionCompatible_Length_001
+ * @tc.desc: IsModelVersionCompatible rejects versions whose length is not 10.
+ * @tc.type: FUNC
+ */
+HWTEST_F(ModelDownloadManagerTest, ModelDownloadManager_IsModelVersionCompatible_Length_001, TestSize.Level1)
+{
+    ModelDownloadManager& manager = ModelDownloadManager::GetInstance();
+    EXPECT_FALSE(manager.IsModelVersionCompatible("1.0", "1.0"));
+    EXPECT_FALSE(manager.IsModelVersionCompatible("1000260616", "1.0"));
+}
+
+/**
+ * @tc.name: ModelDownloadManager_IsModelVersionCompatible_NonDigit_001
+ * @tc.desc: IsModelVersionCompatible rejects non-digit version strings.
+ * @tc.type: FUNC
+ */
+HWTEST_F(ModelDownloadManagerTest, ModelDownloadManager_IsModelVersionCompatible_NonDigit_001, TestSize.Level1)
+{
+    ModelDownloadManager& manager = ModelDownloadManager::GetInstance();
+    EXPECT_FALSE(manager.IsModelVersionCompatible("abcdefghij", "1000260616"));
+    EXPECT_FALSE(manager.IsModelVersionCompatible("1000260616", "abcdefghij"));
+}
+
+/**
+ * @tc.name: ModelDownloadManager_IsPendingTaskReady_NoNetwork_001
+ * @tc.desc: IsPendingTaskReady returns false when the network is not ready.
+ * @tc.type: FUNC
+ */
+HWTEST_F(ModelDownloadManagerTest, ModelDownloadManager_IsPendingTaskReady_NoNetwork_001, TestSize.Level1)
+{
+    ModelDownloadManager& manager = ModelDownloadManager::GetInstance();
+    ModelConfig config;
+    config.modelName = "mgr_pending_model";
+    config.modelVersionCode = "v1";
+    EXPECT_FALSE(manager.IsPendingTaskReady(config, false));
+}
+
+/**
+ * @tc.name: ModelDownloadManager_PauseCellular_NoCallback_001
+ * @tc.desc: PauseCellularDownloadIfUnauthorized skips the callback when none is registered.
+ * @tc.type: FUNC
+ */
+HWTEST_F(ModelDownloadManagerTest, ModelDownloadManager_PauseCellular_NoCallback_001, TestSize.Level1)
+{
+    ModelDownloadManager& manager = ModelDownloadManager::GetInstance();
+    manager.downloadQueue_.clear();
+    manager.pendingDownloadQueue_.clear();
+    manager.activeDownloads_.clear();
+    manager.RegisterAuthCheckFunc([](const std::string&) { return false; });
+    manager.RegisterDownloadCallback(nullptr);
+    ModelConfig config;
+    config.modelName = "mgr_pause_nocb_model";
+    config.modelVersionCode = "v1";
+    config.network = NetworkType::NETWORK_WIFI_AND_CELLULAR;
+
+    EXPECT_NO_FATAL_FAILURE(manager.PauseCellularDownloadIfUnauthorized(config, 5));
+    EXPECT_EQ(DequeCount(manager.pendingDownloadQueue_, "mgr_pause_nocb_model"), static_cast<size_t>(1));
+    manager.RegisterAuthCheckFunc(nullptr);
+}
+
+/**
+ * @tc.name: ModelDownloadManager_PauseCellular_WithCallback_001
+ * @tc.desc: PauseCellularDownloadIfUnauthorized invokes the download callback when unauthorized.
+ * @tc.type: FUNC
+ */
+HWTEST_F(ModelDownloadManagerTest, ModelDownloadManager_PauseCellular_WithCallback_001, TestSize.Level1)
+{
+    ModelDownloadManager& manager = ModelDownloadManager::GetInstance();
+    manager.downloadQueue_.clear();
+    manager.pendingDownloadQueue_.clear();
+    manager.activeDownloads_.clear();
+    manager.RegisterAuthCheckFunc([](const std::string&) { return false; });
+    int32_t captured = 0;
+    auto callback = [&captured](int32_t status, ModelDownloadInfo&) {
+        captured = status;
+        return static_cast<int32_t>(MMSError::E_OK);
+    };
+    manager.RegisterDownloadCallback(callback);
+    ModelConfig config;
+    config.modelName = "mgr_pause_cell_model";
+    config.modelVersionCode = "v1";
+    config.network = NetworkType::NETWORK_WIFI_AND_CELLULAR;
+
+    EXPECT_NO_FATAL_FAILURE(manager.PauseCellularDownloadIfUnauthorized(config, 10));
+    EXPECT_EQ(captured, static_cast<int32_t>(MMSError::MANAGE_E_USER_SWITCH_PAUSED));
+    EXPECT_EQ(DequeCount(manager.pendingDownloadQueue_, "mgr_pause_cell_model"), static_cast<size_t>(1));
+    manager.RegisterAuthCheckFunc(nullptr);
+    manager.RegisterDownloadCallback(nullptr);
+}
+
+/**
+ * @tc.name: ModelDownloadManager_ProcessUserSwitched_Cellular_001
+ * @tc.desc: ProcessUserSwitched pauses an in-flight cellular task that lost auth.
+ * @tc.type: FUNC
+ */
+HWTEST_F(ModelDownloadManagerTest, ModelDownloadManager_ProcessUserSwitched_Cellular_001, TestSize.Level1)
+{
+    ModelDownloadManager& manager = ModelDownloadManager::GetInstance();
+    manager.downloadQueue_.clear();
+    manager.pendingDownloadQueue_.clear();
+    manager.activeDownloads_.clear();
+    manager.RegisterAuthCheckFunc([](const std::string&) { return false; });
+    manager.RegisterDownloadCallback([](int32_t, ModelDownloadInfo&) {
+        return static_cast<int32_t>(MMSError::E_OK);
+    });
+    ModelConfig config;
+    config.modelName = "switch_cell_model";
+    config.modelVersionCode = "v1";
+    config.network = NetworkType::NETWORK_WIFI_AND_CELLULAR;
+    manager.activeDownloads_[config.modelName].config = config;
+    manager.activeDownloads_[config.modelName].networkTransferActive = true;
+
+    EXPECT_NO_FATAL_FAILURE(manager.ProcessUserSwitched());
+    EXPECT_EQ(DequeCount(manager.pendingDownloadQueue_, "switch_cell_model"), static_cast<size_t>(1));
+    manager.RegisterAuthCheckFunc(nullptr);
+}
+
+/**
+ * @tc.name: ModelDownloadManager_ProcessUserSwitched_NonCellular_001
+ * @tc.desc: ProcessUserSwitched does not pause a wifi-only in-flight task on user switch.
+ * @tc.type: FUNC
+ */
+HWTEST_F(ModelDownloadManagerTest, ModelDownloadManager_ProcessUserSwitched_NonCellular_001, TestSize.Level1)
+{
+    ModelDownloadManager& manager = ModelDownloadManager::GetInstance();
+    manager.downloadQueue_.clear();
+    manager.pendingDownloadQueue_.clear();
+    ModelConfig config;
+    config.modelName = "switch_wifi_model";
+    config.modelVersionCode = "v1";
+    config.network = NetworkType::NETWORK_ONLY_WIFI;
+    manager.activeDownloads_[config.modelName].config = config;
+    manager.activeDownloads_[config.modelName].networkTransferActive = true;
+
+    EXPECT_NO_FATAL_FAILURE(manager.ProcessUserSwitched());
+    EXPECT_TRUE(manager.downloadQueue_.empty());
+    EXPECT_TRUE(manager.pendingDownloadQueue_.empty());
+    manager.activeDownloads_.clear();
+}
+
+/**
+ * @tc.name: ModelDownloadManager_VerifyAndExtractModel_HashFail_001
+ * @tc.desc: VerifyAndExtractModel fails when the package cannot be verified (no hash to match).
+ * @tc.type: FUNC
+ */
+HWTEST_F(ModelDownloadManagerTest, ModelDownloadManager_VerifyAndExtractModel_HashFail_001, TestSize.Level1)
+{
+    ModelDownloadManager& manager = ModelDownloadManager::GetInstance();
+    manager.RegisterDownloadCallback([](int32_t, ModelDownloadInfo&) {
+        return static_cast<int32_t>(MMSError::E_OK);
+    });
+    std::string dir = MMS_SERVICE_BOX_PATH + "mms_mgr_verify_xyz/";
+    ModelConfig config;
+    config.modelName = "mgr_verify_model";
+    config.modelVersionCode = "1000260616";
+    config.downloadPath = dir;
+
+    int32_t ret = manager.VerifyAndExtractModel(config);
+    EXPECT_NE(ret, static_cast<int32_t>(MMSError::E_OK));
+    std::error_code ec;
+    remove_all(path(dir), ec);
+}
+
+/**
+ * @tc.name: CommEventCallback_UserSwitched_CellularUnauthorized_001
+ * @tc.desc: User-switched event pauses an unauthorized in-flight cellular download and queues it as pending.
+ * @tc.type: FUNC
+ */
+HWTEST_F(ModelDownloadManagerTest, CommEventCallback_UserSwitched_CellularUnauthorized_001, TestSize.Level1)
+{
+    ModelDownloadManager& manager = ModelDownloadManager::GetInstance();
+    ModelConfig config;
+    config.modelName = "ut_user_switch_model";
+    config.network = NetworkType::NETWORK_WIFI_AND_CELLULAR;
+    config.downloadPath = MMS_SERVICE_BOX_PATH + "ut_user_switch_model/";
+    config.serviceName = "mms_service";
+    config.modelVersionCode = "11100000001";
+    config.modelEnable = true;
+    manager.RegisterAuthCheckFunc([](const std::string&) { return false; });
+    int32_t capturedRet = static_cast<int32_t>(MMSError::E_OK);
+    ModelStatus capturedStatus = ModelStatus::UNKNOWN;
+    auto callback = [&capturedRet, &capturedStatus](int32_t ret, ModelDownloadInfo& info) {
+        capturedRet = ret;
+        capturedStatus = info.GetStatus();
+        return static_cast<int32_t>(MMSError::E_OK);
+    };
+    manager.RegisterDownloadCallback(callback);
+    manager.activeDownloads_[config.modelName].config = config;
+    manager.activeDownloads_[config.modelName].networkTransferActive = true;
+
+    EXPECT_NO_FATAL_FAILURE(manager.CommEventCallback(MmsCommonEvent::EVENT_USER_SWITCHED));
+    EXPECT_EQ(capturedRet, static_cast<int32_t>(MMSError::MANAGE_E_USER_SWITCH_PAUSED));
+    EXPECT_EQ(capturedStatus, ModelStatus::DOWNLOAD_PAUSED);
+    EXPECT_EQ(DequeCount(manager.pendingDownloadQueue_, config.modelName), static_cast<size_t>(1));
+    EXPECT_TRUE(manager.activeDownloads_.find(config.modelName) == manager.activeDownloads_.end());
+    manager.RegisterAuthCheckFunc(nullptr);
+    manager.RegisterDownloadCallback(nullptr);
+}
+
+/**
+ * @tc.name: CommEventCallback_UserSwitched_Wifi_001
+ * @tc.desc: User-switched event leaves a wifi-only in-flight task active and the pending queue empty.
+ * @tc.type: FUNC
+ */
+HWTEST_F(ModelDownloadManagerTest, CommEventCallback_UserSwitched_Wifi_001, TestSize.Level1)
+{
+    ModelDownloadManager& manager = ModelDownloadManager::GetInstance();
+    ModelConfig config;
+    config.modelName = "ut_user_switch_wifi_model";
+    config.network = NetworkType::NETWORK_ONLY_WIFI;
+    config.downloadPath = MMS_SERVICE_BOX_PATH + "ut_user_switch_wifi_model/";
+    manager.activeDownloads_[config.modelName].config = config;
+    manager.activeDownloads_[config.modelName].networkTransferActive = true;
+
+    EXPECT_NO_FATAL_FAILURE(manager.CommEventCallback(MmsCommonEvent::EVENT_USER_SWITCHED));
+    EXPECT_TRUE(manager.pendingDownloadQueue_.empty());
+    EXPECT_TRUE(manager.activeDownloads_.find(config.modelName) != manager.activeDownloads_.end());
+    manager.activeDownloads_.clear();
+    EXPECT_NO_FATAL_FAILURE(manager.CommEventCallback(MmsCommonEvent::EVENT_USER_SWITCHED));
+}
+
+/**
+ * @tc.name: CopySingleModelFromOta_OpenZipFail_001
+ * @tc.desc: CopySingleModelFromOta fails when the zip path cannot be opened for writing.
+ * @tc.type: FUNC
+ */
+HWTEST_F(ModelDownloadManagerTest, CopySingleModelFromOta_OpenZipFail_001, TestSize.Level1)
+{
+    ModelDownloadManager& manager = ModelDownloadManager::GetInstance();
+    ModelConfig config;
+    config.modelName = "ut_copy_open_fail";
+    config.modelVersionCode = "v1";
+    config.downloadPath = MMS_SERVICE_BOX_PATH + "ut_copy_open/";
+    std::error_code ec;
+    // Create a directory at the zip path so fopen(..., "wb") fails.
+    create_directories(path(config.downloadPath + "ut_copy_open_fail.zip"), ec);
+
+    int32_t ret = manager.CopySingleModelFromOta(config);
+    EXPECT_EQ(ret, static_cast<int32_t>(MMSError::MANAGE_E_MODEL_DOWNLOAD_FAILED));
+    remove_all(path(config.downloadPath), ec);
+}
+
+/**
+ * @tc.name: DownloadCallback_DownloadingCellularUnauthorized_001
+ * @tc.desc: A DOWNLOADING progress event pauses an unauthorized cellular task with USER_SWITCH_PAUSED.
+ * @tc.type: FUNC
+ */
+HWTEST_F(ModelDownloadManagerTest, DownloadCallback_DownloadingCellularUnauthorized_001, TestSize.Level1)
+{
+    ModelDownloadManager& manager = ModelDownloadManager::GetInstance();
+    ModelUpdateCallbackInfo info;
+    info.pluginName = "ut_cb_cellular_unauth";
+    info.status = ModelUpgradeStatus::DOWNLOADING;
+    info.progress = 50;
+    info.currentPluginVersion = "1110000001";
+    manager.RegisterAuthCheckFunc([](const std::string&) { return false; });
+    int32_t capturedRet = static_cast<int32_t>(MMSError::E_OK);
+    ModelStatus capturedStatus = ModelStatus::UNKNOWN;
+    auto callback = [&capturedRet, &capturedStatus](int32_t ret, ModelDownloadInfo& cbInfo) {
+        capturedRet = ret;
+        capturedStatus = cbInfo.GetStatus();
+        return static_cast<int32_t>(MMSError::E_OK);
+    };
+    manager.RegisterDownloadCallback(callback);
+    ModelConfig cbUnauthTask;
+    cbUnauthTask.modelName = info.pluginName;
+    cbUnauthTask.network = NetworkType::NETWORK_WIFI_AND_CELLULAR;
+    manager.activeDownloads_[info.pluginName].config = cbUnauthTask;
+
+    EXPECT_NO_FATAL_FAILURE(manager.DownloadCallback(info));
+    EXPECT_EQ(capturedRet, static_cast<int32_t>(MMSError::MANAGE_E_USER_SWITCH_PAUSED));
+    EXPECT_EQ(capturedStatus, ModelStatus::DOWNLOAD_PAUSED);
+    EXPECT_EQ(DequeCount(manager.pendingDownloadQueue_, info.pluginName), static_cast<size_t>(1));
+    manager.RegisterAuthCheckFunc(nullptr);
+    manager.RegisterDownloadCallback(nullptr);
+}
+
+/**
+ * @tc.name: DownloadCallback_Installing_001
+ * @tc.desc: An INSTALLING upgrade event reports INSTALLING to the download callback.
+ * @tc.type: FUNC
+ */
+HWTEST_F(ModelDownloadManagerTest, DownloadCallback_Installing_001, TestSize.Level1)
+{
+    ModelDownloadManager& manager = ModelDownloadManager::GetInstance();
+    ModelUpdateCallbackInfo info;
+    info.pluginName = "ut_cb_installing";
+    info.status = ModelUpgradeStatus::INSTALLING;
+    info.progress = 80;
+    info.currentPluginVersion = "1110000001";
+    ModelStatus capturedStatus = ModelStatus::UNKNOWN;
+    auto callback = [&capturedStatus](int32_t ret, ModelDownloadInfo& cbInfo) {
+        capturedStatus = cbInfo.GetStatus();
+        return static_cast<int32_t>(MMSError::E_OK);
+    };
+    manager.RegisterDownloadCallback(callback);
+    manager.activeDownloads_[info.pluginName].config = ModelConfig();
+
+    EXPECT_NO_FATAL_FAILURE(manager.DownloadCallback(info));
+    EXPECT_EQ(capturedStatus, ModelStatus::INSTALLING);
+    manager.RegisterDownloadCallback(nullptr);
+}
+
+/**
+ * @tc.name: DownloadCallback_InstallFailed_001
+ * @tc.desc: An INSTALL_FAILED upgrade event reports INSTALL_FAILED to the download callback.
+ * @tc.type: FUNC
+ */
+HWTEST_F(ModelDownloadManagerTest, DownloadCallback_InstallFailed_001, TestSize.Level1)
+{
+    ModelDownloadManager& manager = ModelDownloadManager::GetInstance();
+    ModelUpdateCallbackInfo info;
+    info.pluginName = "ut_cb_install_failed";
+    info.status = ModelUpgradeStatus::INSTALL_FAILED;
+    info.progress = 90;
+    info.currentPluginVersion = "1110000001";
+    ModelStatus capturedStatus = ModelStatus::UNKNOWN;
+    auto callback = [&capturedStatus](int32_t ret, ModelDownloadInfo& cbInfo) {
+        capturedStatus = cbInfo.GetStatus();
+        return static_cast<int32_t>(MMSError::E_OK);
+    };
+    manager.RegisterDownloadCallback(callback);
+    manager.activeDownloads_[info.pluginName].config = ModelConfig();
+
+    EXPECT_NO_FATAL_FAILURE(manager.DownloadCallback(info));
+    EXPECT_EQ(capturedStatus, ModelStatus::INSTALL_FAILED);
+    manager.RegisterDownloadCallback(nullptr);
+}
+
+/**
+ * @tc.name: DownloadCallback_InstallSuccess_001
+ * @tc.desc: An INSTALL_SUCCESS upgrade event reports READY to the download callback.
+ * @tc.type: FUNC
+ */
+HWTEST_F(ModelDownloadManagerTest, DownloadCallback_InstallSuccess_001, TestSize.Level1)
+{
+    ModelDownloadManager& manager = ModelDownloadManager::GetInstance();
+    ModelUpdateCallbackInfo info;
+    info.pluginName = "ut_cb_install_success";
+    info.status = ModelUpgradeStatus::INSTALL_SUCCESS;
+    info.progress = 100;
+    info.currentPluginVersion = "1110000001";
+    ModelStatus capturedStatus = ModelStatus::UNKNOWN;
+    auto callback = [&capturedStatus](int32_t ret, ModelDownloadInfo& cbInfo) {
+        capturedStatus = cbInfo.GetStatus();
+        return static_cast<int32_t>(MMSError::E_OK);
+    };
+    manager.RegisterDownloadCallback(callback);
+    manager.activeDownloads_[info.pluginName].config = ModelConfig();
+
+    EXPECT_NO_FATAL_FAILURE(manager.DownloadCallback(info));
+    EXPECT_EQ(capturedStatus, ModelStatus::READY);
+    manager.RegisterDownloadCallback(nullptr);
+}
+
+/**
+ * @tc.name: ExecuteDownloadModel_CompileResumeReportsInstalling_001
+ * @tc.desc: INSTALL_FAILED re-install path pre-reports INSTALLING (sole online-compile entry) so the
+ *           INSTALLING -> COMPILING -> UNDOWNLOADED chain stays legal.
+ * @tc.type: FUNC
+ */
+HWTEST_F(ModelDownloadManagerTest, ExecuteDownloadModel_CompileResumeReportsInstalling_001, TestSize.Level1)
+{
+    ModelDownloadManager& manager = ModelDownloadManager::GetInstance();
+    ModelConfig config;
+    config.modelName = "exec_compile_resume";
+    config.downloadPath = "/data/download";
+    config.modelVersionCode = "11100000001";
+    config.modelEnable = true;
+    config.needsCompile = true;  // online-compilation scenario
+    // SetModelStatus needs a ready preference and must follow legal transition edges
+    // (UNKNOWN -> DOWNLOADING is illegal, so start from UNDOWNLOADED).
+    ASSERT_TRUE(PreferenceManager::GetInstance().InitPreference());
+    ModelStatusManager::GetInstance().SetModelStatus("exec_compile_resume", ModelStatus::UNDOWNLOADED);
+    ModelStatusManager::GetInstance().SetModelStatus("exec_compile_resume", ModelStatus::DOWNLOADING);
+    ModelStatusManager::GetInstance().SetModelStatus("exec_compile_resume", ModelStatus::INSTALLING);
+    ModelStatusManager::GetInstance().SetModelStatus("exec_compile_resume", ModelStatus::INSTALL_FAILED);
+
+    // The re-install channel must pre-report INSTALLING: the resume path bypasses the download engine
+    // and InstallModel reports READY directly on success, while the only online-compile entry is
+    // INSTALLING (INSTALL_FAILED -> COMPILING is an illegal transition).
+    int32_t reportedCount = 0;
+    ModelStatus firstStatus = ModelStatus::UNKNOWN;
+    auto callback = [&reportedCount, &firstStatus](int32_t ret, ModelDownloadInfo& info) {
+        if (reportedCount++ == 0) {
+            firstStatus = info.GetStatus();
+        }
+        return static_cast<int32_t>(MMSError::E_OK);
+    };
+    manager.RegisterDownloadCallback(callback);
+
+    int32_t ret = manager.ExecuteDownloadModel(config);
+    EXPECT_EQ(ret, static_cast<int32_t>(MMSError::E_OK));
+    // The pre-report is synchronous (InstallModel itself runs on a timer), so the first reported
+    // status must be INSTALLING.
+    EXPECT_GE(reportedCount, 1);
+    EXPECT_EQ(firstStatus, ModelStatus::INSTALLING);
+    manager.RegisterDownloadCallback(nullptr);
+
+    // Online-compilation state machine: INSTALLING -> COMPILING -> (retry exhausted) UNDOWNLOADED.
+    EXPECT_EQ(ModelStatusManager::GetInstance().SetModelStatus("exec_compile_resume", ModelStatus::INSTALLING),
+        static_cast<int32_t>(MMSError::E_OK));
+    EXPECT_EQ(ModelStatusManager::GetInstance().SetModelStatus("exec_compile_resume", ModelStatus::COMPILING),
+        static_cast<int32_t>(MMSError::E_OK));
+    EXPECT_EQ(ModelStatusManager::GetInstance().SetModelStatus("exec_compile_resume", ModelStatus::UNDOWNLOADED),
+        static_cast<int32_t>(MMSError::E_OK));
+    EXPECT_EQ(ModelStatusManager::GetInstance().GetModelStatus("exec_compile_resume"), ModelStatus::UNDOWNLOADED);
+}
+
+/**
+ * @tc.name: ExecuteNextDownload_MoveToPending_001
+ * @tc.desc: ExecuteNextDownload moves a cellular task without user auth into the pending queue.
+ * @tc.type: FUNC
+ */
+HWTEST_F(ModelDownloadManagerTest, ExecuteNextDownload_MoveToPending_001, TestSize.Level1)
+{
+    ModelDownloadManager& manager = ModelDownloadManager::GetInstance();
+    manager.activeDownloads_.clear();
+    manager.downloadQueue_.clear();
+    manager.pendingDownloadQueue_.clear();
+    ModelConfig config;
+    config.modelName = "move_to_pending";
+    config.downloadPath = "/data/download";
+    config.modelVersionCode = "11100000001";
+    config.network = NetworkType::NETWORK_WIFI_AND_CELLULAR;
+    // Simulate that the current user has no cellular download auth, which is the condition
+    // that moves a cellular task into the pending queue.
+    manager.RegisterAuthCheckFunc([](const std::string&) { return false; });
+    manager.AddTaskToQueue(config);
+    int32_t ret = manager.ExecuteNextDownload();
+    manager.RegisterAuthCheckFunc(nullptr);
+    EXPECT_EQ(ret, static_cast<int32_t>(MMSError::E_OK));
+    EXPECT_EQ(DequeCount(manager.pendingDownloadQueue_, "move_to_pending"), static_cast<size_t>(1));
+}
+
+/**
+ * @tc.name: HandleNetworkPausedTask_NoOp_001
+ * @tc.desc: HandleNetworkPausedTask ignores empty names and user-paused models.
+ * @tc.type: FUNC
+ */
+HWTEST_F(ModelDownloadManagerTest, HandleNetworkPausedTask_NoOp_001, TestSize.Level1)
+{
+    ModelDownloadManager& manager = ModelDownloadManager::GetInstance();
+    ModelConfig emptyNameConfig;
+    EXPECT_NO_FATAL_FAILURE(manager.HandleNetworkPausedTask(emptyNameConfig));
+    EXPECT_TRUE(manager.pendingDownloadQueue_.empty());
+
+    ModelConfig config;
+    config.modelName = "ut_network_paused_model";
+    manager.userPausedModels_.insert(config.modelName);
+    EXPECT_NO_FATAL_FAILURE(manager.HandleNetworkPausedTask(config));
+    EXPECT_TRUE(manager.pendingDownloadQueue_.empty());
+    manager.userPausedModels_.erase(config.modelName);
+}
+
+/**
+ * @tc.name: IsCellularAuthValid_001
+ * @tc.desc: Cellular auth gate only restricts cellular downloads with a rejecting check func.
+ * @tc.type: FUNC
+ */
+HWTEST_F(ModelDownloadManagerTest, IsCellularAuthValid_001, TestSize.Level1)
+{
+    ModelDownloadManager& manager = ModelDownloadManager::GetInstance();
+    ModelConfig wifiConfig;
+    wifiConfig.modelName = "ut_auth_wifi";
+    wifiConfig.network = NetworkType::NETWORK_ONLY_WIFI;
+    EXPECT_TRUE(manager.IsCellularAuthValid(wifiConfig));
+
+    ModelConfig cellularConfig;
+    cellularConfig.modelName = "ut_auth_cellular";
+    cellularConfig.network = NetworkType::NETWORK_WIFI_AND_CELLULAR;
+    manager.RegisterAuthCheckFunc(nullptr);
+    EXPECT_TRUE(manager.IsCellularAuthValid(cellularConfig));
+    manager.RegisterAuthCheckFunc([](const std::string&) { return false; });
+    EXPECT_FALSE(manager.IsCellularAuthValid(cellularConfig));
+    manager.RegisterAuthCheckFunc([](const std::string& name) { return name == "ut_auth_cellular"; });
+    EXPECT_TRUE(manager.IsCellularAuthValid(cellularConfig));
+    manager.RegisterAuthCheckFunc(nullptr);
+}
+
+/**
+ * @tc.name: IsPendingTaskReady_001
+ * @tc.desc: A cellular pending task is not ready while the user has no cellular auth.
+ * @tc.type: FUNC
+ */
+HWTEST_F(ModelDownloadManagerTest, IsPendingTaskReady_001, TestSize.Level1)
+{
+    ModelDownloadManager& manager = ModelDownloadManager::GetInstance();
+    ModelConfig config;
+    config.modelName = "ut_pending_ready_model";
+    config.network = NetworkType::NETWORK_WIFI_AND_CELLULAR;
+    manager.RegisterAuthCheckFunc([](const std::string&) { return false; });
+
+    EXPECT_FALSE(manager.IsPendingTaskReady(config, false));
+    EXPECT_FALSE(manager.IsPendingTaskReady(config, true));
+    manager.RegisterAuthCheckFunc(nullptr);
+}
+
+/**
+ * @tc.name: ModelDownloadInfo_ReadFromParcel_StatusUpperBound_001
+ * @tc.desc: IPC unmarshalling status upper bound: COMPILE_FAILED(13) is accepted (ReadFromParcel
+ *           returns true with the status intact) while 14 is rejected, keeping backward
+ *           compatibility without leaking an invalid status.
+ * @tc.type: FUNC
+ */
+HWTEST_F(ModelDownloadManagerTest, ModelDownloadInfo_ReadFromParcel_StatusUpperBound_001, TestSize.Level1)
+{
+    // Legal upper bound: status=13(COMPILE_FAILED); field order strictly follows Marshalling.
+    Parcel parcel;
+    EXPECT_TRUE(parcel.WriteInt32(static_cast<int32_t>(ModelStatus::COMPILE_FAILED)));
+    EXPECT_TRUE(parcel.WriteString("upper_bound_model"));
+    EXPECT_TRUE(parcel.WriteString(MMS_SERVICE_BOX_PATH + "models/upper_bound_model"));
+    EXPECT_TRUE(parcel.WriteString("11100000001"));
+    EXPECT_TRUE(parcel.WriteBool(true));
+    EXPECT_TRUE(parcel.WriteUint8(static_cast<uint8_t>(100)));
+    EXPECT_TRUE(parcel.WriteUint64(static_cast<uint64_t>(2048)));
+    EXPECT_TRUE(parcel.WriteString("ext"));
+
+    ModelDownloadInfo info;
+    EXPECT_TRUE(info.ReadFromParcel(parcel));
+    EXPECT_EQ(info.GetStatus(), ModelStatus::COMPILE_FAILED);
+    EXPECT_EQ(info.GetName(), "upper_bound_model");
+    EXPECT_EQ(info.GetVersion(), "11100000001");
+
+    // Out-of-range value: status=14 exceeds the COMPILE_FAILED bound and must be rejected.
+    Parcel invalidParcel;
+    EXPECT_TRUE(invalidParcel.WriteInt32(14));
+    ModelDownloadInfo invalidInfo;
+    EXPECT_FALSE(invalidInfo.ReadFromParcel(invalidParcel));
+}
+
+/**
+ * @tc.name: PauseCellularDownloadIfUnauthorized_NoPause_001
+ * @tc.desc: PauseCellularDownloadIfUnauthorized leaves wifi-only and authorized cellular tasks running.
+ * @tc.type: FUNC
+ */
+HWTEST_F(ModelDownloadManagerTest, PauseCellularDownloadIfUnauthorized_NoPause_001, TestSize.Level1)
+{
+    ModelDownloadManager& manager = ModelDownloadManager::GetInstance();
+    ModelConfig wifiConfig;
+    wifiConfig.modelName = "ut_pause_wifi";
+    wifiConfig.network = NetworkType::NETWORK_ONLY_WIFI;
+    EXPECT_NO_FATAL_FAILURE(manager.PauseCellularDownloadIfUnauthorized(wifiConfig, 0));
+    EXPECT_TRUE(manager.pendingDownloadQueue_.empty());
+
+    ModelConfig cellularConfig;
+    cellularConfig.modelName = "ut_pause_cellular";
+    cellularConfig.network = NetworkType::NETWORK_WIFI_AND_CELLULAR;
+    manager.RegisterAuthCheckFunc(nullptr);
+    EXPECT_NO_FATAL_FAILURE(manager.PauseCellularDownloadIfUnauthorized(cellularConfig, 0));
+    EXPECT_TRUE(manager.pendingDownloadQueue_.empty());
+}
+
+/**
+ * @tc.name: ProcessNetworkDisConnected_CellularTask_001
+ * @tc.desc: Network disconnect pauses an in-flight cellular task into the pending queue.
+ * @tc.type: FUNC
+ */
+HWTEST_F(ModelDownloadManagerTest, ProcessNetworkDisConnected_CellularTask_001, TestSize.Level1)
+{
+    ModelDownloadManager& manager = ModelDownloadManager::GetInstance();
+    ModelConfig busyConfig;
+    busyConfig.network = NetworkType::NETWORK_WIFI_AND_CELLULAR;
+    busyConfig.modelName = "cellular_disconnect_model";
+    busyConfig.modelVersionCode = "11100000001";
+    busyConfig.downloadPath = "/data/download";
+    manager.activeDownloads_[busyConfig.modelName].config = busyConfig;
+    manager.activeDownloads_[busyConfig.modelName].networkTransferActive = true;
+
+    EXPECT_NO_FATAL_FAILURE(manager.ProcessNetworkDisConnected());
+    manager.activeDownloads_.clear();
+}
+
+/**
+ * @tc.name: VerifyAndExtractModel_HashVerifyFail_001
+ * @tc.desc: VerifyAndExtractModel fails (non-E_OK) when the package cannot be verified and the
+ *           download directory is left in place.
+ * @tc.type: FUNC
+ */
+HWTEST_F(ModelDownloadManagerTest, VerifyAndExtractModel_HashVerifyFail_001, TestSize.Level1)
+{
+    ModelDownloadManager& manager = ModelDownloadManager::GetInstance();
+    manager.RegisterDownloadCallback([](int32_t, ModelDownloadInfo&) {
+        return static_cast<int32_t>(MMSError::E_OK);
+    });
+    ModelConfig config;
+    config.modelName = "ut_hash_fail_model";
+    config.downloadPath = MMS_SERVICE_BOX_PATH + "ut_hash_fail_model/";
+    config.otaPath = MMS_SERVICE_BOX_PATH + "ut_hash_fail_model/ota";
+    config.serviceName = "mms_service";
+    config.modelVersionCode = "11100000001";
+    config.modelEnable = true;
+
+    int32_t ret = manager.VerifyAndExtractModel(config);
+    EXPECT_NE(ret, static_cast<int32_t>(MMSError::E_OK));
+    std::error_code ec;
+    EXPECT_TRUE(exists(path(config.downloadPath), ec));
+    remove_all(path(config.downloadPath), ec);
 }
 
 }  // namespace ModelManagerService

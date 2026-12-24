@@ -14,7 +14,9 @@
  */
 #include "model_download_manager.h"
 
+#include <algorithm>
 #include <cctype>
+#include <cerrno>
 #include <cinttypes>
 #include <charconv>
 #include <cstdio>
@@ -40,6 +42,13 @@ namespace OHOS {
 namespace ModelManagerService {
 namespace fs = std::filesystem;
 namespace {
+// Upper limit of concurrent download tasks. Tasks beyond the limit stay in
+// the download queue until an in-flight slot is freed. Serial downloading by
+// default; can be overridden at build time via -DMMS_MAX_CONCURRENT_DOWNLOADS.
+#ifndef MMS_MAX_CONCURRENT_DOWNLOADS
+#define MMS_MAX_CONCURRENT_DOWNLOADS 1
+#endif
+
 constexpr int32_t SHORT_TIME = 1;  // 1 ms
 constexpr int32_t CLEANUP_DELAY_TIME  = 10 * 1000;  // 10 s
 constexpr int32_t VERSION_LEN = 10;
@@ -50,9 +59,6 @@ constexpr int32_t MAJOR_VERSION = 3;
 constexpr int32_t MINOR_VERSION = 7;
 const std::string EXECUTE_NEXT_DOWNLOAD = "ExecuteNextDownload";
 const std::string CLEANUP_OLD_FILES = "CleanUpOldFiles";
-// Maximum number of download tasks (transfer or install) running at the same
-// time. Further queued tasks wait until a slot is released.
-constexpr int32_t MAX_CONCURRENT_DOWNLOADS = 3;
 
 // Timer names must be unique per running task: several downloads can reach a
 // terminal state at the same moment, and a shared name would make one timer
@@ -61,6 +67,22 @@ std::string MakeExecuteNextTimerName(const std::string &modelName)
 {
     return EXECUTE_NEXT_DOWNLOAD + "_" + modelName;
 }
+
+// Clears the ExecuteNextDownload re-entrancy latch on scope exit, including
+// when the scheduling loop exits via an exception; otherwise a thrown exception
+// would disable scheduling permanently (every later call returns early).
+class SchedulingGuard {
+public:
+    SchedulingGuard(std::recursive_mutex &mutex, bool &flag) : mutex_(mutex), flag_(flag) {}
+    ~SchedulingGuard()
+    {
+        std::lock_guard<std::recursive_mutex> lock(mutex_);
+        flag_ = false;
+    }
+private:
+    std::recursive_mutex &mutex_;
+    bool &flag_;
+};
 
 std::optional<int> TryParseInt(const std::string &str)
 {
@@ -73,18 +95,16 @@ std::optional<int> TryParseInt(const std::string &str)
     return value;
 }
 
-// Whether the configured network precondition is met for a download.
-// HTTPS cloud downloads are explicitly requested and are gated solely by a
-// real Wi-Fi connection (the user-facing "auto download on Wi-Fi" switch only
-// governs automatic background downloads). The PLUGIN/ROM extend paths only
-// reach this check when the model is restricted to Wi-Fi, where they keep the
-// stricter CheckWlanState behavior.
+// Whether the network precondition for starting a transfer is met. HTTPS cloud
+// downloads are explicitly requested and are gated solely by a real Wi-Fi
+// connection. The other update types are gated by the network type configured
+// for the model (Wi-Fi only / Wi-Fi + cellular).
 bool IsNetworkReady(const ModelConfig &config)
 {
     if (config.updateType == UpdateType::HTTPS) {
-        return CommonUtils::IsWifiConnected();
+        return NetworkManager::GetInstance().GetNetState() == MmsNetState::NET_WIFI;
     }
-    return CommonUtils::CheckWlanState() == static_cast<int32_t>(MMSError::E_OK);
+    return CommonUtils::CheckNetworkState(config.network) == static_cast<int32_t>(MMSError::E_OK);
 }
 
 constexpr int32_t CLEANUP_MAX_RETRY = 3;
@@ -135,8 +155,8 @@ ModelDownloadManager::ModelDownloadManager()
     auto callback = [](MmsCommonEvent event) {
         ModelDownloadManager::GetInstance().CommEventCallback(event);
     };
-    MmsCommonEventManager::GetInstance().RegisterEvent(MmsCommonEvent::EVENT_WIFI_CONNECTED, callback);
-    MmsCommonEventManager::GetInstance().RegisterEvent(MmsCommonEvent::EVENT_WIFI_DISCONNECTED, callback);
+    MmsCommonEventManager::GetInstance().RegisterEvent(MmsCommonEvent::EVENT_NETWORK_CONNECTED, callback);
+    MmsCommonEventManager::GetInstance().RegisterEvent(MmsCommonEvent::EVENT_NETWORK_DISCONNECTED, callback);
     MmsCommonEventManager::GetInstance().RegisterEvent(MmsCommonEvent::EVENT_USER_SWITCHED, callback);
 }
 
@@ -151,13 +171,13 @@ ModelDownloadManager &ModelDownloadManager::GetInstance()
 void ModelDownloadManager::CommEventCallback(const MmsCommonEvent &event)
 {
     switch (event) {
-        case MmsCommonEvent::EVENT_WIFI_CONNECTED:
-            MMS_LOGI("DownLoad process wifi connect event");
-            ProcessWifiConnected();
+        case MmsCommonEvent::EVENT_NETWORK_CONNECTED:
+            MMS_LOGI("DownLoad process network connect event");
+            ProcessNetworkConnected();
             break;
-        case MmsCommonEvent::EVENT_WIFI_DISCONNECTED:
-            MMS_LOGI("DownLoad process wifi disconnect event");
-            ProcessWifiDisConnected();
+        case MmsCommonEvent::EVENT_NETWORK_DISCONNECTED:
+            MMS_LOGI("DownLoad process network disconnect event");
+            ProcessNetworkDisConnected();
             break;
         case MmsCommonEvent::EVENT_USER_SWITCHED:
             MMS_LOGI("DownLoad process user switched event");
@@ -169,33 +189,63 @@ void ModelDownloadManager::CommEventCallback(const MmsCommonEvent &event)
     }
 }
 
-void ModelDownloadManager::ProcessWifiConnected()
+void ModelDownloadManager::ProcessNetworkConnected()
 {
     std::lock_guard<std::recursive_mutex> lock(mapMutex_);
+    // The network may switch between WIFI and cellular without becoming unavailable.
+    // Pause the in-flight tasks when the new network no longer matches their config.
+    std::vector<ModelConfig> mismatchedTasks;
+    for (const auto &kv : activeDownloads_) {
+        if (!kv.second.networkTransferActive) {
+            continue;
+        }
+        if (CommonUtils::CheckNetworkState(kv.second.config.network) != static_cast<int32_t>(MMSError::E_OK)) {
+            mismatchedTasks.push_back(kv.second.config);
+        }
+    }
+    for (const auto &config : mismatchedTasks) {
+        MMS_LOGI("Network switch no longer matches task, pause: %{public}s", config.modelName.c_str());
+        int32_t ret = PauseForNetwork(config);
+        if (ret != static_cast<int32_t>(MMSError::E_OK)) {
+            MMS_LOGW("Network switch pause download model failed");
+            // Pause rejected by the backend: no DOWNLOAD_PAUSE callback will be
+            // delivered, so the download slot must be released here. Otherwise
+            // ExecuteNextDownload is blocked forever and the queued task can
+            // never resume after the network recovers.
+            ReleaseActiveDownload(config.modelName);
+        }
+        EnqueueTask(pendingDownloadQueue_, config);
+    }
     FlushDownloadAndPendingQueue();
     ExecuteNextDownload();
 }
 
-void ModelDownloadManager::ProcessWifiDisConnected()
+void ModelDownloadManager::ProcessNetworkDisConnected()
 {
     std::lock_guard<std::recursive_mutex> lock(mapMutex_);
-    // Pause every active Wi-Fi-only task; cellular downloads are unaffected.
-    std::vector<ModelConfig> wifiOnlyTasks;
-    for (const auto &task : activeDownloads_) {
-        if (task.second.network == NetworkType::NETWORK_ONLY_WIFI) {
-            wifiOnlyTasks.push_back(task.second);
+    std::vector<ModelConfig> transferTasks;
+    for (const auto &kv : activeDownloads_) {
+        if (kv.second.networkTransferActive) {
+            transferTasks.push_back(kv.second.config);
         }
     }
-    if (wifiOnlyTasks.empty()) {
-        MMS_LOGI("No network wifi task, no need process");
+    if (transferTasks.empty()) {
+        MMS_LOGI("No downloading task");
         return;
     }
-    for (const ModelConfig &config : wifiOnlyTasks) {
-        int32_t ret = Pause(config);
+
+    // No network at all: every configured download type is unsatisfied, pause the tasks.
+    for (const auto &config : transferTasks) {
+        int32_t ret = PauseForNetwork(config);
         if (ret != static_cast<int32_t>(MMSError::E_OK)) {
-            MMS_LOGW("Wifi disconnect pause download model failed");
+            MMS_LOGW("Network disconnect pause download model failed");
+            // Pause rejected by the backend: no DOWNLOAD_PAUSE callback will be
+            // delivered, so the download slot must be released here. Otherwise
+            // ExecuteNextDownload is blocked forever and the queued task can
+            // never resume after the network recovers.
+            ReleaseActiveDownload(config.modelName);
         }
-        pendingDownloadQueue_[config.modelName] = config;
+        EnqueueTask(pendingDownloadQueue_, config);
     }
     ExecuteNextDownload();
 }
@@ -224,21 +274,43 @@ void ModelDownloadManager::PauseCellularDownloadIfUnauthorized(const ModelConfig
     MMS_LOGI("Cellular download no auth for current user, pausing: %{public}s", config.modelName.c_str());
     {
         std::lock_guard<std::recursive_mutex> lock(mapMutex_);
-        int32_t pauseRet = Pause(config);
+        int32_t pauseRet = PauseForNetwork(config);
         if (pauseRet != static_cast<int32_t>(MMSError::E_OK)) {
             MMS_LOGW("Pause cellular download on auth-check failed: %{public}d", pauseRet);
+            // Pause rejected by the backend: release the slot synchronously
+            // since no DOWNLOAD_PAUSE callback will arrive to release it.
+            ReleaseActiveDownload(config.modelName);
         }
-        pendingDownloadQueue_[config.modelName] = config;
+        EnqueueTask(pendingDownloadQueue_, config);
     }
     ModelDownloadInfo modelInfo(config.modelName, config.downloadPath, config.modelVersionCode,
         ModelStatus::DOWNLOAD_PAUSED, config.modelEnable, progress);
-    {
-        std::lock_guard<std::mutex> lock(cbMutex_);
-        if (downloadCallback_) {
-            downloadCallback_(static_cast<int32_t>(MMSError::MANAGE_E_USER_SWITCH_PAUSED), modelInfo);
-        }
-    }
+    NotifyDownloadCallback(static_cast<int32_t>(MMSError::MANAGE_E_USER_SWITCH_PAUSED), modelInfo);
     ExecuteNextDownload();
+}
+
+// Network-initiated pause: unlike Pause() it does not set the user-paused
+// latch, so the task auto-resumes once the network matches again.
+int32_t ModelDownloadManager::PauseForNetwork(const ModelConfig &modelConfig)
+{
+    return PauseInternal(modelConfig);
+}
+
+void ModelDownloadManager::HandleNetworkPausedTask(const ModelConfig &config)
+{
+    if (config.modelName.empty()) {
+        return;
+    }
+    std::lock_guard<std::recursive_mutex> lock(mapMutex_);
+    // A business-initiated pause must not be resumed automatically.
+    if (userPausedModels_.find(config.modelName) != userPausedModels_.end()) {
+        return;
+    }
+    if (CommonUtils::CheckNetworkState(config.network) == static_cast<int32_t>(MMSError::E_OK)) {
+        return;
+    }
+    MMS_LOGI("Task paused by network, keep for resume: %{public}s", config.modelName.c_str());
+    EnqueueTask(pendingDownloadQueue_, config);
 }
 
 void ModelDownloadManager::ProcessUserSwitched()
@@ -246,14 +318,14 @@ void ModelDownloadManager::ProcessUserSwitched()
     std::lock_guard<std::recursive_mutex> lock(mapMutex_);
     // Only cellular downloads are affected by user switch (auth is user-level).
     std::vector<ModelConfig> unauthorizedTasks;
-    for (const auto &task : activeDownloads_) {
-        if (task.second.network == NetworkType::NETWORK_WIFI_AND_CELLULAR &&
-            !IsCellularAuthValid(task.second)) {
-            unauthorizedTasks.push_back(task.second);
+    for (const auto &kv : activeDownloads_) {
+        const ModelConfig &taskConfig = kv.second.config;
+        if (taskConfig.network == NetworkType::NETWORK_WIFI_AND_CELLULAR && !IsCellularAuthValid(taskConfig)) {
+            unauthorizedTasks.push_back(taskConfig);
         }
     }
-    for (const ModelConfig &config : unauthorizedTasks) {
-        PauseCellularDownloadIfUnauthorized(config, 0);
+    for (const ModelConfig &taskConfig : unauthorizedTasks) {
+        PauseCellularDownloadIfUnauthorized(taskConfig, 0);
     }
     // Re-evaluate pending queue under new active user and try next download.
     FlushDownloadAndPendingQueue();
@@ -269,27 +341,30 @@ void ModelDownloadManager::FlushDownloadAndPendingQueue()
         return;
     }
 
-    std::vector<std::string> keysToMove;
-    bool wlanState = CommonUtils::CheckWlanState() == static_cast<int32_t>(MMSError::E_OK);
+    std::vector<ModelConfig> readyTasks;
+    bool isNetworkOk = CommonUtils::CheckNetworkState(NetworkType::NETWORK_WIFI_AND_CELLULAR) ==
+        static_cast<int32_t>(MMSError::E_OK);
 
-    for (const auto &kv : pendingDownloadQueue_) {
-        if (IsPendingTaskReady(kv.second, wlanState)) {
-            keysToMove.push_back(kv.first);
+    // Move ready tasks in their original FIFO order.
+    for (auto it = pendingDownloadQueue_.begin(); it != pendingDownloadQueue_.end();) {
+        if (IsPendingTaskReady(it->second, isNetworkOk)) {
+            readyTasks.push_back(it->second);
+            it = pendingDownloadQueue_.erase(it);
+        } else {
+            ++it;
         }
     }
 
-    for (const auto &key : keysToMove) {
-        downloadQueue_[key] = pendingDownloadQueue_[key];
-        pendingDownloadQueue_.erase(key);
+    for (const auto &config : readyTasks) {
+        EnqueueTask(downloadQueue_, config);
     }
 }
 
-bool ModelDownloadManager::IsPendingTaskReady(const ModelConfig &config, bool wlanState)
+bool ModelDownloadManager::IsPendingTaskReady(const ModelConfig &config, bool isNetworkOk)
 {
-    if (wlanState && config.network == NetworkType::NETWORK_ONLY_WIFI) {
-        return true;
-    }
-    if (config.network != NetworkType::NETWORK_WIFI_AND_CELLULAR) {
+    // Any task waits until the current network matches its configured download network type.
+    if (!isNetworkOk ||
+        CommonUtils::CheckNetworkState(config.network) != static_cast<int32_t>(MMSError::E_OK)) {
         return false;
     }
     if (!IsCellularAuthValid(config)) {
@@ -303,12 +378,7 @@ bool ModelDownloadManager::IsPendingTaskReady(const ModelConfig &config, bool wl
 void ModelDownloadManager::ProcessDownloadOver(int32_t ret, ModelDownloadInfo &modelInfo)
 {
     ReleaseActiveDownload(modelInfo.GetName());  // Download over
-    {
-        std::lock_guard<std::mutex> lock(cbMutex_);
-        if (downloadCallback_) {
-            downloadCallback_(ret, modelInfo);
-        }
-    }
+    NotifyDownloadCallback(ret, modelInfo);
     auto task = [](const std::string &) {
         ModelDownloadManager::GetInstance().ExecuteNextDownload();
     };
@@ -326,8 +396,10 @@ void ModelDownloadManager::ProcessDownloadCancel(const ModelDownloadInfo &modelI
     }
     ret = ModelStatusManager::GetInstance().SetModelStatus(modelInfo.GetName(), defaultStatus);
     if (ret != static_cast<int32_t>(MMSError::E_OK)) {
+        // The status is not restored, but the download slot must still be
+        // released and the scheduler kicked: returning here would stall all
+        // later downloads behind a task that no longer exists.
         MMS_LOGW("Cancel success update model status failed");
-        return;
     }
     // Cancel no need callback
     ReleaseActiveDownload(modelInfo.GetName());  // Download over
@@ -340,16 +412,19 @@ void ModelDownloadManager::ProcessDownloadCancel(const ModelDownloadInfo &modelI
 void ModelDownloadManager::ProcessDownloadSuccess(ModelDownloadInfo &modelInfo, const ModelConfig &downloadConfig)
 {
     MMS_LOGI("ModelDownloadManager::ProcessDownloadSuccess");
+    // Network transfer finished; copy/install no longer depends on the network.
+    {
+        std::lock_guard<std::recursive_mutex> lock(mapMutex_);
+        auto it = activeDownloads_.find(modelInfo.GetName());
+        if (it != activeDownloads_.end()) {
+            it->second.networkTransferActive = false;
+        }
+    }
     if (downloadConfig.updateType == UpdateType::CLOUD_ROM) {
         modelInfo.SetStatus(ModelStatus::INSTALLING);
     }
 
-    {
-        std::lock_guard<std::mutex> lock(cbMutex_);
-        if (downloadCallback_) {
-            downloadCallback_(static_cast<int32_t>(MMSError::E_OK), modelInfo);
-        }
-    }
+    NotifyDownloadCallback(static_cast<int32_t>(MMSError::E_OK), modelInfo);
 
     if (downloadConfig.updateType == UpdateType::PLUGIN ||
         downloadConfig.updateType == UpdateType::HTTPS) {
@@ -370,12 +445,7 @@ void ModelDownloadManager::ProcessDownloadSuccess(ModelDownloadInfo &modelInfo, 
 void ModelDownloadManager::ProcessTransSuccess(ModelDownloadInfo &modelInfo, const ModelConfig &downloadConfig)
 {
     modelInfo.SetStatus(ModelStatus::INSTALLING);
-    {
-        std::lock_guard<std::mutex> lock(cbMutex_);
-        if (downloadCallback_) {
-            downloadCallback_(static_cast<int32_t>(MMSError::E_OK), modelInfo);
-        }
-    }
+    NotifyDownloadCallback(static_cast<int32_t>(MMSError::E_OK), modelInfo);
 
     auto task = [this, downloadConfig](const std::string &name) {
         this->InstallModel(downloadConfig);
@@ -386,18 +456,20 @@ void ModelDownloadManager::ProcessTransSuccess(ModelDownloadInfo &modelInfo, con
 int32_t ModelDownloadManager::FindDownloadConfig(const std::string &modelName, ModelConfig &config)
 {
     std::lock_guard<std::recursive_mutex> lock(mapMutex_);
-    auto activeIt = activeDownloads_.find(modelName);
-    if (activeIt != activeDownloads_.end()) {
-        config = activeIt->second;
+    auto taskIt = activeDownloads_.find(modelName);
+    if (taskIt != activeDownloads_.end()) {
+        config = taskIt->second.config;
         return static_cast<int32_t>(MMSError::E_OK);
     }
-    auto it = downloadQueue_.find(modelName);
+    auto it = std::find_if(downloadQueue_.begin(), downloadQueue_.end(),
+        [&modelName](const std::pair<std::string, ModelConfig> &item) { return item.first == modelName; });
     if (it != downloadQueue_.end()) {
         config = it->second;
         return static_cast<int32_t>(MMSError::E_OK);
     }
 
-    auto pendingIt = pendingDownloadQueue_.find(modelName);
+    auto pendingIt = std::find_if(pendingDownloadQueue_.begin(), pendingDownloadQueue_.end(),
+        [&modelName](const std::pair<std::string, ModelConfig> &item) { return item.first == modelName; });
     if (pendingIt != pendingDownloadQueue_.end()) {
         config = pendingIt->second;
         return static_cast<int32_t>(MMSError::E_OK);
@@ -410,15 +482,17 @@ void ModelDownloadManager::UpdateDownloadConfig(const ModelConfig &config)
     std::lock_guard<std::recursive_mutex> lock(mapMutex_);
     auto activeIt = activeDownloads_.find(config.modelName);
     if (activeIt != activeDownloads_.end()) {
-        activeIt->second = config;
+        activeIt->second.config = config;
         return;
     }
-    auto it = downloadQueue_.find(config.modelName);
+    auto it = std::find_if(downloadQueue_.begin(), downloadQueue_.end(),
+        [&config](const std::pair<std::string, ModelConfig> &item) { return item.first == config.modelName; });
     if (it != downloadQueue_.end()) {
         it->second = config;
         return;
     }
-    auto pendingIt = pendingDownloadQueue_.find(config.modelName);
+    auto pendingIt = std::find_if(pendingDownloadQueue_.begin(), pendingDownloadQueue_.end(),
+        [&config](const std::pair<std::string, ModelConfig> &item) { return item.first == config.modelName; });
     if (pendingIt != pendingDownloadQueue_.end()) {
         pendingIt->second = config;
     }
@@ -426,31 +500,21 @@ void ModelDownloadManager::UpdateDownloadConfig(const ModelConfig &config)
 
 void ModelDownloadManager::ProcessDownloadProgress(int32_t ret, ModelDownloadInfo &modelInfo)
 {
-    // Only active tasks reach the adapter progress callback; no gate to set.
-    // For cellular downloads, check auth on every progress callback.
-    // If the current active user is no longer authorized (e.g. user switched
-    // or cellular data toggled), pause immediately to prevent OTA from
-    // auto-resuming under an unauthorized user.
-    ModelConfig downloadConfig;
-    if (FindDownloadConfig(modelInfo.GetName(), downloadConfig) == static_cast<int32_t>(MMSError::E_OK) &&
-        downloadConfig.network == NetworkType::NETWORK_WIFI_AND_CELLULAR &&
-        !IsCellularAuthValid(downloadConfig)) {
-        PauseCellularDownloadIfUnauthorized(downloadConfig, modelInfo.GetProgress());
-        return;
-    }
-    downloadCallback_(ret, modelInfo);
+    // Only active tasks reach the adapter progress callback; the cellular auth
+    // gate is enforced by DownloadCallback before dispatching here.
+    NotifyDownloadCallback(ret, modelInfo);
 }
 
 void ModelDownloadManager::ProcessPackageTransing(int32_t ret, ModelDownloadInfo &modelInfo)
 {
     modelInfo.SetStatus(ModelStatus::COPYING);
-    downloadCallback_(ret, modelInfo);
+    NotifyDownloadCallback(ret, modelInfo);
 }
 
 void ModelDownloadManager::ProcessInstalling(int32_t ret, ModelDownloadInfo &modelInfo)
 {
     modelInfo.SetStatus(ModelStatus::INSTALLING);
-    downloadCallback_(ret, modelInfo);
+    NotifyDownloadCallback(ret, modelInfo);
 }
 
 void ModelDownloadManager::ProcessInstallFailed(ModelDownloadInfo &modelInfo, int32_t &ret)
@@ -497,6 +561,16 @@ void ModelDownloadManager::DownloadCallback(const ModelUpdateCallbackInfo &info)
 
     ModelDownloadInfo modelInfo(info.pluginName, downloadConfig.downloadPath, info.currentPluginVersion,
         ModelStatus::DOWNLOADING, downloadConfig.modelEnable, info.progress);
+    // For cellular downloads, check auth on every progress callback. If the
+    // current active user is no longer authorized (e.g. user switched or
+    // cellular data toggled), pause immediately to prevent the backend from
+    // auto-resuming under an unauthorized user.
+    if (info.status == ModelUpgradeStatus::DOWNLOADING &&
+        downloadConfig.network == NetworkType::NETWORK_WIFI_AND_CELLULAR &&
+        !IsCellularAuthValid(downloadConfig)) {
+        PauseCellularDownloadIfUnauthorized(downloadConfig, info.progress);
+        return;
+    }
     if (!DispatchUpgradeStatus(info.status, modelInfo, downloadConfig, ret)) {
         return;
     }
@@ -533,6 +607,9 @@ bool ModelDownloadManager::DispatchUpgradeStatus(ModelUpgradeStatus status, Mode
             break;
         case ModelUpgradeStatus::DOWNLOAD_PAUSE:
             ProcessDownloadPause(modelInfo);
+            // The backend may detect the network change before we do; keep the
+            // task so it can be resumed once the network matches again.
+            HandleNetworkPausedTask(downloadConfig);
             break;
         case ModelUpgradeStatus::INIT:
         case ModelUpgradeStatus::DOWNLOAD_CANCEL:
@@ -632,32 +709,61 @@ void ModelDownloadManager::SetDownloadExtend(IModelDownloadAdapter *adapter)
 
 int32_t ModelDownloadManager::Download(const ModelConfig &modelConfig)
 {
+    {
+        std::lock_guard<std::recursive_mutex> lock(mapMutex_);
+        userPausedModels_.erase(modelConfig.modelName);
+    }
     AddTaskToQueue(modelConfig);
+    // ExecuteNextDownload itself caps the number of concurrent tasks by
+    // MMS_MAX_CONCURRENT_DOWNLOADS; extra tasks stay in the FIFO queue.
     return ExecuteNextDownload();
+}
+
+int32_t ModelDownloadManager::NotifyDownloadCallback(int32_t ret, ModelDownloadInfo &modelInfo)
+{
+    std::lock_guard<std::mutex> lock(cbMutex_);
+    if (!downloadCallback_) {
+        return static_cast<int32_t>(MMSError::E_OK);
+    }
+    return downloadCallback_(ret, modelInfo);
 }
 
 void ModelDownloadManager::InstallModel(const ModelConfig &config)
 {
-    int32_t ret = VerifyAndExtractModel(config);
-    if (ret != static_cast<int32_t>(MMSError::E_OK)) {
+    // callbackNotified: 回调链内已通知过失败（如配置落盘失败）则跳过下方补报，避免双重通知
+    bool callbackNotified = false;
+    int32_t ret = VerifyAndExtractModel(config, &callbackNotified);
+    if (ret != static_cast<int32_t>(MMSError::E_OK) && !callbackNotified) {
         MMS_LOGE("Install model:%{public}s failed", config.modelName.c_str());
+        // Always report INSTALL_FAILED first so subscribers see the install failure.
+        // A failed plugin signature verification deletes the untrusted zip, so after
+        // the callback succeeds switch the server-side status to DOWNLOAD_FAILED:
+        // the next attempt then re-downloads the package instead of retrying a
+        // missing zip forever (INSTALL_FAILED only retries InstallModel).
+        bool signVerifyFailed = (ret == static_cast<int32_t>(MMSError::MANAGE_E_PLUGIN_VERIFY_SIGN_FAILED));
         ModelDownloadInfo modelInfo(config.modelName, config.downloadPath, config.modelVersionCode,
                                     ModelStatus::INSTALL_FAILED, config.modelEnable, DOWNLOAD_SUCCESS_PROCESS);
-        {
-            std::lock_guard<std::mutex> lock(cbMutex_);
-            if (downloadCallback_) {
-                downloadCallback_(static_cast<int32_t>(MMSError::MANAGE_E_MODEL_INSTALL_FAILED), modelInfo);
-            }
+        // Keep the disk-full cause observable; all other install failures stay folded.
+        int32_t callbackErr = ret == static_cast<int32_t>(MMSError::E_NO_DISK_SPACE) ?
+            ret : static_cast<int32_t>(MMSError::MANAGE_E_MODEL_INSTALL_FAILED);
+        NotifyDownloadCallback(callbackErr, modelInfo);
+        if (signVerifyFailed) {
+            ModelStatusManager::GetInstance().SetModelStatus(config.modelName, ModelStatus::DOWNLOAD_FAILED);
         }
     }
     ReleaseActiveDownload(config.modelName);  // Install over
     ExecuteNextDownload();
 }
 
-int32_t ModelDownloadManager::VerifyAndExtractModel(const ModelConfig &modelConfig)
+int32_t ModelDownloadManager::VerifyAndExtractModel(const ModelConfig &modelConfig, bool *callbackNotified)
 {
-    MMS_CHECK_RETURN_LOGE(downloadCallback_ != nullptr, static_cast<int32_t>(MMSError::E_NULL_POINTER),
-        "downloadCallback_ is null");
+    // downloadCallback_ is written under cbMutex_ by SetDownloadCallback; read it
+    // under the same lock to avoid a data race.
+    {
+        std::lock_guard<std::mutex> lock(cbMutex_);
+        MMS_CHECK_RETURN_LOGE(downloadCallback_ != nullptr, static_cast<int32_t>(MMSError::E_NULL_POINTER),
+            "downloadCallback_ is null");
+    }
     std::string zipFile = GetZipFile(modelConfig);
     ModelStatus status = ModelStatus::INSTALLING;
     ModelDownloadInfo modelInfo(modelConfig.modelName, modelConfig.downloadPath, modelConfig.modelVersionCode, status,
@@ -680,7 +786,21 @@ int32_t ModelDownloadManager::VerifyAndExtractModel(const ModelConfig &modelConf
         MMS_LOGI("No expected hash provided, skip ZIP verification");
     }
     int32_t ret = static_cast<int32_t>(MMSError::E_OK);
-    // 4. ExtractZip
+    // 4. Verify the plugin package signature (cloud rom packages are not signed
+    //    by the plugin cert). Verification itself is delegated to the download
+    //    adapter so the concrete implementation stays out of this component.
+    if (modelConfig.updateType == UpdateType::PLUGIN) {
+        ret = VerifyPackageSign(zipFile);
+        if (ret != static_cast<int32_t>(MMSError::E_OK)) {
+            MMS_LOGE("Plugin package signature verification failed for model: %{public}s",
+                modelConfig.modelName.c_str());
+            if (!FileUtils::DeleteFile(zipFile)) {
+                MMS_LOGW("Delete untrusted plugin package failed");
+            }
+            return ret;
+        }
+    }
+    // 5. ExtractZip
     ret = zipExtractor_.ExtractZip(zipFile, modelConfig.downloadPath, MAX_EXTRACT_SIZE);
     if (ret != static_cast<int32_t>(MMSError::E_OK)) {
         MMS_LOGE("Extract failed for model: %{public}s", modelConfig.modelName.c_str());
@@ -691,11 +811,25 @@ int32_t ModelDownloadManager::VerifyAndExtractModel(const ModelConfig &modelConf
     if (modelConfig.updateType == UpdateType::HTTPS) {
         return FinalizeHttpsInstall(modelConfig, modelInfo, zipFile);
     }
-    return VerifyXmlAndInstallModel(modelConfig, modelInfo, zipFile);
+    return VerifyXmlAndInstallModel(modelConfig, modelInfo, zipFile, callbackNotified);
+}
+
+int32_t ModelDownloadManager::VerifyPackageSign(const std::string &packagePath)
+{
+    if (downloadAdapter_ == nullptr) {
+        MMS_LOGE("downloadAdapter_ is null");
+        return static_cast<int32_t>(MMSError::E_NULL_POINTER);
+    }
+    int32_t ret = downloadAdapter_->VerifyPluginPackage(packagePath);
+    if (ret != static_cast<int32_t>(MMSError::E_OK)) {
+        MMS_LOGE("verify plugin package sign failed, path: %{public}s", packagePath.c_str());
+        return static_cast<int32_t>(MMSError::MANAGE_E_PLUGIN_VERIFY_SIGN_FAILED);
+    }
+    return static_cast<int32_t>(MMSError::E_OK);
 }
 
 int32_t ModelDownloadManager::VerifyXmlAndInstallModel(const ModelConfig &newConfig, ModelDownloadInfo &modelInfo,
-    const std::string &zipPath)
+    const std::string &zipPath, bool *callbackNotified)
 {
     // Get old ota model path, delete later
     ModelConfig oldConfig;
@@ -715,13 +849,14 @@ int32_t ModelDownloadManager::VerifyXmlAndInstallModel(const ModelConfig &newCon
         return static_cast<int32_t>(MMSError::E_MODEL_INCOMPATIBLE);
     }
     modelInfo.SetStatus(ModelStatus::READY);
-    {
-        std::lock_guard<std::mutex> lock(cbMutex_);
-        if (downloadCallback_) {
-            ret = downloadCallback_(static_cast<int32_t>(MMSError::E_OK), modelInfo);
-            MMS_CHECK_RETURN_LOGE(ret == static_cast<int32_t>(MMSError::E_OK), ret,
-                "Model ready status callback failed");
+    ret = NotifyDownloadCallback(static_cast<int32_t>(MMSError::E_OK), modelInfo);
+    if (ret != static_cast<int32_t>(MMSError::E_OK)) {
+        // 回调链内部已完成失败通知（如配置落盘失败），标记后由 InstallModel 跳过补报
+        if (callbackNotified != nullptr) {
+            *callbackNotified = true;
         }
+        MMS_LOGE("Model ready status callback failed, ret=%{public}d", ret);
+        return ret;
     }
     if (downloadAdapter_ != nullptr && downloadAdapter_->Delete(newConfig) != static_cast<int32_t>(MMSError::E_OK)) {
         MMS_LOGW("Delete ota download file failed");
@@ -768,6 +903,15 @@ int32_t ModelDownloadManager::Cancel(const ModelConfig &modelConfig)
 
 int32_t ModelDownloadManager::Pause(const ModelConfig &modelConfig)
 {
+    {
+        std::lock_guard<std::recursive_mutex> lock(mapMutex_);
+        userPausedModels_.insert(modelConfig.modelName);
+    }
+    return PauseInternal(modelConfig);
+}
+
+int32_t ModelDownloadManager::PauseInternal(const ModelConfig &modelConfig)
+{
     MMS_LOGI("Pause modelName:%{public}s", modelConfig.modelName.c_str());
     RemovePendingDownload(modelConfig.modelName);
     if (downloadAdapter_ == nullptr) {
@@ -809,15 +953,35 @@ int32_t ModelDownloadManager::RegisterModelAutoUpgrade(const ModelConfig &modelC
 void ModelDownloadManager::RemovePendingDownload(const std::string &modelName)
 {
     std::lock_guard<std::recursive_mutex> lock(mapMutex_);
-    auto it = downloadQueue_.find(modelName);
-    if (it != downloadQueue_.end()) {
-        downloadQueue_.erase(it);
-    }
+    RemoveQueuedTask(downloadQueue_, modelName);
+    RemoveQueuedTask(pendingDownloadQueue_, modelName);
+}
 
-    auto pendingIt = pendingDownloadQueue_.find(modelName);
-    if (pendingIt != pendingDownloadQueue_.end()) {
-        pendingDownloadQueue_.erase(pendingIt);
+// Caller must hold mapMutex_. Keeps the queue FIFO: a task already queued keeps
+// its original position and only its config is refreshed.
+void ModelDownloadManager::EnqueueTask(std::deque<std::pair<std::string, ModelConfig>> &queue,
+    const ModelConfig &config)
+{
+    auto it = std::find_if(queue.begin(), queue.end(),
+        [&config](const std::pair<std::string, ModelConfig> &item) { return item.first == config.modelName; });
+    if (it != queue.end()) {
+        it->second = config;
+        return;
     }
+    queue.emplace_back(config.modelName, config);
+}
+
+// Caller must hold mapMutex_.
+bool ModelDownloadManager::RemoveQueuedTask(std::deque<std::pair<std::string, ModelConfig>> &queue,
+    const std::string &modelName)
+{
+    auto it = std::find_if(queue.begin(), queue.end(),
+        [&modelName](const std::pair<std::string, ModelConfig> &item) { return item.first == modelName; });
+    if (it == queue.end()) {
+        return false;
+    }
+    queue.erase(it);
+    return true;
 }
 
 int32_t ModelDownloadManager::VerifyZipHash(const std::string &filePath, const std::string &expectedHash)
@@ -861,26 +1025,28 @@ std::string ModelDownloadManager::GetTargetZipHash(const ModelConfig &modelConfi
 void ModelDownloadManager::AddTaskToQueue(const ModelConfig &modelConfig)
 {
     std::lock_guard<std::recursive_mutex> lock(mapMutex_);
-    downloadQueue_[modelConfig.modelName] = modelConfig;
+    EnqueueTask(downloadQueue_, modelConfig);
     MMS_LOGI("Added download task: %{public}s", modelConfig.modelName.c_str());
 }
 
 bool ModelDownloadManager::CheckDownloadParam(const ModelConfig &config)
 {
-    ModelDownloadInfo modelInfo(config.modelName, config.downloadPath, config.modelVersionCode,
-                        ModelStatusManager::GetInstance().GetModelStatus(config.modelName), config.modelEnable, 0);
-
-    if (config.network == NetworkType::NETWORK_ONLY_WIFI && !IsNetworkReady(config)) {
-        MMS_LOGW("Wlan unavailable, no need precess NETWORK_ONLY_WIFI task");
+    if (CommonUtils::CheckNetworkState(config.network) != static_cast<int32_t>(MMSError::E_OK)) {
+        MMS_LOGW("Network not match download condition, model: %{public}s", config.modelName.c_str());
         return false;
     }
     return true;
 }
 
-int32_t ModelDownloadManager::ExecuteDownloadModel(const ModelConfig &config)
+int32_t ModelDownloadManager::ExecuteDownloadModel(const ModelConfig &config, bool *failedAtAdapter)
 {
     ModelStatus modelStatus = ModelStatusManager::GetInstance().GetModelStatus(config.modelName);
     if (modelStatus == ModelStatus::COPYING || modelStatus == ModelStatus::INSTALLING) {
+        // A copy/install for this model started earlier is still in flight and
+        // carries the old config; this newer request is intentionally dropped.
+        // Returning E_OK keeps the task registered in activeDownloads_: the
+        // in-flight copy/install releases that slot on completion and re-runs
+        // the scheduler.
         MMS_LOGI("Model:%{public}s is copying or installing", config.modelName.c_str());
         return static_cast<int32_t>(MMSError::E_OK);
     }
@@ -892,6 +1058,13 @@ int32_t ModelDownloadManager::ExecuteDownloadModel(const ModelConfig &config)
     }
 
     if (modelStatus == ModelStatus::INSTALL_FAILED) {
+        // 续装补报 INSTALLING：INSTALL_FAILED 重装路径不经下载引擎，InstallModel 成功回调直接携带 READY，
+        // 若不补报则状态停在 INSTALL_FAILED，触发在线编译时 INSTALL_FAILED -> COMPILING 不是合法迁移。
+        // 补报后走 INSTALL_FAILED -> INSTALLING -> COMPILING -> READY（READY 回调直接触发编译，不落 READY 中间态），
+        // 与首装链路一致，编译入口保持唯一（INSTALLING）
+        ModelDownloadInfo modelInfo(config.modelName, config.downloadPath, config.modelVersionCode,
+                                    ModelStatus::INSTALLING, config.modelEnable, DOWNLOAD_SUCCESS_PROCESS);
+        NotifyDownloadCallback(static_cast<int32_t>(MMSError::E_OK), modelInfo);
         auto task = [this, config](const std::string &name) {
             this->InstallModel(config);
         };
@@ -909,12 +1082,26 @@ int32_t ModelDownloadManager::ExecuteDownloadModel(const ModelConfig &config)
         }
     }
 
+    {
+        // Mark only this task's network transfer as active (copying/installing
+        // phases above do not depend on the network).
+        std::lock_guard<std::recursive_mutex> lock(mapMutex_);
+        auto it = activeDownloads_.find(config.modelName);
+        if (it != activeDownloads_.end()) {
+            it->second.networkTransferActive = true;
+        }
+    }
     auto callback = [](const ModelUpdateCallbackInfo &info) {
         ModelDownloadManager::GetInstance().DownloadCallback(info);
     };
     if (downloadAdapter_ == nullptr) {
         MMS_LOGE("downloadAdapter_ is null");
         return static_cast<int32_t>(MMSError::E_NULL_POINTER);
+    }
+    // Mark that the failure (if any) came from the engine start itself, so the
+    // caller reports a terminal download failure instead of queueing a retry.
+    if (failedAtAdapter != nullptr) {
+        *failedAtAdapter = true;
     }
     return downloadAdapter_->Download(config, callback);
 }
@@ -959,28 +1146,78 @@ void ModelDownloadManager::ScheduleOldMinorCleanup(const std::string &modelDir,
         });
 }
 
+// Launches one queued task: marks it active, enters DOWNLOADING and invokes
+// the adapter. An engine-start rejection terminates the task as a download
+// failure; any other synchronous failure rolls the task back to the pending
+// queue.
+bool ModelDownloadManager::HasInFlightTask(const std::string &modelName) const
+{
+    std::lock_guard<std::recursive_mutex> lock(mapMutex_);
+    if (activeDownloads_.find(modelName) != activeDownloads_.end()) {
+        return true;
+    }
+    auto queued = [&modelName](const std::deque<std::pair<std::string, ModelConfig>> &queue) {
+        return std::any_of(queue.begin(), queue.end(),
+            [&modelName](const std::pair<std::string, ModelConfig> &item) { return item.first == modelName; });
+    };
+    return queued(downloadQueue_) || queued(pendingDownloadQueue_);
+}
+
 int32_t ModelDownloadManager::LaunchDownloadTask(const ModelConfig &config)
 {
     MMS_LOGI("Starting download for model: %{public}s", config.modelName.c_str());
+    {
+        std::lock_guard<std::recursive_mutex> lock(mapMutex_);
+        // Register the task before entering DOWNLOADING so the invariant
+        // "status == DOWNLOADING implies an in-flight task" holds from the
+        // outside at any instant; the click path relies on it to tell an
+        // active download from a stale status.
+        activeDownloads_[config.modelName] = DownloadingTask{config, false};
+    }
     // Enter DOWNLOADING before the transfer starts so an early async failure
     // (e.g. open part file / connect error) can legally reach DOWNLOAD_FAILED.
     ModelStatusManager::GetInstance().SetModelStatus(config.modelName, ModelStatus::DOWNLOADING);
-    activeDownloads_[config.modelName] = config;
-    int32_t ret = ExecuteDownloadModel(config);
+    bool failedAtAdapter = false;
+    int32_t ret = ExecuteDownloadModel(config, &failedAtAdapter);
     if (ret == static_cast<int32_t>(MMSError::E_OK)) {
         return ret;
     }
+    return HandleLaunchFailure(config, ret, failedAtAdapter);
+}
+
+// Handles a synchronous launch failure. An engine-start rejection terminates
+// the task as a download failure: the failure callback clears the in-memory
+// target version and invalidates the kits search cache, so the next click
+// re-searches and the engine re-registers the version context. Any other
+// synchronous failure (local validation, network gate, null adapter) rolls the
+// task back into the pending queue.
+int32_t ModelDownloadManager::HandleLaunchFailure(const ModelConfig &config, int32_t ret, bool failedAtAdapter)
+{
+    if (failedAtAdapter) {
+        MMS_LOGE("Download start rejected by engine, report download failure, model: %{public}s, ret=%{public}d",
+            config.modelName.c_str(), ret);
+        ModelDownloadInfo modelInfo(config.modelName, config.downloadPath, config.modelVersionCode,
+                                    ModelStatus::DOWNLOAD_FAILED, config.modelEnable, DOWNLOAD_SUCCESS_PROCESS);
+        ProcessDownloadOver(ret, modelInfo);
+        return static_cast<int32_t>(MMSError::E_OK);
+    }
     MMS_LOGW("Execute download model failed, move task back to pending queue");
-    // The task was removed from the download queue above. If the download
-    // fails synchronously, put it back into the pending queue instead of
-    // dropping it, so that a later wifi/screen/user event can retry it via
+    // The task was removed from the download queue by the scheduler. If the
+    // download fails synchronously, put it back into the pending queue instead
+    // of dropping it, so that a later network/user event can retry it via
     // FlushDownloadAndPendingQueue + ExecuteNextDownload.
-    activeDownloads_.erase(config.modelName);
-    pendingDownloadQueue_[config.modelName] = config;
+    {
+        std::lock_guard<std::recursive_mutex> lock(mapMutex_);
+        activeDownloads_.erase(config.modelName);
+        EnqueueTask(pendingDownloadQueue_, config);
+    }
     ModelStatusManager::GetInstance().SetModelStatus(config.modelName, ModelStatus::UNDOWNLOADED);
     return ret;
 }
 
+// Frees the active slot owned by modelName. Every terminal path of a task
+// (success/fail/pause/cancel/no-update/install-over) must call this so the
+// slot can host the next queued task.
 void ModelDownloadManager::ReleaseActiveDownload(const std::string &modelName)
 {
     std::lock_guard<std::recursive_mutex> lock(mapMutex_);
@@ -989,47 +1226,81 @@ void ModelDownloadManager::ReleaseActiveDownload(const std::string &modelName)
     }
 }
 
-int32_t ModelDownloadManager::ExecuteNextDownload()
+// Under mapMutex_: scans the download queue in FIFO order, moves tasks that no
+// longer satisfy the download condition (or lost cellular auth) to the pending
+// queue, and pops the first runnable task into config. Returns false when the
+// concurrency limit is reached or no runnable task is left.
+bool ModelDownloadManager::TakeNextRunnableTask(ModelConfig &config)
 {
-    std::lock_guard<std::recursive_mutex> lock(mapMutex_);
-    bool anyLaunched = false;
-    int32_t firstFailRet = static_cast<int32_t>(MMSError::E_OK);
-    auto it = downloadQueue_.begin();
-    while (it != downloadQueue_.end() &&
-        activeDownloads_.size() < static_cast<size_t>(MAX_CONCURRENT_DOWNLOADS)) {
-        // A model already in the active set must not start a second transfer;
-        // keep the task queued until the active one reaches a terminal state.
-        if (activeDownloads_.find(it->first) != activeDownloads_.end()) {
-            ++it;
-            continue;
+    while (true) {
+        std::lock_guard<std::recursive_mutex> lock(mapMutex_);
+        if (activeDownloads_.size() >= static_cast<size_t>(MMS_MAX_CONCURRENT_DOWNLOADS)) {
+            return false;
         }
-        ModelConfig config = it->second;
-        downloadQueue_.erase(it++);
+        if (downloadQueue_.empty()) {
+            MMS_LOGI("No more tasks to download.");
+            return false;
+        }
+        config = downloadQueue_.begin()->second;
         if (!CheckDownloadParam(config)) {
             MMS_LOGI("Tasks not match download condition, modelName:%{public}s", config.modelName.c_str());
-            pendingDownloadQueue_[config.modelName] = config;
+            downloadQueue_.pop_front();
+            EnqueueTask(pendingDownloadQueue_, config);
             continue;
         }
         // For cellular downloads, skip if auth is no longer valid for current user.
         if (config.network == NetworkType::NETWORK_WIFI_AND_CELLULAR && !IsCellularAuthValid(config)) {
             MMS_LOGI("Cellular task no auth for current user, move to pending: %{public}s",
                 config.modelName.c_str());
-            pendingDownloadQueue_[config.modelName] = config;
+            downloadQueue_.pop_front();
+            EnqueueTask(pendingDownloadQueue_, config);
             continue;
         }
-        int32_t ret = LaunchDownloadTask(config);
-        if (ret == static_cast<int32_t>(MMSError::E_OK)) {
-            anyLaunched = true;
-        } else if (!anyLaunched && firstFailRet == static_cast<int32_t>(MMSError::E_OK)) {
-            firstFailRet = ret;
+        downloadQueue_.pop_front();
+        return true;
+    }
+}
+
+int32_t ModelDownloadManager::ExecuteNextDownload()
+{
+    int32_t ret = static_cast<int32_t>(MMSError::E_OK);
+    {
+        std::lock_guard<std::recursive_mutex> lock(mapMutex_);
+        // Re-entered (e.g. from a download callback) while a scheduling pass is
+        // still running: ask the running pass to re-check the queues before it
+        // exits instead of mutating them concurrently.
+        if (isScheduling_) {
+            rescheduleRequested_ = true;
+            return static_cast<int32_t>(MMSError::E_OK);
+        }
+        isScheduling_ = true;
+    }
+    // Clear the latch on every exit path, including exceptions.
+    SchedulingGuard guard(mapMutex_, isScheduling_);
+    bool rerun = true;
+    while (rerun) {
+        // Keep starting queued tasks (in FIFO order) until the concurrency
+        // limit MMS_MAX_CONCURRENT_DOWNLOADS is reached or the queue is empty.
+        while (true) {
+            ModelConfig config;
+            if (!TakeNextRunnableTask(config)) {
+                break;
+            }
+            // Run the download call outside mapMutex_: it may block on
+            // synchronous IPC for a long time, and download callbacks re-enter
+            // this class from other threads while it is in progress.
+            ret = LaunchDownloadTask(config);
+        }
+        {
+            // If something was enqueued while this pass was running (inside or
+            // outside the lock), run another pass instead of leaving the queue
+            // unscheduled until the next external event.
+            std::lock_guard<std::recursive_mutex> lock(mapMutex_);
+            rerun = rescheduleRequested_;
+            rescheduleRequested_ = false;
         }
     }
-    // Keep the single-task contract: when this call launched nothing, surface
-    // the synchronous failure of the first launch attempt instead of E_OK.
-    if (!anyLaunched) {
-        return firstFailRet;
-    }
-    return static_cast<int32_t>(MMSError::E_OK);
+    return ret;
 }
 
 std::string ModelDownloadManager::GetZipFile(const ModelConfig &modelConfig)
@@ -1050,6 +1321,26 @@ std::string ModelDownloadManager::GetXmlPath(const ModelConfig &modelConfig)
 
 void ModelDownloadManager::CopyModel(const ModelConfig &config)
 {
+    // Enter the copy phase with the persisted status advanced to COPYING when
+    // the current state allows it (DOWNLOADING / COPY_FAILED). This makes a
+    // copy failure land on the valid COPYING -> COPY_FAILED edge and lets a
+    // COPY_FAILED retry legally proceed; without the advance, the retry's
+    // completion callbacks (COPY_FAILED -> INSTALLING) would be rejected and
+    // the model would stay stuck in COPY_FAILED. Entering from INSTALLING
+    // (non-compile post-download flow) keeps INSTALLING: INSTALLING ->
+    // COPYING is not a legal edge and its copy-failure path is handled by the
+    // DownLoadCallback DOWNLOAD_FAILED fallback. (DTS2026121217482)
+    ModelStatus modelStatus = ModelStatusManager::GetInstance().GetModelStatus(config.modelName);
+    bool advanceToCopying = (modelStatus == ModelStatus::DOWNLOADING || modelStatus == ModelStatus::COPY_FAILED);
+    if (advanceToCopying) {
+        int32_t statusRet = ModelStatusManager::GetInstance().SetModelStatus(config.modelName,
+            ModelStatus::COPYING);
+        if (statusRet != static_cast<int32_t>(MMSError::E_OK)) {
+            MMS_LOGW("Advance model: %{public}s to COPYING failed, ret=%{public}d",
+                config.modelName.c_str(), statusRet);
+        }
+    }
+
     int32_t ret = CopySingleModelFromOta(config);
     if (ret == static_cast<int32_t>(MMSError::E_OK)) {
         return;
@@ -1057,6 +1348,30 @@ void ModelDownloadManager::CopyModel(const ModelConfig &config)
     ModelDownloadInfo modelInfo(config.modelName, config.downloadPath, config.modelVersionCode,
                                 ModelStatus::COPY_FAILED, config.modelEnable, DOWNLOAD_SUCCESS_PROCESS);
     ProcessDownloadOver(ret, modelInfo);
+}
+
+int32_t ModelDownloadManager::OpenOtaZipFile(const std::string &zipFile, FILE *&outFile, int32_t &outFd)
+{
+    FILE *file = fopen(zipFile.c_str(), "wb");
+    if (file == nullptr) {
+        MMS_LOGE("Failed to open zip file, errno: %{public}d, errMsg: %{public}s", errno, strerror(errno));
+        return static_cast<int32_t>(MMSError::MANAGE_E_MODEL_DOWNLOAD_FAILED);
+    }
+    if (!FileUtils::ChmodFileOrDir(zipFile, MODEL_FILE_PERMISSION)) {
+        MMS_LOGE("Chmod zip file failed.");
+        fclose(file);
+        FileUtils::DeleteFile(zipFile);
+        return static_cast<int32_t>(MMSError::MANAGE_E_MODEL_DOWNLOAD_FAILED);
+    }
+    outFd = fileno(file);
+    if (outFd < 0) {
+        MMS_LOGE("Failed to get fd from file, errno: %{public}d, errMsg: %{public}s", errno, strerror(errno));
+        fclose(file);
+        FileUtils::DeleteFile(zipFile);
+        return static_cast<int32_t>(MMSError::MANAGE_E_MODEL_DOWNLOAD_FAILED);
+    }
+    outFile = file;
+    return static_cast<int32_t>(MMSError::E_OK);
 }
 
 int32_t ModelDownloadManager::CopySingleModelFromOta(const ModelConfig &config)
@@ -1071,26 +1386,21 @@ int32_t ModelDownloadManager::CopySingleModelFromOta(const ModelConfig &config)
         return static_cast<int32_t>(MMSError::MANAGE_E_MODEL_DOWNLOAD_FAILED);
     }
     int32_t fd = -1;
+    FILE *file = nullptr;
     std::string zipFile = GetZipFile(config);
-    FILE *file = fopen(zipFile.c_str(), "wb");
-    if (file == nullptr) {
-        MMS_LOGE("Failed to open zip file, errno: %{public}d, errMsg: %{public}s", errno, strerror(errno));
-        return static_cast<int32_t>(MMSError::MANAGE_E_MODEL_DOWNLOAD_FAILED);
-    }
-    if (!FileUtils::ChmodFileOrDir(zipFile, MODEL_FILE_PERMISSION)) {
-        MMS_LOGE("Chmod zip file failed.");
-        fclose(file);
-        FileUtils::DeleteFile(zipFile);
-        return static_cast<int32_t>(MMSError::MANAGE_E_MODEL_DOWNLOAD_FAILED);
-    }
-    fd = fileno(file);
-    if (fd < 0) {
-        MMS_LOGE("Failed to get fd from file, errno: %{public}d, errMsg: %{public}s", errno, strerror(errno));
-        fclose(file);
-        FileUtils::DeleteFile(zipFile);
-        return static_cast<int32_t>(MMSError::MANAGE_E_MODEL_DOWNLOAD_FAILED);
+    int32_t openRet = OpenOtaZipFile(zipFile, file, fd);
+    if (openRet != static_cast<int32_t>(MMSError::E_OK)) {
+        return openRet;
     }
 
+    // Recovery copy after SA restart: the in-memory default plugin download
+    // callback was wiped by the SA kill. Re-register it before Install so the
+    // closed-side PrepareRecoveryCopy can rebuild the OTA progress forward
+    // chain; without it the recovery copy fails with E_NULL_POINTER.
+    int32_t cbRet = EnsureDownloadCallback(config);
+    if (cbRet != static_cast<int32_t>(MMSError::E_OK)) {
+        MMS_LOGW("EnsureDownloadCallback before recovery install failed, ret=%{public}d", cbRet);
+    }
     std::vector<ModelConfig> configs = {config};
     std::vector<int32_t> fds = {fd};
     MMS_LOGI("Starting async install for model: %{public}s", config.modelName.c_str());

@@ -44,8 +44,6 @@ ohos_shared_library("mms_client") {
     "-Oz",
     "-fdata-sections",
     "-ffunction-sections",
-    "-fno-asynchronous-unwind-tables",
-    "-fno-unwind-tables",
   ]
 
   sources = [
@@ -53,6 +51,7 @@ ohos_shared_library("mms_client") {
     "${mms_client_path}/src/mms_client.cpp",
     "${mms_client_path}/src/mms_model_status_callback.cpp",
     "${mms_client_path}/src/mms_load_callback.cpp",
+    "${mms_client_path}/src/model_status_dispatcher.cpp",
   ]
 
   include_dirs = [
@@ -80,8 +79,7 @@ ohos_shared_library("mms_client") {
     "samgr:samgr_proxy",
     "hilog:libhilog",
     "ffrt:libffrt",
-    "time_service:time_client",
-    "ability_runtime:wantagent_innerkits",
+    "common_event_service:cesfwk_innerkits",
   ]
 
   subsystem_name = "distributeddatamgr"

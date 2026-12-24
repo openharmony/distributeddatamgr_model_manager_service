@@ -1,0 +1,27 @@
+# Copyright (c) 2026 Huawei Device Co., Ltd.
+# Licensed under the Apache License, Version 2.0 (the "License");
+# you may not use this file except in compliance with the License.
+# You may obtain a copy of the License at
+#
+#     http://www.apache.org/licenses/LICENSE-2.0
+#
+# Unless required by applicable law or agreed to in writing, software
+# distributed under the License is distributed on an "AS IS" BASIS,
+# WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+# See the License for the specific language governing permissions and
+# limitations under the License.
+
+domain: MODEL_MANAGER_UE
+
+MODEL_OPERATION:
+  __BASE: {type: BEHAVIOR, level: MINOR, tag: ModelTelemetry, desc: Model download and delete operation report}
+  PNAMEID: {type: STRING, desc: Process name of the telemetry reporter}
+  PVERSIONID: {type: STRING, desc: Version of the telemetry reporter}
+  MODEL_FILE_PATH: {type: STRING, desc: Model install path}
+  MODEL_ID: {type: STRING, desc: Model id}
+  MODEL_NAME: {type: STRING, desc: Model name}
+  MODEL_VERSION: {type: STRING, desc: Model version code}
+  MODEL_EXTENSION: {type: STRING, desc: Model framework format}
+  MODEL_SIZE: {type: UINT64, desc: Model rom size in bytes}
+  MODEL_DOWNLOAD_COUNT: {type: INT32, desc: Download count within the report interval}
+  MODEL_DELETE_COUNT: {type: INT32, desc: Delete count within the report interval}

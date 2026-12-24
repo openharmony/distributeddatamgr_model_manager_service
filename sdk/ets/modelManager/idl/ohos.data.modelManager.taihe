@@ -1,0 +1,88 @@
+/*
+ * Copyright (c) 2026 Huawei Device Co., Ltd.
+ * Licensed under the Apache License, Version 2.0 (the "License");
+ * you may not use this file except in compliance with the License.
+ * You may obtain a copy of the License at
+ *
+ *     http://www.apache.org/licenses/LICENSE-2.0
+ *
+ * Unless required by applicable law or agreed to in writing, software
+ * distributed under the License is distributed on an "AS IS" BASIS,
+ * WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+ * See the License for the specific language governing permissions and
+ * limitations under the License.
+ */
+
+@!namespace("@ohos.data.modelManager", "modelManager")
+@!sts_inject("""
+static { loadLibraryWithPermissionCheck("modelManager_ani.z", "@ohos.data.modelManager"); }
+""")
+
+struct ModelInfo {
+    modelName: String;
+    modelVersion: Optional<String>;
+    modelPath: Optional<String>;
+    modelSize: Optional<i64>;
+    extParam: Optional<String>;
+}
+
+struct ModelStatusInfo {
+    @extends base: ModelInfo;
+    status: ModelStatus;
+    progress: i32;
+    isEnabled: bool;
+    errorCode: Optional<i32>;
+}
+
+enum ModelStatus : i32 {
+    UNKNOWN = 0,
+    READY = 1,
+    UNDOWNLOADED = 2,
+    DOWNLOADING = 3,
+    DOWNLOAD_FAILED = 4,
+    DOWNLOAD_PAUSED = 5,
+    NEED_UPDATE = 6,
+    COPYING = 7,
+    COPY_FAILED = 8,
+    INSTALLING = 9,
+    INSTALL_FAILED = 10,
+    WAITING_AUTH = 11
+}
+
+enum DownloadAuthResult : i32 {
+    DENIED = 0,
+    AUTHORIZED = 1
+}
+
+@rename("checkModelUpdate")
+@promise function CheckModelUpdateSync(modelInfo: ModelInfo): bool;
+
+@rename("getInstallModelInfo")
+@promise function GetInstallModelInfoSync(modelName: String): ModelStatusInfo;
+
+@rename("downloadModel")
+@promise function DownloadModelSync(modelInfo: ModelInfo): void;
+
+@rename("downloadWithAuthorization")
+@promise function DownloadWithAuthorizationSync(modelInfo: ModelInfo,
+    authResult: DownloadAuthResult): void;
+
+@rename("pauseDownload")
+@promise function PauseDownloadSync(modelInfo: ModelInfo): void;
+
+@rename("resumeDownload")
+@promise function ResumeDownloadSync(modelInfo: ModelInfo): void;
+
+@rename("cancelDownload")
+@promise function CancelDownloadSync(modelInfo: ModelInfo): void;
+
+@rename("reportModelUsage")
+@promise function ReportModelUsageSync(modelName: String): void;
+
+@rename("onModelStatusChange")
+function OnModelStatusChange(modelName: String,
+    callback: (data: ModelStatusInfo) => void): void;
+
+@rename("offModelStatusChange")
+function OffModelStatusChange(modelName: Optional<String>,
+    callback: Optional<(data: ModelStatusInfo) => void>): void;

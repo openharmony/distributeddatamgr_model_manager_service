@@ -46,8 +46,6 @@ ohos_shared_library("mms_adapter_interface") {
     "-Oz",
     "-fdata-sections",
     "-ffunction-sections",
-    "-fno-asynchronous-unwind-tables",
-    "-fno-unwind-tables",
   ]
 
   _idl_gen_dir = get_label_info("${mms_service_path}:mms_idl_interface", "target_gen_dir")
@@ -75,7 +73,6 @@ ohos_shared_library("mms_adapter_interface") {
 
   external_deps = [
     "c_utils:utils",
-    "cJSON:cjson",
     "hilog:libhilog",
     "ipc:ipc_core",
     "safwk:system_ability_fwk",

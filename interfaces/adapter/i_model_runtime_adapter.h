@@ -42,6 +42,13 @@ public:
         int inputSize, int outputFd, int outputSize) = 0;
     virtual int32_t UnloadModelInstance(const std::string& modelName) = 0;
     virtual void DestroyAllInstances() = 0;
+    // On-line compilation of a downloaded model (e.g. .om -> .omc). The
+    // concrete compilation backend stays out of this component; the runtime
+    // adapter SO provides it. Contract: E_OK + non-empty outputPath means
+    // success; E_OK + empty outputPath means the environment does not support
+    // compilation; any other non-zero value is a failure.
+    virtual int32_t CompileModel(const std::string& modelName, const std::string& modelPath,
+        int32_t modelType, std::string& outputPath) = 0;
 };
 
 } // namespace ModelManagerService

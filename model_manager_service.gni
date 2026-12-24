@@ -25,9 +25,15 @@ declare_args() {
 # false only LocalModelConfigManager is compiled. The concrete HTTP(S)
 # download implementation is no longer built here; it lives in the separate
 # model_download_adapter component and is loaded at runtime as
-# libmms_download_adapter.z.so.
+# libmms_download_adapter.z.so (deployment state, loaded at SA start). The
+# runtime extend (on-line compile / inference) is split into
+# libmms_runtime_extend.z.so and dlopen'ed lazily on first runtime request.
 declare_args() {
-  use_cloud_config = true
+  # Derived from the component feature so that disabling
+  # model_manager_service_enable_cloud_config drops the cloud config logic from
+  # the build entirely (no cloud_config_manager.cpp, no MMS_USE_CLOUD_CONFIG,
+  # no curl dependency).
+  use_cloud_config = model_manager_service_enable_cloud_config
 }
 
 mms_root_path = "//foundation/distributeddatamgr/model_manager_service"
@@ -37,4 +43,5 @@ mms_framework_path = "${mms_root_path}/framework"
 mms_service_path = "${mms_root_path}/services"
 mms_utils_path = "${mms_root_path}/utils"
 mms_client_path = "${mms_root_path}/client"
+mms_sdk_path = "${mms_root_path}/sdk"
 mms_frameworks_native_path = "${mms_framework_path}/native"

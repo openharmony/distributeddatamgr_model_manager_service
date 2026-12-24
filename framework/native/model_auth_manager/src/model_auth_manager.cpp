@@ -25,8 +25,10 @@
 #include "file_utils.h"
 #include "in_process_call_wrapper.h"
 #include "ipc_skeleton.h"
+#include "parameters.h"
 #include "want.h"
 #include "window_manager_lite.h"
+#include "model_config_manager.h"
 #include "model_download_manager.h"
 #include "model_file_manager.h"
 #include "model_status_manager.h"
@@ -38,6 +40,10 @@ using namespace Security::AccessToken;
 
 static constexpr const char *AUTH_TO_DOWNLOAD = "authToDownload";
 static constexpr uint32_t SHORT_TIME = 1;  // 1ms
+
+// Empty by default: read the real system parameter. Unit tests set a value to
+// override the read-only const.* parameter (see model_auth_manager.h).
+std::string ModelAuthManager::testOverseaParam_;
 
 ModelAuthManager &ModelAuthManager::GetInstance()
 {
@@ -185,8 +191,16 @@ AAFwk::Want ModelAuthManager::BuildAuthWant(const AuthRequest &req, const sptr<A
     want.SetParam(PARAM_WINDOW_HEIGHT, req.windowRect.height);
     want.SetParam(PARAM_TOKEN_KEY, req.abilityToken);
     want.SetParam(PARAM_AUTH_CALLBACK, callback->AsObject());
-    int32_t isUpdate = 0;
-    want.SetParam(PARAM_IS_UPDATE, isUpdate);
+    // Tell the dialog whether the model is already installed (update flow) and
+    // whether the device is in the overseas variant (oversea dialog copy).
+    ModelConfig modelConfig;
+    int32_t ret = ModelConfigManager::GetInstance().GetInstallModelConfig(req.modelName, modelConfig);
+    want.SetParam(PARAM_IS_UPDATE, ret == static_cast<int32_t>(MMSError::E_OK) ? 1 : 0);
+    std::string isOverseaStr = testOverseaParam_.empty()
+        ? OHOS::system::GetParameter("const.cust.is_oversea", "false")
+        : testOverseaParam_;
+    bool isOversea = (isOverseaStr == "true");
+    want.SetParam(PARAM_IS_OVERSEA, isOversea);
     return want;
 }
 

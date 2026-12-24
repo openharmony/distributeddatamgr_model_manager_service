@@ -38,6 +38,12 @@ enum class ConfigFileStatus {
     READY,
 };
 
+// 安装配置读取视图：默认只认已落盘记录；查询面可把在途安装目录视为安装态
+enum class InstallConfigView {
+    INSTALLED_ONLY,     // 默认：OTA 记录 / ROM 预置，行为与现状一致
+    INCLUDE_IN_FLIGHT,  // 查询面：首装编译窗口按 mtime 最新版本目录合成
+};
+
 // Framework-internal configuration-manager interface. It is not part of the
 // download-adapter boundary: the built-in implementations are
 // CloudConfigManager (HTTPS config) and LocalModelConfigManager (ROM/OTA
@@ -47,12 +53,18 @@ public:
     virtual ~IModelConfigManager() = default;
 
     virtual int32_t InitModelConfig() = 0;
-    virtual int32_t GetInstallModelConfig(const std::string &modelName, ModelConfig &modelConfig) = 0;
+    virtual int32_t GetInstallModelConfig(const std::string &modelName, ModelConfig &modelConfig,
+                                          InstallConfigView view = InstallConfigView::INSTALLED_ONLY) = 0;
     virtual std::string GetInstalledModelPath(const std::string &modelName, const std::string &modelFile,
         ModelConfig &modelConfig) = 0;
     virtual bool IsModelSupported(const std::string &modelName, ModelConfig &romConfig) = 0;
     virtual int32_t FlushModelConfig(const std::vector<ModelConfig> &modelConfigs, bool isAdd) = 0;
     virtual void GetAllModelConfig(std::vector<ModelConfig> &modelConfigs) = 0;
+    // Data-side (OTA) install records only — the startup stale-record
+    // reconciliation uses this so ROM preinstalled entries are never
+    // reported as stale.
+    virtual void GetOtaModelConfigs(std::vector<ModelConfig> &modelConfigs) = 0;
+    virtual bool GetOtaModelConfig(const std::string &modelName, ModelConfig &modelConfig) = 0;
     virtual int32_t GetModelConfig(const std::string &modelName, ModelConfig &modelConfig) = 0;
 };
 
@@ -69,13 +81,25 @@ public:
     static ModelConfigManager &GetInstance();
 
     int32_t InitModelConfig();
-    int32_t GetInstallModelConfig(const std::string &modelName, ModelConfig &modelConfig);
+    int32_t GetInstallModelConfig(const std::string &modelName, ModelConfig &modelConfig,
+                                  InstallConfigView view = InstallConfigView::INSTALLED_ONLY);
     std::string GetInstalledModelPath(const std::string &modelName, const std::string &modelFile,
         ModelConfig &modelConfig);
     bool IsModelSupported(const std::string &modelName, ModelConfig &romConfig);
     int32_t FlushModelConfig(const std::vector<ModelConfig> &modelConfigs, bool isAdd);
     void GetAllModelConfig(std::vector<ModelConfig> &modelConfigs);
+    void GetOtaModelConfigs(std::vector<ModelConfig> &modelConfigs);
+    bool GetOtaModelConfig(const std::string &modelName, ModelConfig &modelConfig);
     int32_t GetModelConfig(const std::string &modelName, ModelConfig &modelConfig);
+    // Backend-independent adapter-framework type tag used by telemetry
+    // records ("OMC"/"OM"/"MSL"/"UNKNOWN").
+    std::string ConvertModelTypeToStr(AdapterFrameworkType modelType) const;
+    // Resolves the real install dir of a model (with the version level for
+    // plugin delivery). Returns "" for ROM preinstalled models on the
+    // read-only system partition (they are not aging targets).
+    static std::string GetInstallModelDir(const ModelConfig &modelConfig);
+    // 按 mtime 选最新版本目录；候选目录须实际含 .om 源文件
+    static bool ResolveLatestVersionFromInstallDir(const ModelConfig &romConfig, std::string &version);
 
 private:
     ModelConfigManager();

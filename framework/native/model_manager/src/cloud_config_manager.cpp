@@ -31,6 +31,7 @@
 #include "mms_error_code.h"
 #include "mms_logger.h"
 #include "model_status_manager.h"
+#include "network_manager.h"
 #include "preference_manager.h"
 
 namespace OHOS {
@@ -400,8 +401,10 @@ bool CloudConfigManager::IsModelSupported(const std::string &modelName, ModelCon
     return true;
 }
 
-int32_t CloudConfigManager::GetInstallModelConfig(const std::string &modelName, ModelConfig &modelConfig)
+int32_t CloudConfigManager::GetInstallModelConfig(const std::string &modelName, ModelConfig &modelConfig,
+                                                  InstallConfigView view)
 {
+    (void)view;
     std::lock_guard<std::mutex> lock(configMutex_);
     auto it = installModelConfigs_.find(modelName);
     if (it == installModelConfigs_.end()) {
@@ -458,6 +461,18 @@ void CloudConfigManager::GetAllModelConfig(std::vector<ModelConfig> &modelConfig
         FillRuntimeModelConfig(config);
         modelConfigs.push_back(config);
     }
+}
+
+void CloudConfigManager::GetOtaModelConfigs(std::vector<ModelConfig> &modelConfigs)
+{
+    // Every HTTPS install record is a data-side record; the OTA-only view is
+    // the full install list.
+    GetAllModelConfig(modelConfigs);
+}
+
+bool CloudConfigManager::GetOtaModelConfig(const std::string &modelName, ModelConfig &modelConfig)
+{
+    return GetModelConfig(modelName, modelConfig) == static_cast<int32_t>(MMSError::E_OK);
 }
 
 int32_t CloudConfigManager::GetModelConfig(const std::string &modelName, ModelConfig &modelConfig)
@@ -539,7 +554,7 @@ void CloudConfigManager::Refresh(bool forceRefresh)
         FinishRefresh(RefreshResult::SKIPPED_NOT_DUE);
         return;
     }
-    if (!CommonUtils::IsWifiConnected()) {
+    if (NetworkManager::GetInstance().GetNetState() != MmsNetState::NET_WIFI) {
         FinishRefresh(RefreshResult::SKIPPED_NO_WIFI);
         return;
     }
@@ -563,7 +578,7 @@ bool CloudConfigManager::RefreshForCheckUpdate()
     if (!BeginRefresh()) {
         return false;
     }
-    if (!CommonUtils::IsWifiConnected()) {
+    if (NetworkManager::GetInstance().GetNetState() != MmsNetState::NET_WIFI) {
         FinishRefresh(RefreshResult::SKIPPED_NO_WIFI);
         return false;
     }

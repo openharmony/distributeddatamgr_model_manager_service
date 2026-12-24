@@ -18,6 +18,8 @@
 
 #include <string>
 #include <sys/stat.h>
+#include "model_download_types.h"
+#include "network_manager.h"
 #include "system_ability_status_change_stub.h"
 #include "system_ability_load_callback_stub.h"
 
@@ -25,11 +27,9 @@ namespace OHOS {
 namespace ModelManagerService {
 class CommonUtils {
 public:
-    static int32_t CheckWlanState();
+    // Check current network state against the model's configured download network type.
+    static int32_t CheckNetworkState(NetworkType configType);
     static void InitDataValue();
-    // True only when Wi-Fi is actually connected, regardless of the
-    // user-facing "auto download on Wi-Fi" switch.
-    static bool IsWifiConnected();
 
 private:
     CommonUtils() = delete;

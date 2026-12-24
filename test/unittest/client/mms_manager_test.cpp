@@ -22,6 +22,7 @@
 #include "mms_error_code.h"
 #include "mms_logger.h"
 #include "model_download_info.h"
+#include "ipc_object_stub.h"
 
 #undef LOG_TAG
 #define LOG_TAG "MMSManagerTest"
@@ -189,7 +190,7 @@ HWTEST_F(MMSManagerTest, MMSManager_CommEventCallback_WifiConnected, TestSize.Le
     MMSManager& manager = MMSManager::GetInstance();
     manager.mmsProxy_ = nullptr;
     manager.downloadInfo_.clear();
-    EXPECT_NO_FATAL_FAILURE(manager.CommEventCallback(MmsCommonEvent::EVENT_WIFI_CONNECTED));
+    EXPECT_NO_FATAL_FAILURE(manager.CommEventCallback(MmsCommonEvent::EVENT_NETWORK_CONNECTED));
 }
 
 HWTEST_F(MMSManagerTest, MMSManager_CommEventCallback_WifiDisconnected, TestSize.Level1)
@@ -197,7 +198,7 @@ HWTEST_F(MMSManagerTest, MMSManager_CommEventCallback_WifiDisconnected, TestSize
     MMSManager& manager = MMSManager::GetInstance();
     manager.mmsProxy_ = nullptr;
     manager.downloadInfo_.clear();
-    EXPECT_NO_FATAL_FAILURE(manager.CommEventCallback(MmsCommonEvent::EVENT_WIFI_DISCONNECTED));
+    EXPECT_NO_FATAL_FAILURE(manager.CommEventCallback(MmsCommonEvent::EVENT_NETWORK_DISCONNECTED));
 }
 
 HWTEST_F(MMSManagerTest, MMSManager_CommEventCallback_UnknownEvent, TestSize.Level1)
@@ -292,5 +293,417 @@ HWTEST_F(MMSManagerTest, MMSManager_MMSRecipient_OnRemoteDied, TestSize.Level1)
     EXPECT_EQ(manager.mmsProxy_, nullptr);
 }
 
-} // namespace ModelManagerService
+// ==================== Branch Coverage Additions ====================
+
+/**
+ * @tc.name: MMSManager_CommEventCallback_UserSwitched
+ * @tc.desc: CommEventCallback handles the user-switched event without affecting the live proxy.
+ * @tc.type: FUNC
+ */
+HWTEST_F(MMSManagerTest, MMSManager_CommEventCallback_UserSwitched, TestSize.Level1)
+{
+    MMSManager& manager = MMSManager::GetInstance();
+    manager.mmsProxy_ = nullptr;
+    manager.downloadInfo_.clear();
+    EXPECT_NO_FATAL_FAILURE(manager.CommEventCallback(MmsCommonEvent::EVENT_USER_SWITCHED));
+}
+
+/**
+ * @tc.name: MMSManager_LoadSystemAbilitySuccess_NullRemote
+ * @tc.desc: LoadSystemAbilitySuccess returns early when the remote object is null.
+ * @tc.type: FUNC
+ */
+HWTEST_F(MMSManagerTest, MMSManager_LoadSystemAbilitySuccess_NullRemote, TestSize.Level1)
+{
+    MMSManager& manager = MMSManager::GetInstance();
+    manager.mmsProxy_ = nullptr;
+    sptr<IRemoteObject> nullRemote;
+
+    ASSERT_NO_FATAL_FAILURE(manager.LoadSystemAbilitySuccess(nullRemote));
+    EXPECT_EQ(manager.mmsProxy_, nullptr);
+}
+
+/**
+ * @tc.name: MMSManager_OnRemoteSvrDied_PromoteSuccess
+ * @tc.desc: OnRemoteSvrDied proceeds to reset when the weak remote object promotes successfully.
+ * @tc.type: FUNC
+ */
+HWTEST_F(MMSManagerTest, MMSManager_OnRemoteSvrDied_PromoteSuccess, TestSize.Level1)
+{
+    MMSManager& manager = MMSManager::GetInstance();
+    manager.mmsProxy_ = nullptr;
+    sptr<IRemoteObject> obj = sptr<IPCObjectStub>::MakeSptr(u"mms_manager_test_stub");
+    wptr<IRemoteObject> weak(obj);
+
+    manager.OnRemoteSvrDied(weak);
+
+    EXPECT_EQ(manager.mmsProxy_, nullptr);
+}
+
+/**
+ * @tc.name: MMSManager_OnRemoteSvrDied_WhenDestroying
+ * @tc.desc: OnRemoteSvrDied returns early when the manager is being destroyed.
+ * @tc.type: FUNC
+ */
+HWTEST_F(MMSManagerTest, MMSManager_OnRemoteSvrDied_WhenDestroying, TestSize.Level1)
+{
+    MMSManager& manager = MMSManager::GetInstance();
+    manager.isDestroying_.store(true);
+    wptr<IRemoteObject> remote;
+    ASSERT_NO_FATAL_FAILURE(manager.OnRemoteSvrDied(remote));
+    EXPECT_TRUE(manager.IsDestroying());
+    manager.isDestroying_.store(false);
+}
+
+/**
+ * @tc.name: MMSManager_OnRemoveSystemAbility_WhenDestroying
+ * @tc.desc: OnRemoveSystemAbility returns early when the manager is being destroyed.
+ * @tc.type: FUNC
+ */
+HWTEST_F(MMSManagerTest, MMSManager_OnRemoveSystemAbility_WhenDestroying, TestSize.Level1)
+{
+    MMSManager& manager = MMSManager::GetInstance();
+    manager.isDestroying_.store(true);
+    auto listener = sptr<MMSManager::MMSSystemAbilityStatusChangeListener>::MakeSptr();
+    ASSERT_NE(listener, nullptr);
+    ASSERT_NO_FATAL_FAILURE(listener->OnRemoveSystemAbility(mmsSaId, "device123"));
+    EXPECT_TRUE(manager.IsDestroying());
+    manager.isDestroying_.store(false);
+}
+
+namespace {
+// Minimal concrete IModelManagerService used to inject a controllable
+// non-null proxy into MMSManager without depending on IPC broker registration
+// (iface_cast would return nullptr for an unregistered descriptor).
+class TestMmsProxy : public IModelManagerService {
+public:
+    explicit TestMmsProxy(const sptr<IRemoteObject> &object) : object_(object) {}
+    ~TestMmsProxy() override = default;
+
+    sptr<IRemoteObject> AsObject() override
+    {
+        return object_;
+    }
+
+    ErrCode CheckUpdate(ModelDownloadInfo &modelInfo, bool &isUpdateAvailable) override
+    {
+        (void)modelInfo;
+        (void)isUpdateAvailable;
+        return 0;
+    }
+    ErrCode RegisterStatusCallback(const ModelDownloadInfo &modelInfo,
+        const sptr<IModelStatusCallback> &statusCallback) override
+    {
+        (void)modelInfo;
+        (void)statusCallback;
+        return 0;
+    }
+    ErrCode UnregisterStatusCallback(const ModelDownloadInfo &modelInfo) override
+    {
+        (void)modelInfo;
+        return 0;
+    }
+    ErrCode GetInstallInfo(const std::string &modelName, ModelDownloadInfo &modelInfo) override
+    {
+        (void)modelName;
+        (void)modelInfo;
+        return 0;
+    }
+    ErrCode Download(const ModelDownloadInfo &modelInfo) override
+    {
+        (void)modelInfo;
+        return 0;
+    }
+    ErrCode DownloadByCaller(const ModelDownloadInfo &modelInfo, int32_t callerPid,
+        uint32_t callerTokenId) override
+    {
+        (void)modelInfo;
+        (void)callerPid;
+        (void)callerTokenId;
+        return 0;
+    }
+    ErrCode Cancel(const ModelDownloadInfo &modelInfo) override
+    {
+        (void)modelInfo;
+        return 0;
+    }
+    ErrCode Pause(const ModelDownloadInfo &modelInfo) override
+    {
+        (void)modelInfo;
+        return 0;
+    }
+    ErrCode Resume(const ModelDownloadInfo &modelInfo) override
+    {
+        (void)modelInfo;
+        return 0;
+    }
+    ErrCode DownloadByAuth(const ModelDownloadInfo &modelInfo, int32_t authResult) override
+    {
+        (void)modelInfo;
+        (void)authResult;
+        return 0;
+    }
+    ErrCode ReportModelUsage(const std::string &modelName) override
+    {
+        (void)modelName;
+        return 0;
+    }
+    ErrCode LoadModel(const std::string &modelName, const MmsModelRuntimeConfig &config) override
+    {
+        (void)modelName;
+        (void)config;
+        return 0;
+    }
+    ErrCode RunModel(const std::string &modelName, const std::vector<std::vector<uint8_t>> &input,
+        std::vector<std::vector<float>> &output) override
+    {
+        (void)modelName;
+        (void)input;
+        (void)output;
+        return 0;
+    }
+    ErrCode RunModel(const std::string &modelName, int inputFd, int32_t inputSize, int outputFd,
+        int32_t outputSize) override
+    {
+        (void)modelName;
+        (void)inputFd;
+        (void)inputSize;
+        (void)outputFd;
+        (void)outputSize;
+        return 0;
+    }
+    ErrCode UnloadModel(const std::string &modelName) override
+    {
+        (void)modelName;
+        return 0;
+    }
+
+private:
+    sptr<IRemoteObject> object_;
+};
+
+sptr<IRemoteObject> MakeTestRemoteObject()
+{
+    return sptr<IPCObjectStub>::MakeSptr(u"mms_manager_test_stub");
+}
+} // namespace
+
+/**
+ * @tc.name: MMSManager_ResetMmsProxy_MatchWithCallback
+ * @tc.desc: ResetMmsProxy clears the proxy and invokes the death callback on a matching remote object.
+ * @tc.type: FUNC
+ */
+HWTEST_F(MMSManagerTest, MMSManager_ResetMmsProxy_MatchWithCallback, TestSize.Level1)
+{
+    MMSManager& manager = MMSManager::GetInstance();
+    manager.downloadInfo_.clear();
+    sptr<IRemoteObject> obj = MakeTestRemoteObject();
+    manager.mmsProxy_ = new TestMmsProxy(obj);
+    bool callbackCalled = false;
+    manager.callback_ = [&callbackCalled]() {
+        callbackCalled = true;
+    };
+
+    manager.ResetMmsProxy(obj);
+    bool reset = (manager.mmsProxy_ == nullptr);
+    manager.callback_ = nullptr;
+    manager.downloadInfo_.clear();
+
+    EXPECT_TRUE(callbackCalled);
+    EXPECT_TRUE(reset);
+}
+
+/**
+ * @tc.name: MMSManager_ResetMmsProxy_ProxyObjNull
+ * @tc.desc: ResetMmsProxy returns early when the proxy object is null.
+ * @tc.type: FUNC
+ */
+HWTEST_F(MMSManagerTest, MMSManager_ResetMmsProxy_ProxyObjNull, TestSize.Level1)
+{
+    MMSManager& manager = MMSManager::GetInstance();
+    manager.mmsProxy_ = new TestMmsProxy(nullptr);
+    sptr<IRemoteObject> nullRemote;
+
+    manager.ResetMmsProxy(nullRemote);
+    bool stillSet = (manager.mmsProxy_ != nullptr);
+    manager.mmsProxy_ = nullptr;
+
+    EXPECT_TRUE(stillSet);
+}
+
+/**
+ * @tc.name: MMSManager_ResetMmsProxy_RemoteMismatch
+ * @tc.desc: ResetMmsProxy returns early when the remote object differs from the proxy object.
+ * @tc.type: FUNC
+ */
+HWTEST_F(MMSManagerTest, MMSManager_ResetMmsProxy_RemoteMismatch, TestSize.Level1)
+{
+    MMSManager& manager = MMSManager::GetInstance();
+    manager.downloadInfo_.clear();
+    sptr<IRemoteObject> ownObj = MakeTestRemoteObject();
+    sptr<IRemoteObject> otherObj = MakeTestRemoteObject();
+    manager.mmsProxy_ = new TestMmsProxy(ownObj);
+
+    manager.ResetMmsProxy(otherObj);
+    bool stillSet = (manager.mmsProxy_ != nullptr);
+    manager.mmsProxy_ = nullptr;
+    manager.downloadInfo_.clear();
+
+    EXPECT_TRUE(stillSet);
+}
+
+/**
+ * @tc.name: MMSManager_ResumeDownloadingTask_UserMismatch
+ * @tc.desc: ResumeDownloadingTask skips a triggered download belonging to another user.
+ * @tc.type: FUNC
+ */
+HWTEST_F(MMSManagerTest, MMSManager_ResumeDownloadingTask_UserMismatch, TestSize.Level1)
+{
+    MMSManager& manager = MMSManager::GetInstance();
+    manager.downloadInfo_.clear();
+    ModelDownloadInfo modelInfo = CreateModelDownloadInfo("test_model_resume_mismatch");
+    manager.SetModelIsTriggerDownload(modelInfo, true);
+    auto it = manager.downloadInfo_.find("test_model_resume_mismatch");
+    ASSERT_NE(it, manager.downloadInfo_.end());
+    it->second.userId = 2147483647;
+    manager.ResumeDownloadingTask();
+    EXPECT_EQ(it->second.resumeCount, 0);
+    manager.downloadInfo_.clear();
+}
+
+/**
+ * @tc.name: MMSManager_ResumeTriggerDownloads_NoTrigger
+ * @tc.desc: ResumeTriggerDownloads skips entries that were not triggered for download.
+ * @tc.type: FUNC
+ */
+HWTEST_F(MMSManagerTest, MMSManager_ResumeTriggerDownloads_NoTrigger, TestSize.Level1)
+{
+    MMSManager& manager = MMSManager::GetInstance();
+    manager.mmsProxy_ = nullptr;
+    manager.downloadInfo_.clear();
+    ModelDownloadInfo modelInfo = CreateModelDownloadInfo("test_model_trigger_none");
+    manager.SetModelIsTriggerDownload(modelInfo, false);
+    ASSERT_NO_FATAL_FAILURE(manager.ResumeTriggerDownloads("network"));
+    EXPECT_EQ(manager.downloadInfo_.count("test_model_trigger_none"), static_cast<size_t>(1));
+    manager.downloadInfo_.clear();
+}
+
+/**
+ * @tc.name: MMSManager_ResumeTriggerDownloads_UserMismatch
+ * @tc.desc: ResumeTriggerDownloads skips a triggered download belonging to another user.
+ * @tc.type: FUNC
+ */
+HWTEST_F(MMSManagerTest, MMSManager_ResumeTriggerDownloads_UserMismatch, TestSize.Level1)
+{
+    MMSManager& manager = MMSManager::GetInstance();
+    manager.mmsProxy_ = nullptr;
+    manager.downloadInfo_.clear();
+    ModelDownloadInfo modelInfo = CreateModelDownloadInfo("test_model_trigger_mismatch");
+    manager.SetModelIsTriggerDownload(modelInfo, true);
+    auto it = manager.downloadInfo_.find("test_model_trigger_mismatch");
+    ASSERT_NE(it, manager.downloadInfo_.end());
+    it->second.userId = 2147483647;
+    ASSERT_NO_FATAL_FAILURE(manager.ResumeTriggerDownloads("switch"));
+    manager.downloadInfo_.clear();
+}
+
+/**
+ * @tc.name: MMSManager_ResumeTriggerDownloads_Trigger
+ * @tc.desc: ResumeTriggerDownloads schedules a resume task for a triggered download of the active user.
+ * @tc.type: FUNC
+ */
+HWTEST_F(MMSManagerTest, MMSManager_ResumeTriggerDownloads_Trigger, TestSize.Level1)
+{
+    MMSManager& manager = MMSManager::GetInstance();
+    manager.mmsProxy_ = nullptr;
+    manager.downloadInfo_.clear();
+    ModelDownloadInfo modelInfo = CreateModelDownloadInfo("test_model_trigger_active");
+    manager.SetModelIsTriggerDownload(modelInfo, true);
+    auto it = manager.downloadInfo_.find("test_model_trigger_active");
+    ASSERT_NE(it, manager.downloadInfo_.end());
+    it->second.userId = ERROR_USERID;
+    ASSERT_NO_FATAL_FAILURE(manager.ResumeTriggerDownloads("network"));
+    manager.downloadInfo_.clear();
+}
+
+/**
+ * @tc.name: MMSManager_ResumeTriggerDownloads_ProxyAlive
+ * @tc.desc: ResumeTriggerDownloads returns early when the mms proxy is alive.
+ * @tc.type: FUNC
+ */
+HWTEST_F(MMSManagerTest, MMSManager_ResumeTriggerDownloads_ProxyAlive, TestSize.Level1)
+{
+    MMSManager& manager = MMSManager::GetInstance();
+    manager.downloadInfo_.clear();
+    ModelDownloadInfo modelInfo = CreateModelDownloadInfo("test_model_trigger_proxy_alive");
+    manager.SetModelIsTriggerDownload(modelInfo, true);
+    auto it = manager.downloadInfo_.find("test_model_trigger_proxy_alive");
+    ASSERT_NE(it, manager.downloadInfo_.end());
+    it->second.userId = ERROR_USERID;
+
+    manager.mmsProxy_ = new TestMmsProxy(MakeTestRemoteObject());
+    manager.ResumeTriggerDownloads("network");
+    bool stillTrigger = it->second.isTriggerDownload;
+    size_t count = manager.downloadInfo_.count("test_model_trigger_proxy_alive");
+    manager.mmsProxy_ = nullptr;
+    manager.downloadInfo_.clear();
+
+    EXPECT_TRUE(stillTrigger);
+    EXPECT_EQ(count, static_cast<size_t>(1));
+}
+
+/**
+ * @tc.name: MMSManager_ResumeTriggerDownloads_DefaultUser
+ * @tc.desc: ResumeTriggerDownloads handles an entry whose userId defaults to the active user.
+ * @tc.type: FUNC
+ */
+HWTEST_F(MMSManagerTest, MMSManager_ResumeTriggerDownloads_DefaultUser, TestSize.Level1)
+{
+    MMSManager& manager = MMSManager::GetInstance();
+    manager.mmsProxy_ = nullptr;
+    manager.downloadInfo_.clear();
+    ModelDownloadInfo modelInfo = CreateModelDownloadInfo("test_model_trigger_default_user");
+    manager.SetModelIsTriggerDownload(modelInfo, true);
+    auto it = manager.downloadInfo_.find("test_model_trigger_default_user");
+    ASSERT_NE(it, manager.downloadInfo_.end());
+
+    manager.ResumeTriggerDownloads("network");
+    size_t count = manager.downloadInfo_.count("test_model_trigger_default_user");
+    manager.downloadInfo_.clear();
+
+    EXPECT_EQ(count, static_cast<size_t>(1));
+}
+
+/**
+ * @tc.name: MMSManager_SubscribeMmsStatusEvent_AlreadySubscribed
+ * @tc.desc: SubscribeMmsStatusEvent returns immediately when already subscribed.
+ * @tc.type: FUNC
+ */
+HWTEST_F(MMSManagerTest, MMSManager_SubscribeMmsStatusEvent_AlreadySubscribed, TestSize.Level1)
+{
+    MMSManager& manager = MMSManager::GetInstance();
+    manager.isSubscribeSa_.store(true);
+    ASSERT_NO_FATAL_FAILURE(manager.SubscribeMmsStatusEvent());
+    EXPECT_TRUE(manager.isSubscribeSa_.load());
+    manager.isSubscribeSa_.store(false);
+}
+
+/**
+ * @tc.name: MMSManager_SubscribeMmsStatusEvent_NotSubscribed
+ * @tc.desc: SubscribeMmsStatusEvent executes the real subscribe path when not yet subscribed.
+ * @tc.type: FUNC
+ */
+HWTEST_F(MMSManagerTest, MMSManager_SubscribeMmsStatusEvent_NotSubscribed, TestSize.Level1)
+{
+    MMSManager& manager = MMSManager::GetInstance();
+    manager.isSubscribeSa_.store(false);
+
+    manager.SubscribeMmsStatusEvent();
+    bool hasCallback = (manager.mmsSaCallback_ != nullptr);
+    manager.isSubscribeSa_.store(false);
+
+    EXPECT_TRUE(hasCallback);
+}
+
+} // ModelManagerService
 } // namespace OHOS

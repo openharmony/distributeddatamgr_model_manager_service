@@ -41,8 +41,8 @@ MMSManager::MMSManager()
         MMSManager::GetInstance().CommEventCallback(event);
     };
     MmsCommonEventManager::GetInstance().Subscribe();
-    MmsCommonEventManager::GetInstance().RegisterEvent(MmsCommonEvent::EVENT_WIFI_CONNECTED, callback);
-    MmsCommonEventManager::GetInstance().RegisterEvent(MmsCommonEvent::EVENT_WIFI_DISCONNECTED, callback);
+    MmsCommonEventManager::GetInstance().RegisterEvent(MmsCommonEvent::EVENT_NETWORK_CONNECTED, callback);
+    MmsCommonEventManager::GetInstance().RegisterEvent(MmsCommonEvent::EVENT_NETWORK_DISCONNECTED, callback);
     MmsCommonEventManager::GetInstance().RegisterEvent(MmsCommonEvent::EVENT_USER_SWITCHED, callback);
 }
 
@@ -57,11 +57,11 @@ MMSManager::~MMSManager()
 void MMSManager::CommEventCallback(const MmsCommonEvent &event)
 {
     switch (event) {
-        case MmsCommonEvent::EVENT_WIFI_CONNECTED:
+        case MmsCommonEvent::EVENT_NETWORK_CONNECTED:
             MMS_LOGI("DownLoad process wifi connect event");
-            ProcessWifiConnected();
+            ProcessNetworkConnected();
             break;
-        case MmsCommonEvent::EVENT_WIFI_DISCONNECTED:
+        case MmsCommonEvent::EVENT_NETWORK_DISCONNECTED:
             MMS_LOGD("Sdk no need process wifi disconnect event");
             break;
         case MmsCommonEvent::EVENT_USER_SWITCHED:
@@ -74,7 +74,7 @@ void MMSManager::CommEventCallback(const MmsCommonEvent &event)
     }
 }
 
-void MMSManager::ProcessWifiConnected()
+void MMSManager::ProcessNetworkConnected()
 {
     // SDK no longer does screen on/off management; Wi-Fi reconnect resumes the
     // triggered downloads directly.
@@ -178,69 +178,112 @@ void MMSManager::SubscribeMmsStatusEvent()
 
 sptr<IModelManagerService> MMSManager::GetMMSProxy()
 {
-    std::unique_lock<std::mutex> lock(proxyMutex_);
-
-    MMS_LOGI("Enter.");
-    if (mmsProxy_ != nullptr) {
-        return mmsProxy_;
+    // Fast path: plain pointer read, microsecond-scale critical section.
+    {
+        std::lock_guard<std::mutex> lock(proxyMutex_);
+        if (mmsProxy_ != nullptr) {
+            return mmsProxy_;
+        }
     }
-    auto proxy = GetMMSProxyInner(lock);
+    MMS_LOGI("Enter.");
+    auto proxy = GetMMSProxySlow();
     if (proxy == nullptr) {
         MMS_LOGI("Retry once due to initial failure");
-        proxy = GetMMSProxyInner(lock);
+        proxy = GetMMSProxySlow();
     }
     return proxy;
 }
 
-sptr<IModelManagerService> MMSManager::GetMMSProxyInner(std::unique_lock<std::mutex>& lock)
+// Slow path: only one thread at a time triggers the SAMGR load; other threads
+// keep running because proxyMutex_ is never held across LoadSystemAbility or
+// the condition-variable wait.
+sptr<IModelManagerService> MMSManager::GetMMSProxySlow()
 {
+    std::unique_lock<std::mutex> lock(loadMutex_);
+    loadFailed_.store(false);
+    // Double-check while waiting another thread may have finished the load.
+    {
+        std::lock_guard<std::mutex> plock(proxyMutex_);
+        if (mmsProxy_ != nullptr) {
+            return mmsProxy_;
+        }
+    }
+    sptr<IModelManagerService> proxy;
     auto object = SamgrUtils::CheckSystemAbility(MMS_SA_ID);
     if (object != nullptr) {
         MMS_LOGI("Check systemAbility success.");
-        mmsProxy_ = iface_cast<IModelManagerService>(object);
-        SubscribeMmsStatusEvent();
-        return mmsProxy_;
+        proxy = iface_cast<IModelManagerService>(object);
+    } else {
+        sptr<MMSLoadCallback> loadCallback = sptr<MMSLoadCallback>::MakeSptr();
+        int32_t ret = SamgrUtils::LoadSystemAbility(MMS_SA_ID, loadCallback);
+        if (ret != static_cast<int32_t>(MMSError::E_OK)) {
+            MMS_LOGE("Failed to Load systemAbility ret code: %{public}d.", ret);
+            return nullptr;
+        }
+        // The predicate flags are updated under loadMutex_ by the load callback,
+        // so the notification cannot slip between this check and the wait.
+        auto waitStatus = loadConVar_.wait_for(lock, std::chrono::seconds(LOADSA_TIMEOUT), []() {
+            const auto &manager = MMSManager::GetInstance();
+            return manager.proxyReady_.load() || manager.loadFailed_.load();
+        });
+        if (!waitStatus || !proxyReady_.load()) {
+            MMS_LOGE("Load systemAbility failed or timeout.");
+            return nullptr;
+        }
+        std::lock_guard<std::mutex> plock(proxyMutex_);
+        proxy = mmsProxy_;
     }
-
-    sptr<MMSLoadCallback> loadCallback = sptr<MMSLoadCallback>::MakeSptr();
-    int32_t ret = SamgrUtils::LoadSystemAbility(MMS_SA_ID, loadCallback);
-    if (ret != static_cast<int32_t>(MMSError::E_OK)) {
-        MMS_LOGE("Failed to Load systemAbility ret code: %{public}d.", ret);
+    if (proxy == nullptr || !proxy->AsObject()) {
+        MMS_LOGE("Failed to get proxy.");
         return nullptr;
     }
-    auto waitStatus = proxyConVar_.wait_for(lock, std::chrono::seconds(LOADSA_TIMEOUT), []() {
-        return MMSManager::GetInstance().mmsProxy_ != nullptr;
-    });
-    if (!waitStatus) {
-        MMS_LOGE("Load systemAbility timeout.");
-        mmsProxy_ = nullptr;
-        return nullptr;
+    {
+        std::lock_guard<std::mutex> plock(proxyMutex_);
+        mmsProxy_ = proxy;
+        proxyReady_.store(true);
     }
-
     SubscribeMmsStatusEvent();
-    return mmsProxy_;
+    return proxy;
 }
 
 void MMSManager::LoadSystemAbilitySuccess(const sptr<IRemoteObject> &remoteObject)
 {
     MMS_LOGI("Load MMS systemAbility success.");
-    std::lock_guard<std::mutex> lock(proxyMutex_);
-    if (remoteObject != nullptr) {
-        remoteObject->AddDeathRecipient(mmsRecipient_);
+    bool loaded = false;
+    {
+        std::lock_guard<std::mutex> lock(proxyMutex_);
+        if (remoteObject != nullptr) {
+            remoteObject->AddDeathRecipient(mmsRecipient_);
+        }
+        mmsProxy_ = iface_cast<IModelManagerService>(remoteObject);
+        loaded = (mmsProxy_ != nullptr) && mmsProxy_->AsObject();
+        if (!loaded) {
+            MMS_LOGE("Failed to get proxy.");
+            mmsProxy_ = nullptr;
+        }
     }
-    mmsProxy_ = iface_cast<IModelManagerService>(remoteObject);
-    if ((mmsProxy_ == nullptr) || (!mmsProxy_->AsObject())) {
-        MMS_LOGE("Failed to get proxy.");
-        return;
-    }
-    proxyConVar_.notify_one();
+    // Update the wait predicate and notify while holding loadMutex_: the waiter
+    // holds loadMutex_ across the predicate check and wait, so this ordering
+    // closes the lost-wakeup window.
+    std::lock_guard<std::mutex> loadLock(loadMutex_);
+    proxyReady_.store(loaded);
+    loadFailed_.store(!loaded);
+    loadConVar_.notify_all();
 }
 
 void MMSManager::LoadSystemAbilityFail()
 {
     MMS_LOGI("Load MMS systemAbility failed.");
-    std::lock_guard<std::mutex> lock(proxyMutex_);
-    mmsProxy_ = nullptr;
+    {
+        std::lock_guard<std::mutex> lock(proxyMutex_);
+        mmsProxy_ = nullptr;
+    }
+    // Notify waiters so a failed load returns immediately instead of waiting
+    // out LOADSA_TIMEOUT.
+    std::lock_guard<std::mutex> loadLock(loadMutex_);
+    proxyReady_.store(false);
+    loadFailed_.store(true);
+    loadConVar_.notify_all();
 }
 
 void MMSManager::ResumeDownloadingTask()
@@ -280,25 +323,34 @@ void MMSManager::ResumeDownloadingTask()
 
 void MMSManager::ResetMmsProxy(const sptr<IRemoteObject> &remoteObject)
 {
-    std::lock_guard<std::mutex> lock(proxyMutex_);
+    // Snapshot the death callback in the critical section; invoke it after
+    // unlocking so user code re-entering any proxyMutex_-taking SDK API cannot
+    // self-deadlock.
+    OnServerDeathCallback deathCallback;
+    {
+        std::lock_guard<std::mutex> lock(proxyMutex_);
 
-    if (mmsProxy_ == nullptr) {
-        MMS_LOGW("MmsProxy is null.");
-        return;
-    }
-    sptr<IRemoteObject> proxyObj = mmsProxy_->AsObject();
-    if (proxyObj == nullptr) {
-        MMS_LOGW("ProxyObj is null.");
-        return;
-    }
-    if (remoteObject != nullptr && remoteObject != proxyObj) {
-        MMS_LOGW("RemoteObject not equal proxyObj.");
-        return;
-    }
-    proxyObj->RemoveDeathRecipient(mmsRecipient_);
-    mmsProxy_ = nullptr;
-    if (callback_) {
-        callback_();
+        if (mmsProxy_ == nullptr) {
+            MMS_LOGW("MmsProxy is null.");
+            return;
+        }
+        sptr<IRemoteObject> proxyObj = mmsProxy_->AsObject();
+        if (proxyObj == nullptr) {
+            MMS_LOGW("ProxyObj is null.");
+            return;
+        }
+        if (remoteObject != nullptr && remoteObject != proxyObj) {
+            MMS_LOGW("RemoteObject not equal proxyObj.");
+            return;
+        }
+        proxyObj->RemoveDeathRecipient(mmsRecipient_);
+        mmsProxy_ = nullptr;
+        proxyReady_.store(false);
+        deathCallback = callback_;
+    } // ---- unlock ----
+
+    if (deathCallback) {
+        deathCallback();
     }
 
     auto task = [](const std::string &name) {

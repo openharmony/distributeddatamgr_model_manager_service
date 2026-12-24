@@ -21,7 +21,12 @@
 namespace OHOS {
 namespace ModelManagerService {
 
+// Deployment-state SO: OTA download / verify / install. Loaded at SA start.
 static const std::string EXTEND_SO_PATH = "libmms_download_adapter.z.so";
+// Runtime-state SO: on-line compile + model load / run / unload. It pulls in
+// MindSpore / NNRt / HiAI, so it is dlopen'ed lazily on first runtime use to
+// keep the SA startup peak memory low.
+static const std::string RUNTIME_EXTEND_SO_PATH = "libmms_runtime_extend.z.so";
 
 // Factory function types (used in UnloadExtends)
 using DestroyDownloadExtendFunc = void (*)(IModelDownloadAdapter*);
@@ -88,9 +93,8 @@ int32_t MmsExtendLoader::LoadExtends()
         return static_cast<int32_t>(MMSError::E_OK);
     }
 
-    // Load the download adapter SO produced by the separate
-    // model_download_adapter component. It is optional: if absent the service
-    // still starts but no concrete download backend is available.
+    // Only the deployment-state SO is loaded at SA start. The runtime-state SO
+    // is loaded lazily by GetRuntimeExtend() on first runtime request.
     extendHandle_ = LoadSo(EXTEND_SO_PATH);
     if (extendHandle_ == nullptr) {
         MMS_LOGW("Download adapter SO not found, no download backend available");
@@ -105,42 +109,44 @@ int32_t MmsExtendLoader::LoadExtends()
         MMS_LOGW("Download adapter unavailable, no download backend available");
     }
 
-    // Create runtime extend (optional — failure only warns, does not block init)
-    runtimeExtend_ = CreateExtend<IModelRuntimeExtend>(
-        extendHandle_, "CreateModelRuntimeAdapter", "runtime extend");
-
     extendsLoaded_ = true;
-    MMS_LOGI("All extends loaded successfully");
+    MMS_LOGI("Deployment extend loaded successfully, runtime extend deferred");
     return static_cast<int32_t>(MMSError::E_OK);
 }
 
 void MmsExtendLoader::UnloadExtends()
 {
-    if (!extendsLoaded_) {
-        return;
-    }
-
-    // Destroy download adapter
-    if (extendHandle_ != nullptr) {
-        auto destroyDownload = reinterpret_cast<DestroyDownloadExtendFunc>(
-            dlsym(extendHandle_, "DestroyModelDownloadAdapter"));
-        if (destroyDownload != nullptr) {
-            destroyDownload(downloadAdapter_);
+    {
+        std::lock_guard<std::mutex> lock(runtimeMutex_);
+        if (!extendsLoaded_ && runtimeHandle_ == nullptr) {
+            return;
         }
-        downloadAdapter_ = nullptr;
 
-        // Destroy runtime extend (from the same SO handle)
-        auto destroyRuntime = reinterpret_cast<DestroyRuntimeExtendFunc>(
-            dlsym(extendHandle_, "DestroyModelRuntimeAdapter"));
-        if (destroyRuntime != nullptr) {
-            destroyRuntime(runtimeExtend_);
+        // Destroy download adapter
+        if (extendHandle_ != nullptr) {
+            auto destroyDownload = reinterpret_cast<DestroyDownloadExtendFunc>(
+                dlsym(extendHandle_, "DestroyModelDownloadAdapter"));
+            if (destroyDownload != nullptr) {
+                destroyDownload(downloadAdapter_);
+            }
+            downloadAdapter_ = nullptr;
+            UnloadSo(extendHandle_);
         }
-        runtimeExtend_ = nullptr;
 
-        UnloadSo(extendHandle_);
+        // Destroy runtime extend only when its SO was actually loaded
+        if (runtimeHandle_ != nullptr) {
+            auto destroyRuntime = reinterpret_cast<DestroyRuntimeExtendFunc>(
+                dlsym(runtimeHandle_, "DestroyModelRuntimeAdapter"));
+            if (destroyRuntime != nullptr) {
+                destroyRuntime(runtimeExtend_);
+            }
+            runtimeExtend_ = nullptr;
+            UnloadSo(runtimeHandle_);
+        }
+
+        extendsLoaded_ = false;
+        runtimeLoadAttempted_ = false;
     }
-
-    extendsLoaded_ = false;
     MMS_LOGI("All extends unloaded");
 }
 
@@ -149,8 +155,30 @@ IModelDownloadAdapter* MmsExtendLoader::GetDownloadExtend() const
     return downloadAdapter_;
 }
 
-IModelRuntimeExtend* MmsExtendLoader::GetRuntimeExtend() const
+IModelRuntimeExtend* MmsExtendLoader::GetRuntimeExtend()
 {
+    std::lock_guard<std::mutex> lock(runtimeMutex_);
+    if (runtimeExtend_ != nullptr) {
+        return runtimeExtend_;
+    }
+    if (runtimeLoadAttempted_) {
+        return nullptr;
+    }
+    runtimeLoadAttempted_ = true;
+
+    runtimeHandle_ = LoadSo(RUNTIME_EXTEND_SO_PATH);
+    if (runtimeHandle_ == nullptr) {
+        MMS_LOGW("Runtime extend SO not found, runtime features unavailable");
+        return nullptr;
+    }
+    runtimeExtend_ = CreateExtend<IModelRuntimeExtend>(
+        runtimeHandle_, "CreateModelRuntimeAdapter", "runtime extend");
+    return runtimeExtend_;
+}
+
+IModelRuntimeExtend* MmsExtendLoader::GetRuntimeExtendIfLoaded() const
+{
+    std::lock_guard<std::mutex> lock(runtimeMutex_);
     return runtimeExtend_;
 }
 

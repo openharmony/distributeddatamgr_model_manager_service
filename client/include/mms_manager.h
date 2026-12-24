@@ -16,6 +16,8 @@
 #ifndef MMS_SDK_INCLUDE_MANAGER_H
 #define MMS_SDK_INCLUDE_MANAGER_H
 
+#include <atomic>
+#include <condition_variable>
 #include <map>
 #include <mutex>
 
@@ -57,13 +59,13 @@ private:
     MMSManager &operator=(const MMSManager &) = delete;
     MMSManager(MMSManager &&) = delete;
     MMSManager &operator=(MMSManager &&) = delete;
-    sptr<IModelManagerService> GetMMSProxyInner(std::unique_lock<std::mutex>& lock);
+    sptr<IModelManagerService> GetMMSProxySlow();
     void ResumeDownloadingTask();
     void ResetMmsProxy(const sptr<IRemoteObject> &remoteObject);
     void SubscribeMmsStatusEvent();
     void CommEventCallback(const MmsCommonEvent &event);
     void ResumeTriggerDownloads(const std::string &reason);
-    void ProcessWifiConnected();
+    void ProcessNetworkConnected();
 
     class MMSRecipient : public IRemoteObject::DeathRecipient {
     public:
@@ -79,7 +81,11 @@ private:
     };
 
     std::mutex proxyMutex_;
-    std::condition_variable proxyConVar_;
+    // Serializes the SAMGR load slow path. Never held while calling into user code.
+    std::mutex loadMutex_;
+    std::condition_variable loadConVar_;
+    std::atomic<bool> proxyReady_ = false;
+    std::atomic<bool> loadFailed_ = false;
     sptr<IModelManagerService> mmsProxy_ = nullptr;
     sptr<MMSRecipient> mmsRecipient_ = nullptr;
     sptr<MMSSystemAbilityStatusChangeListener> mmsSaCallback_ = nullptr;

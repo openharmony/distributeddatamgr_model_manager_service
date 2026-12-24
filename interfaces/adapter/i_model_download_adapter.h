@@ -42,6 +42,10 @@ public:
     virtual int32_t Install(const std::vector<ModelConfig> &configs, const std::vector<int32_t> &fds) = 0;
     virtual int32_t GetUpdateInfo(const ModelConfig &config, ModelDownloadInfo &info) = 0;
     virtual int32_t RegisterDownloadCallback(const ModelConfig &config, const ModelDownloadCallback &callback) = 0;
+    // Verify the signature of a downloaded plugin package (e.g. PKCS7). The
+    // concrete verification implementation stays out of this component; the
+    // adapter SO provides it. Returns E_OK when the package is trusted.
+    virtual int32_t VerifyPluginPackage(const std::string &packagePath) = 0;
 };
 
 } // namespace ModelManagerService

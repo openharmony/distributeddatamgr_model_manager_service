@@ -32,6 +32,7 @@ interface OHOS.ModelManagerService.IModelManagerService {
     void Pause([in] ModelDownloadInfo modelInfo);
     void Resume([in] ModelDownloadInfo modelInfo);
     void DownloadByAuth([in] ModelDownloadInfo modelInfo, [in] int authResult);
+    void ReportModelUsage([in] String modelName);
 
     void LoadModel([in] String modelName, [in] MmsModelRuntimeConfig config);
     void RunModel([in] String modelName, [in] List<List<unsigned char>> input, [out] List<List<float>> output);

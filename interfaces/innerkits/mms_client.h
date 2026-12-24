@@ -20,7 +20,6 @@
 #include <map>
 #include <mutex>
 #include <thread>
-#include <unordered_set>
 
 #include "mms_model_status_callback.h"
 #include "imodel_manager_service.h"
@@ -35,6 +34,8 @@ namespace OHOS {
 namespace ModelManagerService {
 constexpr uint32_t DEFAULT_UNLOAD_TIME = 10;
 constexpr uint32_t MAX_UNLOAD_TIME = 30;
+// Mirrors the service-side telemetry limit; longer names are rejected up front.
+constexpr size_t MAX_MODEL_NAME_LENGTH = 256;
 class API_EXPORT MMSClient {
 public:
     static MMSClient &GetInstance();
@@ -50,6 +51,7 @@ public:
     int32_t Pause(const ModelDownloadInfo &info);
     int32_t Resume(const ModelDownloadInfo &info);
     int32_t DownloadByAuth(const ModelDownloadInfo &info, DownloadAuthResult authResult);
+    int32_t ReportModelUsage(const std::string &modelName);
 
 private:
     MMSClient();
@@ -58,13 +60,10 @@ private:
     MMSClient &operator=(const MMSClient &) = delete;
     MMSClient(MMSClient &&) = delete;
     MMSClient &operator=(MMSClient &&) = delete;
-    void RunUpdateChecker();
     int32_t RegisterSdkCallback(const ModelDownloadInfo &info, sptr<IModelManagerService> proxy);
-    void StartAutoCheckUpdate(const std::string &modelName);
 
     std::mutex mutex_;
     sptr<MmsModelStatusCallback> mmsModelCallback_;
-    std::unordered_set<std::string> registeredModels_;
 };
 }  // namespace ModelManagerService
 }  // namespace OHOS

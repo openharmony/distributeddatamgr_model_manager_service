@@ -28,6 +28,18 @@ ModelDownloadManager &ModelDownloadManager::GetInstance()
     return instance;
 }
 
+bool ModelDownloadManager::HasInFlightTask(const std::string &modelName) const
+{
+    // The UT has no real download sessions: default to "no in-flight task"
+    // (a DOWNLOADING status is stale unless the test declares one) while
+    // still letting a test mark a task in flight for the idempotent
+    // DOWNLOADING path (e.g. DownloadModel002).
+    if (auto mock = ModelDownloadManagerMock::GetMock()) {
+        return mock->HasInFlightTask(modelName);
+    }
+    return false;
+}
+
 int32_t ModelDownloadManager::GetUpdateInfo(
     const ModelConfig &modelConfig, ModelDownloadInfo &info)
 {

@@ -437,6 +437,52 @@ uint64_t FileUtils::GetFileSize(const std::string &path)
     return st.st_size;
 }
 
+uint64_t FileUtils::GetModelDirSize(const std::string &dirPath)
+{
+    std::string normalizedPath = ForceCanonical(dirPath);
+    if (!IsValidPath(normalizedPath)) {
+        MMS_LOGE("Path is invalid for get model dir size.");
+        return 0;
+    }
+    std::error_code ec;
+    fs::directory_entry entry(normalizedPath);
+    if (!entry.is_directory(ec) || ec) {
+        MMS_LOGW("Model dir is not a directory: %{public}s", normalizedPath.c_str());
+        return 0;
+    }
+    uint64_t totalSize = 0;
+    for (auto it = fs::recursive_directory_iterator(normalizedPath,
+             fs::directory_options::skip_permission_denied, ec);
+         it != fs::recursive_directory_iterator(); it.increment(ec)) {
+        if (ec) {
+            MMS_LOGW("Iterate model dir failed: %{public}s", ec.message().c_str());
+            ec.clear();
+            continue;
+        }
+        std::error_code symlinkEc;
+        auto status = it->symlink_status(symlinkEc);
+        if (symlinkEc || !fs::is_regular_file(status)) {
+            continue;
+        }
+        std::string fileName = it->path().filename().string();
+        if (!fileName.empty() && fileName.front() == '.') {
+            continue;
+        }
+        std::string extension = it->path().extension().string();
+        if (extension == ".xml" || extension == ".json" || extension == ".tmp" || extension == ".zip") {
+            continue;
+        }
+        std::error_code statEc;
+        auto fileSize = it->file_size(statEc);
+        if (statEc) {
+            MMS_LOGW("Get file size failed: %{public}s", it->path().string().c_str());
+            continue;
+        }
+        totalSize += fileSize;
+    }
+    return totalSize;
+}
+
 bool FileUtils::ChownFileOrDir(const std::string &path, const uid_t newUid, const gid_t newGid)
 {
     std::string normalizedPath = ForceCanonical(path);

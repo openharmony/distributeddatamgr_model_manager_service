@@ -50,12 +50,20 @@ public:
 
     // ---- IModelConfigManager (HTTPS built-in config) ----
     int32_t InitModelConfig() override;
-    int32_t GetInstallModelConfig(const std::string &modelName, ModelConfig &modelConfig) override;
+    // The in-flight view is a ROM/OTA-only concept (compile window between
+    // download and install); the HTTPS backend has no ROM preinstall state,
+    // so the view parameter is accepted and ignored.
+    int32_t GetInstallModelConfig(const std::string &modelName, ModelConfig &modelConfig,
+                                  InstallConfigView view = InstallConfigView::INSTALLED_ONLY) override;
     std::string GetInstalledModelPath(const std::string &modelName, const std::string &modelFile,
         ModelConfig &modelConfig) override;
     bool IsModelSupported(const std::string &modelName, ModelConfig &outConfig) override;
     int32_t FlushModelConfig(const std::vector<ModelConfig> &modelConfigs, bool isAdd) override;
     void GetAllModelConfig(std::vector<ModelConfig> &modelConfigs) override;
+    // On the HTTPS path every install record is a data-side record, so the
+    // OTA-only view equals the full list.
+    void GetOtaModelConfigs(std::vector<ModelConfig> &modelConfigs) override;
+    bool GetOtaModelConfig(const std::string &modelName, ModelConfig &modelConfig) override;
     int32_t GetModelConfig(const std::string &modelName, ModelConfig &modelConfig) override;
 
     // ---- support-list refresh ----

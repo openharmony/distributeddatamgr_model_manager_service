@@ -15,8 +15,18 @@
 
 #include "model_auth_manager.h"
 
+#include "model_auth_manager_stub.h"
+
 namespace OHOS {
 namespace ModelManagerService {
+
+namespace MmsAuthStub {
+State &Get()
+{
+    static State state;
+    return state;
+}
+}  // namespace MmsAuthStub
 
 ModelAuthManager &ModelAuthManager::GetInstance()
 {
@@ -37,7 +47,8 @@ std::string ModelAuthManager::MakeAuthKey(const std::string &modelName, int32_t 
 int32_t ModelAuthManager::RequestAuthViaDialog(const ModelDownloadInfo &info, int32_t callerPid, uint64_t modelSize,
                                                uint32_t callerTokenId)
 {
-    return static_cast<int32_t>(MMSError::E_OK);
+    MmsAuthStub::Get().requestAuthCalls++;
+    return MmsAuthStub::Get().requestAuthRet;
 }
 
 int32_t ModelAuthManager::HandleAuthResult(const std::string &reqKey, int32_t authResult)
@@ -52,7 +63,7 @@ int32_t ModelAuthManager::HandleDialogDisconnected(const std::string &reqKey)
 
 bool ModelAuthManager::IsAuthorized(const std::string &modelName, int32_t userId)
 {
-    return true;
+    return MmsAuthStub::Get().authorized;
 }
 
 int32_t ModelAuthManager::RemoveAuthFile(const std::string &modelName, int32_t userId)

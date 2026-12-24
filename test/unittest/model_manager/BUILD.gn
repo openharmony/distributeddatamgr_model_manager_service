@@ -49,6 +49,7 @@ ohos_unittest("MMSSha256HasherTest") {
     "${mms_utils_path}:mms_utils",
   ]
   external_deps = [
+    "netmanager_base:net_conn_manager_if",
     "bounds_checking_function:libsec_static",
     "cJSON:cjson",
     "c_utils:utils",
@@ -87,6 +88,7 @@ ohos_unittest("FileUtilTest") {
     "${mms_utils_path}:mms_utils",
   ]
   external_deps = [
+    "netmanager_base:net_conn_manager_if",
     "bounds_checking_function:libsec_static",
     "cJSON:cjson",
     "c_utils:utils",
@@ -94,46 +96,6 @@ ohos_unittest("FileUtilTest") {
     "hilog:libhilog",
     "ipc:ipc_core",
     "ffrt:libffrt",
-  ]
-}
-
-ohos_unittest("MmsScheduledTimerTest") {
-  module_out_path = module_output_path
-  cflags_cc = ["-Wno-unused-variable","-Dprivate=public"]
-  sanitize = {
-    ubsan = true
-    boundary_sanitize = true
-    cfi = true
-    cfi_cross_dso = true
-    debug = false
-  }
-
-  sources = [
-    "mms_scheduled_timer_test.cpp",
-    "${mms_utils_path}/src/mms_scheduled_timer.cpp",
-    "${mms_utils_path}/src/mms_timer_info.cpp",
-  ]
-  include_dirs = [
-    "${mms_common_path}/include",
-    "${mms_utils_path}/include",
-    "mock",
-    "${target_gen_dir}",
-  ]
-
-  deps = [
-    "${mms_utils_path}:mms_utils",
-  ]
-  external_deps = [
-    "bounds_checking_function:libsec_static",
-    "cJSON:cjson",
-    "c_utils:utils",
-    "googletest:gtest_main",
-    "googletest:gmock",
-    "hilog:libhilog",
-    "ipc:ipc_core",
-    "ffrt:libffrt",
-    "ability_runtime:wantagent_innerkits",
-    "time_service:time_client",
   ]
 }
 
@@ -165,6 +127,7 @@ ohos_unittest("PreferenceManagerTest") {
     "${mms_utils_path}:mms_utils",
   ]
   external_deps = [
+    "netmanager_base:net_conn_manager_if",
     "bounds_checking_function:libsec_static",
     "cJSON:cjson",
     "c_utils:utils",
@@ -210,6 +173,7 @@ ohos_unittest("MMSModelStatusManagerTest") {
     "${mms_utils_path}:mms_utils",
   ]
   external_deps = [
+    "netmanager_base:net_conn_manager_if",
     "ipc:ipc_core",
     "bounds_checking_function:libsec_static",
     "cJSON:cjson",
@@ -223,10 +187,9 @@ ohos_unittest("MMSModelStatusManagerTest") {
     "ability_runtime:wantagent_innerkits",
     "ffrt:libffrt",
     "time_service:time_client",
-    "wifi:wifi_sdk",
   ]
   if (use_cloud_config) {
-    external_deps += [ "curl:curl_shared" ]
+    external_deps += [ "curl:curl_shared", "netmanager_base:net_conn_manager_if" ]
   }
 }
 
@@ -268,6 +231,7 @@ ohos_unittest("MmsModelConfigManagerTest") {
     "${mms_utils_path}:mms_utils",
   ]
   external_deps = [
+    "netmanager_base:net_conn_manager_if",
     "ipc:ipc_core",
     "bounds_checking_function:libsec_static",
     "cJSON:cjson",
@@ -281,10 +245,9 @@ ohos_unittest("MmsModelConfigManagerTest") {
     "ability_runtime:wantagent_innerkits",
     "ffrt:libffrt",
     "time_service:time_client",
-    "wifi:wifi_sdk",
   ]
   if (use_cloud_config) {
-    external_deps += [ "curl:curl_shared" ]
+    external_deps += [ "curl:curl_shared", "netmanager_base:net_conn_manager_if" ]
   }
 }
 
@@ -305,6 +268,7 @@ ohos_unittest("LocalModelConfigManagerTest") {
     "${mms_frameworks_native_path}/model_utils/src/preference_manager.cpp",
     "${mms_utils_path}/src/file_utils.cpp",
     "${mms_frameworks_native_path}/model_manager/src/local_config_manager.cpp",
+    "${mms_frameworks_native_path}/model_manager/src/model_config_manager.cpp",
   ]
   include_dirs = [
     "${mms_common_path}/include",
@@ -318,6 +282,7 @@ ohos_unittest("LocalModelConfigManagerTest") {
     "${mms_utils_path}:mms_utils",
   ]
   external_deps = [
+    "netmanager_base:net_conn_manager_if",
     "ipc:ipc_core",
     "bounds_checking_function:libsec_static",
     "cJSON:cjson",
@@ -329,7 +294,6 @@ ohos_unittest("LocalModelConfigManagerTest") {
     "safwk:system_ability_fwk",
     "samgr:samgr_proxy",
     "ffrt:libffrt",
-    "wifi:wifi_sdk",
   ]
 }
 
@@ -360,6 +324,7 @@ ohos_unittest("MMSModelXmlParserTest") {
     "${mms_utils_path}:mms_utils",
   ]
   external_deps = [
+    "netmanager_base:net_conn_manager_if",
     "bounds_checking_function:libsec_static",
     "c_utils:utils",
     "googletest:gtest_main",
@@ -382,8 +347,7 @@ ohos_unittest("MmsEventSubscriberTest") {
   sources = [
     "mms_event_subscriber_test.cpp",
     "${mms_framework_path}/common/src/mms_event_subscriber.cpp",
-    "${mms_utils_path}/src/mms_scheduled_timer.cpp",
-    "${mms_utils_path}/src/mms_timer_info.cpp",
+    "${mms_framework_path}/common/src/network_manager.cpp",
     "${mms_utils_path}/src/mms_ffrt.cpp",
   ]
   include_dirs = [
@@ -397,6 +361,7 @@ ohos_unittest("MmsEventSubscriberTest") {
   deps = [
   ]
   external_deps = [
+    "netmanager_base:net_conn_manager_if",
     "bounds_checking_function:libsec_static",
     "cJSON:cjson",
     "c_utils:utils",
@@ -409,7 +374,7 @@ ohos_unittest("MmsEventSubscriberTest") {
     "ability_runtime:wantagent_innerkits",
     "os_account:os_account_innerkits",
     "time_service:time_client",
-    "wifi:wifi_sdk",
+    "netmanager_base:net_conn_manager_if",
   ]
 }
 
@@ -438,6 +403,7 @@ ohos_unittest("MmsFfrtTest") {
     "${mms_service_path}:mms_service",
   ]
   external_deps = [
+    "netmanager_base:net_conn_manager_if",
     "bounds_checking_function:libsec_static",
     "cJSON:cjson",
     "c_utils:utils",
@@ -479,6 +445,7 @@ ohos_unittest("MmsZipExtractorTest") {
     "${mms_service_path}:mms_service",
   ]
   external_deps = [
+    "netmanager_base:net_conn_manager_if",
     "bounds_checking_function:libsec_static",
     "cJSON:cjson",
     "c_utils:utils",
@@ -538,6 +505,7 @@ ohos_unittest("ModelDownloadManagerTest") {
     "${mms_service_path}:mms_service",
   ]
   external_deps = [
+    "netmanager_base:net_conn_manager_if",
     "common_event_service:cesfwk_innerkits",
     "bounds_checking_function:libsec_static",
     "cJSON:cjson",
@@ -552,7 +520,6 @@ ohos_unittest("ModelDownloadManagerTest") {
     "init:libbegetutil",
     "safwk:system_ability_fwk",
     "samgr:samgr_proxy",
-    "wifi:wifi_sdk",
     "ability_runtime:wantagent_innerkits",
     "time_service:time_client",
     "zlib:shared_libz",
@@ -560,7 +527,7 @@ ohos_unittest("ModelDownloadManagerTest") {
     "openssl:libcrypto_shared",
   ]
   if (use_cloud_config) {
-    external_deps += [ "curl:curl_shared" ]
+    external_deps += [ "curl:curl_shared", "netmanager_base:net_conn_manager_if" ]
   }
 }
 
@@ -612,6 +579,7 @@ ohos_unittest("ModelDownloadManagerMockTest") {
     "${mms_service_path}:mms_service_idl",
   ]
   external_deps = [
+    "netmanager_base:net_conn_manager_if",
     "common_event_service:cesfwk_innerkits",
     "bounds_checking_function:libsec_static",
     "cJSON:cjson",
@@ -626,7 +594,6 @@ ohos_unittest("ModelDownloadManagerMockTest") {
     "init:libbegetutil",
     "safwk:system_ability_fwk",
     "samgr:samgr_proxy",
-    "wifi:wifi_sdk",
     "time_service:time_client",
     "zlib:shared_libz",
     "libxml2:libxml2",
@@ -634,7 +601,7 @@ ohos_unittest("ModelDownloadManagerMockTest") {
     "ability_runtime:wantagent_innerkits",
   ]
   if (use_cloud_config) {
-    external_deps += [ "curl:curl_shared" ]
+    external_deps += [ "curl:curl_shared", "netmanager_base:net_conn_manager_if" ]
   }
 }
 
@@ -658,6 +625,12 @@ ohos_unittest("ModelFileManagerTest") {
     "mock/model_download_manager_stub.cpp",
     "mock/model_auth_manager_stub.cpp",
     "${mms_frameworks_native_path}/model_manager/src/model_file_manager.cpp",
+    "${mms_frameworks_native_path}/model_aging_manager/src/model_lock_guard.cpp",
+    "${mms_frameworks_native_path}/model_telemetry_manager/src/model_telemetry_manager.cpp",
+    "${mms_frameworks_native_path}/model_telemetry_manager/src/hi_sys_event_writer.cpp",
+    "${mms_frameworks_native_path}/model_telemetry_manager/src/last_used_time_store.cpp",
+    "${mms_frameworks_native_path}/model_telemetry_manager/src/preference_store.cpp",
+    "${mms_frameworks_native_path}/model_telemetry_manager/src/telemetry_cache_store.cpp",
     "${mms_frameworks_native_path}/model_utils/src/model_version_utils.cpp",
     "${mms_frameworks_native_path}/model_utils/src/preference_manager.cpp",
     "${mms_utils_path}/src/file_utils.cpp",
@@ -672,6 +645,8 @@ ohos_unittest("ModelFileManagerTest") {
     "${mms_frameworks_native_path}/model_manager/include",
     "${mms_frameworks_native_path}/model_utils/include",
     "${mms_frameworks_native_path}/model_auth_manager/include",
+    "${mms_frameworks_native_path}/model_aging_manager/include",
+    "${mms_frameworks_native_path}/model_telemetry_manager/include",
     "${mms_utils_path}/include",
     "${mms_service_path}/include",
     "${mms_client_path}/include",
@@ -686,6 +661,7 @@ ohos_unittest("ModelFileManagerTest") {
     "${mms_service_path}:mms_service_idl",
   ]
   external_deps = [
+    "netmanager_base:net_conn_manager_if",
     "bounds_checking_function:libsec_static",
     "cJSON:cjson",
     "c_utils:utils",
@@ -706,12 +682,94 @@ ohos_unittest("ModelFileManagerTest") {
     "samgr:samgr_proxy",
     "safwk:system_ability_fwk",
     "curl:curl_shared",
-    "wifi:wifi_sdk",
     "libxml2:libxml2",
+    "hisysevent:libhisysevent",
   ]
 }
 
 ohos_unittest("ModelFileManagerMockTest") {
+  module_out_path = module_output_path
+  cflags_cc = [
+    "-Wno-unused-variable",
+    "-Dprivate=public",
+    "-fno-access-control",
+  ]
+  sanitize = {
+    ubsan = true
+    boundary_sanitize = true
+    # cfi disabled: gmock matcher virtual dispatch (MatcherBase::Matches) under    # ModelConfigManager::IsModelSupported trips CFI check (SIGABRT via __cfi_fail_report).
+    cfi = false
+  }
+
+  sources = [
+    "model_file_manager_mock_test.cpp",
+    "mock/model_download_manager_mock.cpp",
+    "mock/model_download_manager_stub.cpp",
+    "mock/model_auth_manager_stub.cpp",
+    "${mms_frameworks_native_path}/model_manager/src/model_file_manager.cpp",
+    "${mms_frameworks_native_path}/model_aging_manager/src/model_lock_guard.cpp",
+    "${mms_frameworks_native_path}/model_telemetry_manager/src/model_telemetry_manager.cpp",
+    "${mms_frameworks_native_path}/model_telemetry_manager/src/hi_sys_event_writer.cpp",
+    "${mms_frameworks_native_path}/model_telemetry_manager/src/last_used_time_store.cpp",
+    "${mms_frameworks_native_path}/model_telemetry_manager/src/preference_store.cpp",
+    "${mms_frameworks_native_path}/model_telemetry_manager/src/telemetry_cache_store.cpp",
+    "${mms_frameworks_native_path}/model_utils/src/model_version_utils.cpp",
+    "${mms_frameworks_native_path}/model_utils/src/preference_manager.cpp",
+    "${mms_utils_path}/src/file_utils.cpp",
+  ]
+  # ModelConfigManager/ModelStatusManager/ModelXmlParser are supplied by the mock.
+
+  include_dirs = [
+    "${mms_common_path}/include",
+    "${mms_interfaces_path}/innerkits",
+    "${mms_interfaces_path}/adapter",
+    "${mms_framework_path}/common/include",
+    "${mms_frameworks_native_path}/model_manager/include",
+    "${mms_frameworks_native_path}/model_utils/include",
+    "${mms_frameworks_native_path}/model_auth_manager/include",
+    "${mms_frameworks_native_path}/model_aging_manager/include",
+    "${mms_frameworks_native_path}/model_telemetry_manager/include",
+    "${mms_utils_path}/include",
+    "${mms_service_path}/include",
+    "${mms_client_path}/include",
+    "mock",
+  ]
+
+  public_configs = [ "${mms_service_path}:mms_idl_config" ]
+
+  deps = [
+    "${mms_utils_path}:mms_utils",
+    "${mms_utils_path}:mms_common",
+    "${mms_service_path}:mms_service_idl",
+  ]
+  external_deps = [
+    "netmanager_base:net_conn_manager_if",
+    "bounds_checking_function:libsec_static",
+    "cJSON:cjson",
+    "c_utils:utils",
+    "googletest:gtest_main",
+    "googletest:gmock",
+    "hilog:libhilog",
+    "ipc:ipc_core",
+    "ffrt:libffrt",
+    "preferences:native_preferences",
+    "init:libbegetutil",
+    "ability_base:want",
+    "ability_runtime:ability_connect_callback_stub",
+    "access_token:libaccesstoken_sdk",
+    "common_event_service:cesfwk_innerkits",
+    "ability_runtime:wantagent_innerkits",
+    "time_service:time_client",
+    "zlib:shared_libz",
+    "samgr:samgr_proxy",
+    "safwk:system_ability_fwk",
+    "curl:curl_shared",
+    "libxml2:libxml2",
+    "hisysevent:libhisysevent",
+  ]
+}
+
+ohos_unittest("MmsFileManagerCompileTest") {
   module_out_path = module_output_path
   cflags_cc = [
     "-Wno-unused-variable",
@@ -727,14 +785,21 @@ ohos_unittest("ModelFileManagerMockTest") {
   }
 
   sources = [
-    "model_file_manager_mock_test.cpp",
+    "mms_file_manager_compile_test.cpp",
     "mock/model_download_manager_mock.cpp",
     "mock/model_download_manager_stub.cpp",
     "mock/model_auth_manager_stub.cpp",
     "${mms_frameworks_native_path}/model_manager/src/model_file_manager.cpp",
+    "${mms_frameworks_native_path}/model_aging_manager/src/model_lock_guard.cpp",
+    "${mms_frameworks_native_path}/model_telemetry_manager/src/model_telemetry_manager.cpp",
+    "${mms_frameworks_native_path}/model_telemetry_manager/src/hi_sys_event_writer.cpp",
+    "${mms_frameworks_native_path}/model_telemetry_manager/src/last_used_time_store.cpp",
+    "${mms_frameworks_native_path}/model_telemetry_manager/src/preference_store.cpp",
+    "${mms_frameworks_native_path}/model_telemetry_manager/src/telemetry_cache_store.cpp",
     "${mms_frameworks_native_path}/model_utils/src/model_version_utils.cpp",
     "${mms_frameworks_native_path}/model_utils/src/preference_manager.cpp",
     "${mms_utils_path}/src/file_utils.cpp",
+    "${mms_utils_path}/src/mms_extend_loader.cpp",
   ]
   # ModelConfigManager/ModelStatusManager/ModelXmlParser are supplied by the mock.
 
@@ -746,6 +811,8 @@ ohos_unittest("ModelFileManagerMockTest") {
     "${mms_frameworks_native_path}/model_manager/include",
     "${mms_frameworks_native_path}/model_utils/include",
     "${mms_frameworks_native_path}/model_auth_manager/include",
+    "${mms_frameworks_native_path}/model_aging_manager/include",
+    "${mms_frameworks_native_path}/model_telemetry_manager/include",
     "${mms_utils_path}/include",
     "${mms_service_path}/include",
     "${mms_client_path}/include",
@@ -760,6 +827,7 @@ ohos_unittest("ModelFileManagerMockTest") {
     "${mms_service_path}:mms_service_idl",
   ]
   external_deps = [
+    "netmanager_base:net_conn_manager_if",
     "bounds_checking_function:libsec_static",
     "cJSON:cjson",
     "c_utils:utils",
@@ -780,8 +848,8 @@ ohos_unittest("ModelFileManagerMockTest") {
     "samgr:samgr_proxy",
     "safwk:system_ability_fwk",
     "curl:curl_shared",
-    "wifi:wifi_sdk",
     "libxml2:libxml2",
+    "hisysevent:libhisysevent",
   ]
 }
 
@@ -816,6 +884,7 @@ ohos_unittest("ServiceCallbackManagerTest") {
     "${mms_service_path}:mms_service_idl",
   ]
   external_deps = [
+    "netmanager_base:net_conn_manager_if",
     "bounds_checking_function:libsec_static",
     "cJSON:cjson",
     "c_utils:utils",
@@ -864,6 +933,7 @@ ohos_unittest("ModelAuthManagerTest") {
     "${mms_service_path}:mms_service_idl",
   ]
   external_deps = [
+    "netmanager_base:net_conn_manager_if",
     "bounds_checking_function:libsec_static",
     "c_utils:utils",
     "googletest:gtest_main",
@@ -877,17 +947,618 @@ ohos_unittest("ModelAuthManagerTest") {
   ]
 }
 
+# 真实实现分支覆盖：链接真实 ModelAuthManager（非 mock 空桩），与 mock 版 ModelAuthManagerTest 分离，
+# 避免单例/公共方法符号冲突
+ohos_unittest("ModelAuthManagerBranchTest") {
+  module_out_path = module_output_path
+  cflags_cc = [
+    "-Wno-unused-variable",
+    "-Dprivate=public",
+    "-fno-access-control",
+  ]
+  sanitize = {
+    ubsan = true
+    boundary_sanitize = true
+    cfi = false
+    debug = false
+  }
+
+  sources = [
+    "model_auth_manager_branch_test.cpp",
+    "${mms_frameworks_native_path}/model_auth_manager/src/model_auth_manager.cpp",
+    "${mms_frameworks_native_path}/model_auth_manager/src/dialog_connection.cpp",
+    "${mms_service_path}/src/auth_result_callback.cpp",
+    "${mms_frameworks_native_path}/model_manager/src/model_file_manager.cpp",
+    "${mms_frameworks_native_path}/model_manager/src/model_download_manager.cpp",
+    "${mms_frameworks_native_path}/model_manager/src/model_status_manager.cpp",
+    "${mms_frameworks_native_path}/model_manager/src/model_config_manager.cpp",
+    "${mms_frameworks_native_path}/model_manager/src/local_config_manager.cpp",
+    "${mms_frameworks_native_path}/model_utils/src/model_version_utils.cpp",
+    "${mms_frameworks_native_path}/model_utils/src/model_xml_parser.cpp",
+    "${mms_frameworks_native_path}/model_utils/src/preference_manager.cpp",
+    "${mms_frameworks_native_path}/model_aging_manager/src/model_lock_guard.cpp",
+    "${mms_frameworks_native_path}/model_telemetry_manager/src/model_telemetry_manager.cpp",
+    "${mms_frameworks_native_path}/model_telemetry_manager/src/hi_sys_event_writer.cpp",
+    "${mms_frameworks_native_path}/model_telemetry_manager/src/last_used_time_store.cpp",
+    "${mms_frameworks_native_path}/model_telemetry_manager/src/preference_store.cpp",
+    "${mms_frameworks_native_path}/model_telemetry_manager/src/telemetry_cache_store.cpp",
+    "${mms_utils_path}/src/file_utils.cpp",
+    "${mms_utils_path}/src/mms_sha256_hasher.cpp",
+    "${mms_utils_path}/src/mms_zip_extractor.cpp",
+  ]
+  if (use_cloud_config) {
+    sources += [
+      "${mms_frameworks_native_path}/model_manager/src/cloud_config_manager.cpp",
+    ]
+    defines = [ "MMS_USE_CLOUD_CONFIG" ]
+  }
+
+  include_dirs = [
+    "${mms_common_path}/include",
+    "${mms_interfaces_path}/innerkits",
+    "${mms_interfaces_path}/adapter",
+    "${mms_framework_path}/common/include",
+    "${mms_frameworks_native_path}/model_manager/include",
+    "${mms_frameworks_native_path}/model_utils/include",
+    "${mms_frameworks_native_path}/model_auth_manager/include",
+    "${mms_frameworks_native_path}/model_aging_manager/include",
+    "${mms_frameworks_native_path}/model_telemetry_manager/include",
+    "${mms_utils_path}/include",
+    "${mms_service_path}/include",
+    "mock",
+  ]
+
+  public_configs = [ "${mms_service_path}:mms_idl_config" ]
+
+  deps = [
+    "${mms_utils_path}:mms_utils",
+    "${mms_utils_path}:mms_common",
+    "${mms_service_path}:mms_service_idl",
+    "${mms_interfaces_path}/adapter:mms_adapter_interface",
+  ]
+  external_deps = [
+    "netmanager_base:net_conn_manager_if",
+    "common_event_service:cesfwk_innerkits",
+    "bounds_checking_function:libsec_static",
+    "cJSON:cjson",
+    "c_utils:utils",
+    "googletest:gtest_main",
+    "googletest:gmock",
+    "hilog:libhilog",
+    "ipc:ipc_core",
+    "ffrt:libffrt",
+    "preferences:native_preferences",
+    "data_share:datashare_consumer",
+    "init:libbegetutil",
+    "safwk:system_ability_fwk",
+    "samgr:samgr_proxy",
+    "ability_base:want",
+    "ability_runtime:ability_connect_callback_stub",
+    "ability_runtime:ability_manager",
+    "ability_runtime:wantagent_innerkits",
+    "access_token:libaccesstoken_sdk",
+    "time_service:time_client",
+    "zlib:shared_libz",
+    "libxml2:libxml2",
+    "openssl:libcrypto_shared",
+    "hisysevent:libhisysevent",
+    "window_manager:libwm_lite",
+  ]
+  if (use_cloud_config) {
+    external_deps += [ "curl:curl_shared" ]
+  }
+}
+
+ohos_unittest("MmsLastUsedTimeStoreTest") {
+  module_out_path = module_output_path
+  cflags_cc = ["-Wno-unused-variable","-Dprivate=public"]
+  sanitize = {
+    ubsan = true
+    boundary_sanitize = true
+    cfi = true
+    cfi_cross_dso = true
+    debug = false
+  }
+
+  sources = [
+    "mms_last_used_time_store_test.cpp",
+    "${mms_frameworks_native_path}/model_telemetry_manager/src/preference_store.cpp",
+    "${mms_frameworks_native_path}/model_telemetry_manager/src/last_used_time_store.cpp",
+    "${mms_utils_path}/src/file_utils.cpp",
+  ]
+  include_dirs = [
+    "${mms_common_path}/include",
+    "${mms_frameworks_native_path}/model_aging_manager/include",
+    "${mms_frameworks_native_path}/model_telemetry_manager/include",
+    "${mms_interfaces_path}/innerkits",
+    "${mms_utils_path}/include",
+  ]
+
+  deps = [
+    "${mms_utils_path}:mms_utils",
+  ]
+  external_deps = [
+    "bounds_checking_function:libsec_static",
+    "cJSON:cjson",
+    "c_utils:utils",
+    "googletest:gtest_main",
+    "hilog:libhilog",
+    "preferences:native_preferences",
+  ]
+}
+
+ohos_unittest("TelemetryCacheStoreTest") {
+  module_out_path = module_output_path
+  cflags_cc = ["-Wno-unused-variable","-Dprivate=public"]
+  sanitize = {
+    ubsan = true
+    boundary_sanitize = true
+    cfi = true
+    cfi_cross_dso = true
+    debug = false
+  }
+
+  sources = [
+    "telemetry_cache_store_test.cpp",
+    "${mms_frameworks_native_path}/model_telemetry_manager/src/telemetry_cache_store.cpp",
+    "mock/preference_store_mock.cpp",
+  ]
+  include_dirs = [
+    "${mms_common_path}/include",
+    "${mms_frameworks_native_path}/model_telemetry_manager/include",
+    "${mms_utils_path}/include",
+    "mock",
+  ]
+
+  deps = [
+    "${mms_utils_path}:mms_utils",
+  ]
+  external_deps = [
+    "bounds_checking_function:libsec_static",
+    "c_utils:utils",
+    "googletest:gtest_main",
+    "hilog:libhilog",
+  ]
+}
+
+ohos_unittest("MmsModelLockGuardTest") {
+  module_out_path = module_output_path
+  cflags_cc = ["-Wno-unused-variable","-Dprivate=public"]
+  sanitize = {
+    ubsan = true
+    boundary_sanitize = true
+    cfi = true
+    cfi_cross_dso = true
+    debug = false
+  }
+
+  sources = [
+    "mms_model_lock_guard_test.cpp",
+    "${mms_frameworks_native_path}/model_aging_manager/src/model_lock_guard.cpp",
+    "${mms_utils_path}/src/file_utils.cpp",
+  ]
+  include_dirs = [
+    "${mms_common_path}/include",
+    "${mms_frameworks_native_path}/model_aging_manager/include",
+    "${mms_interfaces_path}/innerkits",
+    "${mms_utils_path}/include",
+  ]
+
+  deps = [
+    "${mms_utils_path}:mms_utils",
+  ]
+  external_deps = [
+    "bounds_checking_function:libsec_static",
+    "cJSON:cjson",
+    "c_utils:utils",
+    "googletest:gtest_main",
+    "hilog:libhilog",
+  ]
+}
+
+ohos_unittest("MmsModelAgingManagerTest") {
+  module_out_path = module_output_path
+  cflags_cc = ["-Wno-unused-variable","-Dprivate=public"]
+  sanitize = {
+    ubsan = true
+    boundary_sanitize = true
+    cfi = true
+    cfi_cross_dso = true
+    debug = false
+  }
+
+  sources = [
+    "mms_model_aging_manager_test.cpp",
+    "mock/mock_last_used_time_store.cpp",
+    "mock/mock_mms_base_rdb_helper.cpp",
+    "mock/preference_store_mock.cpp",
+    "mock/hisysevent_writer_mock.cpp",
+    "${mms_frameworks_native_path}/model_aging_manager/src/model_aging_manager.cpp",
+    "${mms_frameworks_native_path}/model_aging_manager/src/model_lock_guard.cpp",
+    "${mms_frameworks_native_path}/model_manager/src/model_config_manager.cpp",
+    "${mms_frameworks_native_path}/model_manager/src/local_config_manager.cpp",
+    "${mms_frameworks_native_path}/model_manager/src/model_status_manager.cpp",
+    "${mms_frameworks_native_path}/model_utils/src/preference_manager.cpp",
+    "${mms_frameworks_native_path}/model_telemetry_manager/src/model_telemetry_manager.cpp",
+    "${mms_frameworks_native_path}/model_telemetry_manager/src/telemetry_cache_store.cpp",
+    "${mms_utils_path}/src/file_utils.cpp",
+  ]
+  include_dirs = [
+    "${mms_common_path}/include",
+    "${mms_framework_path}/common/include",
+    "${mms_interfaces_path}/innerkits",
+    "mock",
+    "${mms_frameworks_native_path}/model_aging_manager/include",
+    "${mms_frameworks_native_path}/model_manager/include",
+    "${mms_frameworks_native_path}/model_telemetry_manager/include",
+    "${mms_frameworks_native_path}/model_utils/include",
+    "${mms_utils_path}/include",
+  ]
+
+  public_configs = [ "${mms_service_path}:mms_idl_config" ]
+
+  deps = [
+    "${mms_utils_path}:mms_utils",
+  ]
+  external_deps = [
+    "bounds_checking_function:libsec_static",
+    "cJSON:cjson",
+    "c_utils:utils",
+    "googletest:gtest_main",
+    "googletest:gmock",
+    "hilog:libhilog",
+    "ipc:ipc_core",
+    "ffrt:libffrt",
+    "preferences:native_preferences",
+    "init:libbegetutil",
+    "netmanager_base:net_conn_manager_if",
+    "data_share:datashare_consumer",
+  ]
+}
+
+ohos_unittest("ModelTelemetryCaptureTest") {
+  module_out_path = module_output_path
+  cflags_cc = ["-Wno-unused-variable","-Dprivate=public"]
+  sanitize = {
+    ubsan = true
+    boundary_sanitize = true
+    cfi = true
+    cfi_cross_dso = true
+    debug = false
+  }
+
+  sources = [
+    "model_telemetry_capture_test.cpp",
+    "${mms_frameworks_native_path}/model_telemetry_manager/src/model_telemetry_manager.cpp",
+    "${mms_frameworks_native_path}/model_telemetry_manager/src/telemetry_cache_store.cpp",
+    "${mms_frameworks_native_path}/model_telemetry_manager/src/last_used_time_store.cpp",
+    "${mms_frameworks_native_path}/model_manager/src/model_config_manager.cpp",
+    "${mms_frameworks_native_path}/model_manager/src/local_config_manager.cpp",
+    "${mms_frameworks_native_path}/model_utils/src/preference_manager.cpp",
+    "${mms_utils_path}/src/file_utils.cpp",
+    "${mms_utils_path}/src/mms_sha256_hasher.cpp",
+    "mock/preference_store_mock.cpp",
+    "mock/hisysevent_writer_mock.cpp",
+  ]
+  include_dirs = [
+    "${mms_common_path}/include",
+    "${mms_framework_path}/common/include",
+    "${mms_interfaces_path}/innerkits",
+    "${mms_frameworks_native_path}/model_manager/include",
+    "${mms_frameworks_native_path}/model_telemetry_manager/include",
+    "${mms_frameworks_native_path}/model_utils/include",
+    "${mms_utils_path}/include",
+    "mock",
+  ]
+
+  deps = [
+    "${mms_utils_path}:mms_utils",
+  ]
+  external_deps = [
+    "bounds_checking_function:libsec_static",
+    "cJSON:cjson",
+    "c_utils:utils",
+    "googletest:gtest_main",
+    "hilog:libhilog",
+    "ipc:ipc_core",
+    "openssl:libcrypto_shared",
+    "preferences:native_preferences",
+    "init:libbegetutil",
+    "netmanager_base:net_conn_manager_if",
+  ]
+}
+
+ohos_unittest("MmsBaseRdbHelperTest") {
+  module_out_path = module_output_path
+  cflags_cc = ["-Wno-unused-variable","-Dprivate=public"]
+  sanitize = {
+    ubsan = true
+    boundary_sanitize = true
+    cfi = true
+    cfi_cross_dso = true
+    debug = false
+  }
+
+  sources = [
+    "mms_base_rdb_helper_test.cpp",
+    "${mms_utils_path}/src/mms_base_rdb_helper.cpp",
+  ]
+  include_dirs = [
+    "${mms_common_path}/include",
+    "${mms_utils_path}/include",
+    "${mms_interfaces_path}/innerkits",
+  ]
+
+  deps = [
+    "${mms_utils_path}:mms_utils",
+  ]
+  external_deps = [
+    "bounds_checking_function:libsec_static",
+    "cJSON:cjson",
+    "c_utils:utils",
+    "googletest:gtest_main",
+    "hilog:libhilog",
+    "ipc:ipc_core",
+    "ffrt:libffrt",
+    "data_share:datashare_consumer",
+    "samgr:samgr_proxy",
+  ]
+}
+
+ohos_unittest("ModelTelemetryFlushTest") {
+  module_out_path = module_output_path
+  cflags_cc = ["-Wno-unused-variable","-Dprivate=public"]
+  sanitize = {
+    ubsan = true
+    boundary_sanitize = true
+    cfi = true
+    cfi_cross_dso = true
+    debug = false
+  }
+
+  sources = [
+    "model_telemetry_flush_test.cpp",
+    "${mms_frameworks_native_path}/model_telemetry_manager/src/model_telemetry_manager.cpp",
+    "${mms_frameworks_native_path}/model_telemetry_manager/src/telemetry_cache_store.cpp",
+    "${mms_frameworks_native_path}/model_telemetry_manager/src/last_used_time_store.cpp",
+    "${mms_frameworks_native_path}/model_manager/src/model_config_manager.cpp",
+    "${mms_frameworks_native_path}/model_manager/src/local_config_manager.cpp",
+    "${mms_frameworks_native_path}/model_utils/src/preference_manager.cpp",
+    "${mms_utils_path}/src/file_utils.cpp",
+    "${mms_utils_path}/src/mms_sha256_hasher.cpp",
+    "mock/preference_store_mock.cpp",
+    "mock/hisysevent_writer_mock.cpp",
+  ]
+  include_dirs = [
+    "${mms_common_path}/include",
+    "${mms_framework_path}/common/include",
+    "${mms_interfaces_path}/innerkits",
+    "${mms_frameworks_native_path}/model_manager/include",
+    "${mms_frameworks_native_path}/model_telemetry_manager/include",
+    "${mms_frameworks_native_path}/model_utils/include",
+    "${mms_utils_path}/include",
+    "mock",
+  ]
+
+  deps = [
+    "${mms_utils_path}:mms_utils",
+  ]
+  external_deps = [
+    "bounds_checking_function:libsec_static",
+    "cJSON:cjson",
+    "c_utils:utils",
+    "googletest:gtest_main",
+    "hilog:libhilog",
+    "ipc:ipc_core",
+    "openssl:libcrypto_shared",
+    "preferences:native_preferences",
+    "init:libbegetutil",
+    "netmanager_base:net_conn_manager_if",
+  ]
+}
+
+# SA 重启恢复（重启收敛 -> 重编译）端到端用例：真实状态机+真实文件管理器，编译经
+# MmsExtendLoader 注入的 IModelRuntimeExtend 替身执行（在线编译由 runtime extend 提供）。
+ohos_unittest("MmsFileManagerRestartTest") {
+  module_out_path = module_output_path
+  cflags_cc = [
+    "-Wno-unused-variable",
+    "-Dprivate=public",
+    "-fno-access-control",
+  ]
+  sanitize = {
+    ubsan = true
+    boundary_sanitize = true
+    cfi = false
+    debug = false
+  }
+
+  sources = [
+    "mms_file_manager_restart_test.cpp",
+    "mock/model_download_manager_stub.cpp",
+    "mock/model_auth_manager_stub.cpp",
+    "${mms_frameworks_native_path}/model_manager/src/model_file_manager.cpp",
+    "${mms_frameworks_native_path}/model_manager/src/model_config_manager.cpp",
+    "${mms_frameworks_native_path}/model_manager/src/local_config_manager.cpp",
+    "${mms_frameworks_native_path}/model_manager/src/model_status_manager.cpp",
+    "${mms_frameworks_native_path}/model_utils/src/model_xml_parser.cpp",
+    "${mms_frameworks_native_path}/model_telemetry_manager/src/model_telemetry_manager.cpp",
+    "${mms_frameworks_native_path}/model_telemetry_manager/src/hi_sys_event_writer.cpp",
+    "${mms_frameworks_native_path}/model_telemetry_manager/src/last_used_time_store.cpp",
+    "${mms_frameworks_native_path}/model_telemetry_manager/src/preference_store.cpp",
+    "${mms_frameworks_native_path}/model_telemetry_manager/src/telemetry_cache_store.cpp",
+    "${mms_frameworks_native_path}/model_aging_manager/src/model_lock_guard.cpp",
+    "${mms_frameworks_native_path}/model_utils/src/model_version_utils.cpp",
+    "${mms_frameworks_native_path}/model_utils/src/preference_manager.cpp",
+    "${mms_framework_path}/common/src/mms_event_subscriber.cpp",
+    "${mms_utils_path}/src/common_utils.cpp",
+    "${mms_utils_path}/src/file_utils.cpp",
+    "${mms_utils_path}/src/mms_ffrt.cpp",
+    "${mms_utils_path}/src/mms_extend_loader.cpp",
+  ]
+
+  include_dirs = [
+    "${mms_common_path}/include",
+    "${mms_interfaces_path}/innerkits",
+    "${mms_interfaces_path}/adapter",
+    "${mms_framework_path}/common/include",
+    "${mms_frameworks_native_path}/model_manager/include",
+    "${mms_frameworks_native_path}/model_utils/include",
+    "${mms_frameworks_native_path}/model_auth_manager/include",
+    "${mms_frameworks_native_path}/model_aging_manager/include",
+    "${mms_frameworks_native_path}/model_telemetry_manager/include",
+    "${mms_utils_path}/include",
+    "${mms_service_path}/include",
+    "${mms_client_path}/include",
+    "mock",
+  ]
+
+  public_configs = [ "${mms_service_path}:mms_idl_config" ]
+
+  deps = [
+    "${mms_utils_path}:mms_utils",
+    "${mms_utils_path}:mms_common",
+    "${mms_service_path}:mms_service_idl",
+  ]
+  external_deps = [
+    "googletest:gmock",
+    "os_account:os_account_innerkits",
+    "data_share:datashare_consumer",
+    "netmanager_base:net_conn_manager_if",
+    "bounds_checking_function:libsec_static",
+    "cJSON:cjson",
+    "c_utils:utils",
+    "googletest:gtest_main",
+    "hilog:libhilog",
+    "ipc:ipc_core",
+    "ffrt:libffrt",
+    "preferences:native_preferences",
+    "init:libbegetutil",
+    "ability_base:want",
+    "ability_runtime:ability_connect_callback_stub",
+    "access_token:libaccesstoken_sdk",
+    "common_event_service:cesfwk_innerkits",
+    "ability_runtime:wantagent_innerkits",
+    "time_service:time_client",
+    "zlib:shared_libz",
+    "samgr:samgr_proxy",
+    "safwk:system_ability_fwk",
+    "libxml2:libxml2",
+    "hisysevent:libhisysevent",
+  ]
+}
+
+# 启动期失效 OTA 记录清理（stale-record reconciliation）行为用例：
+# 真实文件系统 + 真实 ModelConfigManager/ModelStatusManager，仅 download/auth 打桩。
+ohos_unittest("MmsFileManagerStaleRecordTest") {
+  module_out_path = module_output_path
+  cflags_cc = [
+    "-Wno-unused-variable",
+    "-Dprivate=public",
+    "-fno-access-control",
+  ]
+  sanitize = {
+    ubsan = true
+    boundary_sanitize = true
+    cfi = false
+    debug = false
+  }
+
+  sources = [
+    "mms_file_manager_stale_record_test.cpp",
+    "mock/model_download_manager_stub.cpp",
+    "mock/model_auth_manager_stub.cpp",
+    "${mms_frameworks_native_path}/model_manager/src/model_file_manager.cpp",
+    "${mms_frameworks_native_path}/model_manager/src/model_config_manager.cpp",
+    "${mms_frameworks_native_path}/model_manager/src/local_config_manager.cpp",
+    "${mms_frameworks_native_path}/model_manager/src/model_status_manager.cpp",
+    "${mms_frameworks_native_path}/model_utils/src/model_xml_parser.cpp",
+    "${mms_frameworks_native_path}/model_telemetry_manager/src/model_telemetry_manager.cpp",
+    "${mms_frameworks_native_path}/model_telemetry_manager/src/hi_sys_event_writer.cpp",
+    "${mms_frameworks_native_path}/model_telemetry_manager/src/last_used_time_store.cpp",
+    "${mms_frameworks_native_path}/model_telemetry_manager/src/preference_store.cpp",
+    "${mms_frameworks_native_path}/model_telemetry_manager/src/telemetry_cache_store.cpp",
+    "${mms_frameworks_native_path}/model_aging_manager/src/model_lock_guard.cpp",
+    "${mms_frameworks_native_path}/model_utils/src/model_version_utils.cpp",
+    "${mms_frameworks_native_path}/model_utils/src/preference_manager.cpp",
+    "${mms_framework_path}/common/src/mms_event_subscriber.cpp",
+    "${mms_utils_path}/src/common_utils.cpp",
+    "${mms_utils_path}/src/file_utils.cpp",
+    "${mms_utils_path}/src/mms_ffrt.cpp",
+  ]
+
+  include_dirs = [
+    "${mms_common_path}/include",
+    "${mms_interfaces_path}/innerkits",
+    "${mms_interfaces_path}/adapter",
+    "${mms_framework_path}/common/include",
+    "${mms_frameworks_native_path}/model_manager/include",
+    "${mms_frameworks_native_path}/model_utils/include",
+    "${mms_frameworks_native_path}/model_auth_manager/include",
+    "${mms_frameworks_native_path}/model_aging_manager/include",
+    "${mms_frameworks_native_path}/model_telemetry_manager/include",
+    "${mms_utils_path}/include",
+    "${mms_service_path}/include",
+    "${mms_client_path}/include",
+    "mock",
+  ]
+
+  public_configs = [ "${mms_service_path}:mms_idl_config" ]
+
+  deps = [
+    "${mms_utils_path}:mms_utils",
+    "${mms_utils_path}:mms_common",
+    "${mms_service_path}:mms_service_idl",
+  ]
+  external_deps = [
+    "googletest:gmock",
+    "os_account:os_account_innerkits",
+    "data_share:datashare_consumer",
+    "netmanager_base:net_conn_manager_if",
+    "bounds_checking_function:libsec_static",
+    "cJSON:cjson",
+    "c_utils:utils",
+    "googletest:gtest_main",
+    "hilog:libhilog",
+    "ipc:ipc_core",
+    "ffrt:libffrt",
+    "preferences:native_preferences",
+    "init:libbegetutil",
+    "ability_base:want",
+    "ability_runtime:ability_connect_callback_stub",
+    "access_token:libaccesstoken_sdk",
+    "common_event_service:cesfwk_innerkits",
+    "ability_runtime:wantagent_innerkits",
+    "time_service:time_client",
+    "zlib:shared_libz",
+    "samgr:samgr_proxy",
+    "safwk:system_ability_fwk",
+    "libxml2:libxml2",
+    "hisysevent:libhisysevent",
+  ]
+}
+
 group("unittest") {
   testonly = true
   deps = [
+    ":MmsFileManagerStaleRecordTest",
+    ":MmsFileManagerRestartTest",
+    ":MmsFileManagerCompileTest",
+    ":MmsLastUsedTimeStoreTest",
+    ":TelemetryCacheStoreTest",
+    ":MmsModelLockGuardTest",
+    ":MmsModelAgingManagerTest",
+    ":ModelTelemetryCaptureTest",
+    ":MmsBaseRdbHelperTest",
+    ":ModelTelemetryFlushTest",
     ":FileUtilTest",
     ":MMSSha256HasherTest",
-    ":MmsScheduledTimerTest",
     ":MMSModelStatusManagerTest",
     ":MmsEventSubscriberTest",
     ":MmsFfrtTest",
     ":MmsZipExtractorTest",
     ":ModelAuthManagerTest",
+    ":ModelAuthManagerBranchTest",
     ":ModelDownloadManagerTest",
     ":ModelDownloadManagerMockTest",
     ":ModelFileManagerTest",

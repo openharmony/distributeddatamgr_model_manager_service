@@ -222,5 +222,57 @@ HWTEST_F(MmsSha256HasherTest, Sha256Hasher010, TestSize.Level1)
     EXPECT_EQ(ret, static_cast<int32_t>(MMSError::E_OK));
     EXPECT_EQ(hashOut, "ca978112ca1bbdcafac231b39a23dc4da786eff8147c4e72b9807785afee48bb");
 }
+/**
+ * @tc.name: Sha256Hasher011
+ * @tc.desc: File size is an exact multiple of the 4096-byte read buffer, so the loop consumes
+ *           all data and the trailing "remaining > 0" branch is skipped (remaining == 0).
+ * @tc.type: FUNC
+ */
+HWTEST_F(MmsSha256HasherTest, Sha256Hasher011, TestSize.Level1)
+{
+    const std::string data(4096, 'a');
+    WriteTestDataToTempFile(data);
+
+    std::string hashOut;
+    int32_t ret = MmsSha256FileHasher::Calculate(testFilePath_.string(), hashOut);
+    EXPECT_EQ(ret, static_cast<int32_t>(MMSError::E_OK));
+    EXPECT_EQ(hashOut, "c93eee2d0db02f10acc7460d9576e122dcf8cd53c4bf8dfcae1b3e74ebcfff5a");
+}
+
+/**
+ * @tc.name: Sha256Hasher012
+ * @tc.desc: A valid directory path passes ValidRealPath; std::ifstream opens the directory
+ *           successfully and reads zero bytes, so Calculate hashes an empty stream and
+ *           returns E_OK with a 64-char digest (read-failure badbit is not set).
+ * @tc.type: FUNC
+ */
+HWTEST_F(MmsSha256HasherTest, Sha256Hasher012, TestSize.Level1)
+{
+    // The temp directory always exists in this fixture. open(2) on a directory succeeds and
+    // ifstream::read fails without badbit, so the implementation reports E_OK for empty input.
+    ASSERT_TRUE(is_directory(tempDir_));
+    std::string hashOut = "not_cleared";
+    int32_t ret = MmsSha256FileHasher::Calculate(tempDir_.string(), hashOut);
+    EXPECT_EQ(ret, static_cast<int32_t>(MMSError::E_OK));
+    EXPECT_EQ(hashOut.size(), 64u); // SHA256 of zero bytes (empty stream)
+}
+
+/**
+ * @tc.name: Sha256Hasher013
+ * @tc.desc: A file of exactly 2*4096 bytes consumes two full buffer reads and skips the
+ *           trailing partial-update branch (remaining == 0 direction on a multi-read file).
+ * @tc.type: FUNC
+ */
+HWTEST_F(MmsSha256HasherTest, Sha256Hasher013, TestSize.Level1)
+{
+    const std::string data(2 * 4096, 'b');
+    WriteTestDataToTempFile(data);
+
+    std::string hashOut;
+    int32_t ret = MmsSha256FileHasher::Calculate(testFilePath_.string(), hashOut);
+    EXPECT_EQ(ret, static_cast<int32_t>(MMSError::E_OK));
+    EXPECT_EQ(hashOut.size(), 64u);
+    EXPECT_EQ(hashOut, "b62fe49961def859a2ffd6c227d89267409abeab00179eecdef9711d5798bd5f");
+}
 }  // namespace ModelManagerService
 }  // namespace OHOS

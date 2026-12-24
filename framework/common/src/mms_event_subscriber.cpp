@@ -15,43 +15,19 @@
 #include "mms_event_subscriber.h"
 
 #include "mms_error_code.h"
+#include "network_manager.h"
 #include "os_account_manager.h"
-#include "wifi_msg.h"
 
 namespace OHOS {
 namespace ModelManagerService {
 
-static const std::string WIFI_STATE_TASK = "mms_wifi_state_task";
 static const std::string USER_SWITCH_TASK = "mms_user_switch_task";
 static constexpr int32_t DELAY_TIME = 1;  // 1ms
-// WIFI 事件处理延迟：WiFi 连接回调先于 NetManager 网络类型更新，立即触发下载时
-// DUE 侧查询网络类型仍为蜂窝网络而拒绝下载。延迟等待网络状态同步后再触发，规避竞态。
-static constexpr int32_t WIFI_STATE_DELAY_TIME = 1000;  // 1s
-
-MmsCommonEvent GetWifiStateEvent(int32_t code)
-{
-    switch (code) {
-        case static_cast<int32_t>(OHOS::Wifi::ConnState::CONNECTED):
-            return MmsCommonEvent::EVENT_WIFI_CONNECTED;
-        case static_cast<int32_t>(OHOS::Wifi::ConnState::DISCONNECTED):
-            return MmsCommonEvent::EVENT_WIFI_DISCONNECTED;
-        default:
-            MMS_LOGW("Mms received unknown wifi code: %{public}d", code);
-            return MmsCommonEvent::EVENT_WIFI_DISCONNECTED;
-    }
-}
 
 void MmsSubscriber::OnReceiveEvent(const EventFwk::CommonEventData &data)
 {
     std::string action = data.GetWant().GetAction();
-    if (action == EventFwk::CommonEventSupport::COMMON_EVENT_WIFI_CONN_STATE) {
-        int32_t code = data.GetCode();
-        MmsCommonEvent wifiEvent = GetWifiStateEvent(code);
-        auto task = [wifiEvent](const std::string &) {
-            MmsCommonEventManager::GetInstance().OnReceiveEventInner(wifiEvent);
-        };
-        MMSTimer::GetInstance().StartTimer(WIFI_STATE_TASK, WIFI_STATE_DELAY_TIME, task);
-    } else if (action == EventFwk::CommonEventSupport::COMMON_EVENT_USER_SWITCHED) {
+    if (action == EventFwk::CommonEventSupport::COMMON_EVENT_USER_SWITCHED) {
         int32_t userId = data.GetCode();
         auto task = [userId](const std::string &) {
             MmsCommonEventManager::GetInstance().UpdateActiveUserId(userId);
@@ -109,7 +85,6 @@ void MmsCommonEventManager::Subscribe()
 {
     std::lock_guard<std::mutex> lock(callbackMutex_);
     EventFwk::MatchingSkills matchingSkills;
-    matchingSkills.AddEvent(EventFwk::CommonEventSupport::COMMON_EVENT_WIFI_CONN_STATE);
     matchingSkills.AddEvent(EventFwk::CommonEventSupport::COMMON_EVENT_USER_SWITCHED);
     EventFwk::CommonEventSubscribeInfo subscribeInfo(matchingSkills);
 
@@ -121,6 +96,10 @@ void MmsCommonEventManager::Subscribe()
         return;
     }
     MMS_LOGI("Successfully subscribed to common events");
+
+    // Network connect/disconnect events come from netmanager callbacks,
+    // which are dispatched after the network state is settled.
+    NetworkManager::GetInstance().RegisterNetCallback();
 
     std::vector<int32_t> ids;
     auto errCode = AccountSA::OsAccountManager::QueryActiveOsAccountIds(ids);
