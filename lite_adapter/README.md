@@ -168,7 +168,7 @@ liteos_a IPC 命令（`lite_adapter/ipc/mms_ipc_code.h`）：`CHECK_UPDATE`、
   | `system/etc/cloud_config/mms_cloud_server.json`（target `mms_lite_cloud_config`） | 云端服务器描述符 | `/system/etc/cloud_config/mms_cloud_server.json` |
   | `system/etc/ssl/certs/cacert.pem`（target `mms_lite_ca_bundle`） | HTTPS 下载校验服务器证书用的 CA 根证书包（curl 源码自带的 `cacert.pem`） | `/system/etc/ssl/certs/cacert.pem` |
 
-CA 根证书包用于 HTTPS 下载时的服务器证书校验。小系统的 libcurl（mbedTLS 后端）没有编译默认证书路径，
+CA 根证书包用于 HTTPS 下载时的服务器证书校验。小系统的 libcurl（mbedTLS 后端）没有内置默认的证书包路径，
 小系统也没有证书管理部件，因此组件把证书包随镜像安装。下载适配器通过 `HttpDownloadAdapter::GetCaBundlePath()`
 向平台实现查询证书包路径，再用 `CURLOPT_CAINFO` 指定该文件：小系统的实现在
 `lite_adapter/port/http_download_adapter_lite.cpp`；标准系统的实现在

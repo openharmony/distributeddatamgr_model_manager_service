@@ -293,16 +293,84 @@ StoredEntry MakeEntry(const std::string &name, size_t size, char fill)
     return entry;
 }
 
+// Version 2.0 of the ZIP format, the value of both version fields of an entry.
+constexpr uint16_t ZIP_VERSION = 20;
+// Shift widths of the writers of the little-endian fields.
+constexpr uint32_t BITS_PER_BYTE = 8;
+constexpr uint32_t BITS_PER_HALFWORD = 16;
+
+// Writes the value as two bytes, the least significant byte first.
 void Put16(std::string &out, uint32_t value)
 {
     out.push_back(static_cast<char>(value & 0xff));
-    out.push_back(static_cast<char>((value >> 8) & 0xff));
+    out.push_back(static_cast<char>((value >> BITS_PER_BYTE) & 0xff));
 }
 
 void Put32(std::string &out, uint32_t value)
 {
     Put16(out, value & 0xffff);
-    Put16(out, (value >> 16) & 0xffff);
+    Put16(out, (value >> BITS_PER_HALFWORD) & 0xffff);
+}
+
+// Writes the local file header of an entry to data, followed by the name and the content of the entry.
+// An entry is stored (method 0), so its compressed size and its uncompressed size are both the length
+// of the content.
+void AppendLocalHeader(std::string &data, const StoredEntry &entry, uint32_t crc)
+{
+    uint32_t size = static_cast<uint32_t>(entry.content.size());
+    Put32(data, 0x04034b50);  // local file header
+    Put16(data, ZIP_VERSION);  // version needed to extract
+    Put16(data, 0);   // general purpose flags
+    Put16(data, 0);   // compression method: stored
+    Put16(data, 0);   // modification time
+    Put16(data, 0x21);   // modification date: 1980-01-01
+    Put32(data, crc);
+    Put32(data, size);  // compressed size
+    Put32(data, size);  // uncompressed size
+    Put16(data, static_cast<uint16_t>(entry.name.size()));
+    Put16(data, 0);   // extra field length
+    data.append(entry.name);
+    data.append(entry.content);
+}
+
+// Writes the central directory header of an entry to central, followed by the name of the entry. The
+// entry starts at offset in the archive. declaredSize, when not 0, is written in place of the content
+// size: a package that declares more content than it carries.
+void AppendCentralHeader(std::string &central, const StoredEntry &entry, uint32_t crc, uint32_t offset,
+    uint32_t declaredSize)
+{
+    uint32_t size = static_cast<uint32_t>(entry.content.size());
+    Put32(central, 0x02014b50);  // central directory header
+    Put16(central, ZIP_VERSION);  // version made by
+    Put16(central, ZIP_VERSION);  // version needed to extract
+    Put16(central, 0);  // general purpose flags
+    Put16(central, 0);  // compression method: stored
+    Put16(central, 0);  // modification time
+    Put16(central, 0x21);  // modification date: 1980-01-01
+    Put32(central, crc);
+    Put32(central, size);  // compressed size
+    Put32(central, declaredSize == 0 ? size : declaredSize);  // uncompressed size
+    Put16(central, static_cast<uint16_t>(entry.name.size()));
+    Put16(central, 0);  // extra field length
+    Put16(central, 0);  // file comment length
+    Put16(central, 0);  // disk number start
+    Put16(central, 0);  // internal file attributes
+    Put32(central, 0);  // external file attributes
+    Put32(central, offset);
+    central.append(entry.name);
+}
+
+// Writes the end of the central directory: the number of entries and the sizes of the two parts.
+void AppendEndRecord(std::string &end, size_t entryCount, uint32_t centralSize, uint32_t dataSectionSize)
+{
+    Put32(end, 0x06054b50);
+    Put16(end, 0);
+    Put16(end, 0);
+    Put16(end, static_cast<uint16_t>(entryCount));
+    Put16(end, static_cast<uint16_t>(entryCount));
+    Put32(end, centralSize);
+    Put32(end, dataSectionSize);
+    Put16(end, 0);
 }
 
 // Writes the entries to zipPath as a ZIP archive whose entries are stored
@@ -316,54 +384,16 @@ void WriteStoredZip(const std::string &zipPath, const std::vector<StoredEntry> &
     std::string data;
     std::string central;
     for (const StoredEntry &entry : entries) {
-        uint32_t size = static_cast<uint32_t>(entry.content.size());
         uint32_t crc = static_cast<uint32_t>(crc32(0, reinterpret_cast<const Bytef *>(entry.content.data()),
-            static_cast<uInt>(size)));
+            static_cast<uInt>(entry.content.size())));
         uint32_t offset = static_cast<uint32_t>(data.size());
-        uint16_t nameSize = static_cast<uint16_t>(entry.name.size());
-        // local file header
-        Put32(data, 0x04034b50);
-        Put16(data, 20);  // version needed to extract
-        Put16(data, 0);   // general purpose flags
-        Put16(data, 0);   // compression method: stored
-        Put16(data, 0);   // modification time
-        Put16(data, 0x21);  // modification date: 1980-01-01
-        Put32(data, crc);
-        Put32(data, size);  // compressed size
-        Put32(data, size);  // uncompressed size
-        Put16(data, nameSize);
-        Put16(data, 0);   // extra field length
-        data.append(entry.name);
-        data.append(entry.content);
-        // central directory header
-        Put32(central, 0x02014b50);
-        Put16(central, 20);  // version made by
-        Put16(central, 20);  // version needed to extract
-        Put16(central, 0);
-        Put16(central, 0);
-        Put16(central, 0);
-        Put16(central, 0x21);
-        Put32(central, crc);
-        Put32(central, size);
-        Put32(central, declaredSize == 0 ? size : declaredSize);
-        Put16(central, nameSize);
-        Put16(central, 0);  // extra field length
-        Put16(central, 0);  // file comment length
-        Put16(central, 0);  // disk number start
-        Put16(central, 0);  // internal file attributes
-        Put32(central, 0);  // external file attributes
-        Put32(central, offset);
-        central.append(entry.name);
+        AppendLocalHeader(data, entry, crc);
+        AppendCentralHeader(central, entry, crc, offset, declaredSize);
     }
+    uint32_t centralSize = static_cast<uint32_t>(central.size());
+    uint32_t dataSectionSize = static_cast<uint32_t>(data.size());
     std::string end;
-    Put32(end, 0x06054b50);
-    Put16(end, 0);
-    Put16(end, 0);
-    Put16(end, static_cast<uint16_t>(entries.size()));
-    Put16(end, static_cast<uint16_t>(entries.size()));
-    Put32(end, static_cast<uint32_t>(central.size()));
-    Put32(end, static_cast<uint32_t>(data.size()));
-    Put16(end, 0);
+    AppendEndRecord(end, entries.size(), centralSize, dataSectionSize);
     std::ofstream outFile(zipPath, std::ios::binary | std::ios::out | std::ios::trunc);
     outFile.write(data.data(), static_cast<std::streamsize>(data.size()));
     outFile.write(central.data(), static_cast<std::streamsize>(central.size()));
