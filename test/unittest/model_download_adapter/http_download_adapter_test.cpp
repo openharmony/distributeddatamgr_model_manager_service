@@ -18,7 +18,9 @@
 // the stored offset, SHA-256 cleanup, the assets left behind by pause/cancel,
 // the progress reports, and the integrity gate (a package is requested only
 // when a checksum is known). A scripted HTTP stub on the loopback interface
-// stands in for the cloud, so no real network is involved.
+// stands in for the cloud, so no real network is involved. Two cases cover
+// the requests that run at the same time: their connection setups are
+// serialized, their bodies are not.
 
 #include <gtest/gtest.h>
 
@@ -69,6 +71,16 @@ constexpr int COMPLETE_PROGRESS = 100;
 // still running when they act (BODY_SIZE / chunk * delay = total time).
 constexpr size_t SLOW_CHUNK_SIZE = 8 * 1024;
 constexpr int SLOW_CHUNK_DELAY_MS = 50;
+// How long the stub waits before it answers the first request of the
+// connection-setup cases: the second request must be well inside this window.
+constexpr int HEAD_DELAY_MS = 1500;
+
+// Steady-clock time in milliseconds (the order of events of the stubs).
+long long NowMs()
+{
+    return std::chrono::duration_cast<std::chrono::milliseconds>(
+        std::chrono::steady_clock::now().time_since_epoch()).count();
+}
 
 std::string MakeBody(size_t size, uint32_t seed)
 {
@@ -135,6 +147,8 @@ struct StubScript {
     // configured) answers every request as a package request.
     int descriptorStatus = 0;
     std::string descriptorBody;
+    // Waits between the request and the response: a server that is slow to answer.
+    int headDelayMs = 0;
 };
 
 std::string Trim(const std::string &text)
@@ -369,6 +383,18 @@ public:
         return "http://127.0.0.1:" + std::to_string(port_) + "/model.zip";
     }
 
+    // Steady-clock time (see NowMs) of the latest accepted connection and of
+    // the moment the first response was sent; 0 while there was none.
+    long long AcceptMs() const
+    {
+        return acceptMs_.load();
+    }
+
+    long long ResponseMs() const
+    {
+        return responseMs_.load();
+    }
+
     // Range header of every request so far, in order ("" when absent).
     std::vector<std::string> RangeHeaders()
     {
@@ -391,6 +417,7 @@ private:
             if (fd < 0) {
                 return;
             }
+            acceptMs_.store(NowMs());
             std::thread([self = shared_from_this(), fd] { self->Handle(fd); }).detach();
         }
     }
@@ -431,6 +458,11 @@ private:
         // A descriptor request is answered from the descriptor part of the
         // script when one is configured; every other request is a package
         // request.
+        if (script.headDelayMs > 0) {
+            std::this_thread::sleep_for(std::chrono::milliseconds(script.headDelayMs));
+        }
+        long long none = 0;
+        responseMs_.compare_exchange_strong(none, NowMs());
         const std::string descriptorSuffix = "/version.json";
         if (script.descriptorStatus != 0 && path.size() >= descriptorSuffix.size() &&
             path.compare(path.size() - descriptorSuffix.size(), descriptorSuffix.size(), descriptorSuffix) == 0) {
@@ -448,6 +480,8 @@ private:
     StubScript script_;
     std::vector<std::string> ranges_;
     std::vector<std::string> paths_;  // request path of every request, in order
+    std::atomic<long long> acceptMs_ { 0 };
+    std::atomic<long long> responseMs_ { 0 };
     std::thread acceptThread_;
 };
 
@@ -569,7 +603,34 @@ protected:
     {
         stub_->Stop();
         stub_.reset();
+        if (second_) {
+            second_->Stop();
+            second_.reset();
+        }
         FileUtils::DeleteDir(SANDBOX_ROOT);
+    }
+
+    // A second stub for a request that must not go to the stub of the fixture;
+    // TearDown stops it. Null when it could not be started.
+    std::shared_ptr<StubServer> StartSecondStub()
+    {
+        second_ = std::make_shared<StubServer>();
+        if (!second_->Start()) {
+            second_.reset();
+            return nullptr;
+        }
+        return second_;
+    }
+
+    // True once the stub of the fixture has received the given number of
+    // requests (checked for a few seconds).
+    bool WaitForRequests(size_t count)
+    {
+        constexpr int attempts = 300;
+        for (int i = 0; i < attempts && stub_->Paths().size() < count; ++i) {
+            std::this_thread::sleep_for(std::chrono::milliseconds(10));
+        }
+        return stub_->Paths().size() >= count;
     }
 
     ModelConfig MakeConfig(const std::string &modelName, const std::string &checksum)
@@ -663,6 +724,7 @@ protected:
     }
 
     std::shared_ptr<StubServer> stub_;
+    std::shared_ptr<StubServer> second_;
     std::string body_;
 };
 
@@ -971,6 +1033,82 @@ HWTEST_F(HttpDownloadAdapterTest, HttpProgress_ChunkedWithoutContentLength_NoPro
     EXPECT_TRUE(ranges[0].empty());
     EXPECT_EQ(ReadFile(ZipPath(config.modelName)), body_);
     EXPECT_FALSE(FileUtils::IsExistPath(PartPath(config.modelName)));
+}
+
+// ---- concurrent requests -----------------------------------------------------
+//
+// The libcurl of the small system resolves host names with gethostbyname(),
+// which is not thread-safe: two requests that set up their connection at the
+// same time can damage the heap of the process. The adapter therefore lets
+// the connection setups of its requests run one after the other, and only
+// them: the bodies are still transferred at the same time.
+
+// The connection setup of a request runs alone. The stub of the first request
+// delays its response, and the second request is started meanwhile: it may
+// connect only after the first response has begun to arrive, which the
+// times of the two stubs show.
+HWTEST_F(HttpDownloadAdapterTest, HttpSetup_ConnectionSetupsRunOneAfterTheOther, TestSize.Level1)
+{
+    CallbackRecorder recorder;
+    ModelConfig config = MakeConfig("setup_model_a", Sha256Of(body_));
+    StubScript script = MakeScript(StubScript::Behaviour::HONOUR_RANGE);
+    script.headDelayMs = HEAD_DELAY_MS;
+    stub_->SetScript(script);
+    ASSERT_EQ(Download(config, recorder), OK);
+    // The first request has reached its stub and now waits for the response.
+    ASSERT_TRUE(WaitForRequests(1)) << "the first request did not reach the stub";
+    ASSERT_EQ(stub_->ResponseMs(), 0) << "the stub answered earlier than configured";
+    std::shared_ptr<StubServer> second = StartSecondStub();
+    ASSERT_NE(second, nullptr);
+    second->SetScript(MakeScript(StubScript::Behaviour::HONOUR_RANGE));
+    CallbackRecorder recorderB;
+    ModelConfig configB = MakeConfig("setup_model_b", Sha256Of(body_));
+    configB.downloadUrl = second->Url();
+    ASSERT_EQ(Download(configB, recorderB), OK);
+    ASSERT_TRUE(recorderB.WaitForTerminal()) << "no terminal status of the second request within " << WAIT_SECONDS << " s";
+    EXPECT_EQ(recorderB.Terminal(), ModelUpgradeStatus::DOWNLOAD_SUCCESS);
+    ASSERT_TRUE(recorder.WaitForTerminal()) << "no terminal status of the first request within " << WAIT_SECONDS << " s";
+    EXPECT_EQ(recorder.Terminal(), ModelUpgradeStatus::DOWNLOAD_SUCCESS);
+    EXPECT_GE(second->AcceptMs(), stub_->ResponseMs())
+        << "the second request connected before the first response began (accepted at "
+        << second->AcceptMs() << " ms, first response at " << stub_->ResponseMs() << " ms)";
+    EXPECT_EQ(ReadFile(ZipPath(config.modelName)), body_);
+    EXPECT_EQ(ReadFile(ZipPath(configB.modelName)), body_);
+}
+
+// Only the connection setup waits. The first transfer delivers its body slowly
+// (seconds); the second one starts with the first progress of the first one
+// and is fast: it is finished while the first one is still running.
+HWTEST_F(HttpDownloadAdapterTest, HttpSetup_BodiesStillTransferAtTheSameTime, TestSize.Level1)
+{
+    std::shared_ptr<StubServer> second = StartSecondStub();
+    ASSERT_NE(second, nullptr);
+    second->SetScript(MakeScript(StubScript::Behaviour::HONOUR_RANGE));
+    CallbackRecorder recorderB;
+    ModelConfig configB = MakeConfig("parallel_model_b", Sha256Of(body_));
+    configB.downloadUrl = second->Url();
+    int32_t rcB = OK;
+    bool startedB = false;
+    CallbackRecorder recorder;
+    recorder.ActOnFirstProgress([this, &configB, &recorderB, &rcB, &startedB] {
+        rcB = Download(configB, recorderB);
+        startedB = true;
+    });
+    ModelConfig config = MakeConfig("parallel_model_a", Sha256Of(body_));
+    stub_->SetScript(MakeScript(StubScript::Behaviour::HONOUR_RANGE, true));
+    ASSERT_EQ(Download(config, recorder), OK);
+    ASSERT_TRUE(recorderB.WaitForTerminal())
+        << "the second transfer did not end within " << WAIT_SECONDS << " s (started: "
+        << (startedB ? "yes" : "no") << ")";
+    EXPECT_EQ(rcB, OK);
+    EXPECT_EQ(recorderB.Terminal(), ModelUpgradeStatus::DOWNLOAD_SUCCESS);
+    // The slow first transfer is still running when the fast second one has completed.
+    EXPECT_EQ(recorder.Terminal(), ModelUpgradeStatus::INIT) << "the second transfer waited for the end of the first one";
+    EXPECT_LT(recorder.MaxProgress(), COMPLETE_PROGRESS);
+    ASSERT_TRUE(recorder.WaitForTerminal()) << "no terminal status of the first transfer within " << WAIT_SECONDS << " s";
+    EXPECT_EQ(recorder.Terminal(), ModelUpgradeStatus::DOWNLOAD_SUCCESS);
+    EXPECT_EQ(ReadFile(ZipPath(config.modelName)), body_);
+    EXPECT_EQ(ReadFile(ZipPath(configB.modelName)), body_);
 }
 
 // ---- integrity gate ---------------------------------------------------------

@@ -34,6 +34,7 @@
 #include "common_utils.h"
 #include "file_utils.h"
 #include "http_download_adapter.h"
+#include "mms_curl_setup_guard.h"
 #include "mms_error_code.h"
 #include "mms_logger.h"
 #include "model_status_manager.h"
@@ -337,7 +338,12 @@ int32_t HttpGetString(const std::string &url, std::string &body)
     if (!caBundlePath.empty()) {
         curl_easy_setopt(handle, CURLOPT_CAINFO, caBundlePath.c_str());
     }
-    CURLcode code = curl_easy_perform(handle);
+    CURLcode code;
+    {
+        // The response is small; the guard ends with the request.
+        CurlSetupGuard setupGuard;
+        code = curl_easy_perform(handle);
+    }
     curl_easy_getinfo(handle, CURLINFO_RESPONSE_CODE, &responseCode);
     curl_easy_cleanup(handle);
     if (code != CURLE_OK || responseCode != HTTP_OK || body.empty()) {

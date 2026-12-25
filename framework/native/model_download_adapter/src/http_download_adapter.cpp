@@ -31,6 +31,7 @@
 #include "model_version_utils.h"
 #include "common.h"
 #include "file_utils.h"
+#include "mms_curl_setup_guard.h"
 #include "mms_error_code.h"
 #include "mms_logger.h"
 #include "mms_sha256_hasher.h"
@@ -116,11 +117,22 @@ struct TransferContext {
     // can notice pause/cancel and that a newer transfer took the model over.
     HttpDownloadAdapter *owner = nullptr;
     uint64_t generation = 0;
+    // Set only while curl_easy_perform() sets up the connection: the write
+    // callback ends the serialized connection setup when the body starts
+    // (see CurlSetupGuard). It points to an object on the stack of the
+    // transfer and is cleared before that frame ends.
+    CurlSetupGuard *setupGuard = nullptr;
 };
 
 size_t WriteCallback(char *data, size_t size, size_t nmemb, void *userData)
 {
     auto *ctx = static_cast<TransferContext *>(userData);
+    // The first bytes of the body have arrived: this request is connected
+    // and the next one may set up its connection.
+    if (ctx->setupGuard != nullptr) {
+        ctx->setupGuard->Release();
+        ctx->setupGuard = nullptr;
+    }
     if (ctx->file == nullptr) {
         return 0;
     }
@@ -374,7 +386,12 @@ int32_t HttpDownloadAdapter::QueryVersion(const ModelConfig &config, ModelVersio
     curl_easy_setopt(handle, CURLOPT_WRITEDATA, &body);
     ConfigureCommonRequest(handle);
 
-    CURLcode code = curl_easy_perform(handle);
+    CURLcode code;
+    {
+        // The response is small; the guard ends with the request.
+        CurlSetupGuard setupGuard;
+        code = curl_easy_perform(handle);
+    }
     curl_easy_getinfo(handle, CURLINFO_RESPONSE_CODE, &responseCode);
     curl_easy_cleanup(handle);
     if (code != CURLE_OK || responseCode != HTTP_OK || body.empty()) {
@@ -773,7 +790,17 @@ int32_t HttpDownloadAdapter::PerformTransfer(const ModelConfig &config,
 
         ConfigureCommonRequest(handle);
         ConfigureTransferRequest(handle, config, ctx, resumeFrom);
-        CURLcode code = curl_easy_perform(handle);
+        CURLcode code;
+        {
+            // Name resolution of the lite libcurl is not thread-safe, so the
+            // connection setups of concurrent requests run one after the
+            // other; the write callback releases the guard once the body of
+            // the final response starts (see CurlSetupGuard).
+            CurlSetupGuard setupGuard;
+            ctx.setupGuard = &setupGuard;
+            code = curl_easy_perform(handle);
+            ctx.setupGuard = nullptr;
+        }
         bool offsetRejected = IsResumeOffsetRejected(code, ctx);
         result = EvaluateTransferResult(code, ctx);
         FinalizePartFile(ctx, partPath, handle, offsetRejected);
