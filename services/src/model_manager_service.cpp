@@ -303,6 +303,14 @@ int32_t ModelManagerService::DownloadByAuth(const ModelDownloadInfo &info,
         return static_cast<int32_t>(MMSError::E_INVALID_PARAM);
     }
 
+    // The result of an authorization dialog only makes sense for a registered model. Without
+    // this check an unregistered name finds no pending request and the call would succeed
+    // without having done anything.
+    ModelConfig modelConfig;
+    MMS_CHECK_RETURN_LOGE(ModelConfigManager::GetInstance().IsModelSupported(info.GetName(), modelConfig),
+        static_cast<int32_t>(MMSError::E_MODEL_NOT_SUPPORT), "Model not support, name=%{public}s",
+        info.GetName().c_str());
+
     MMS_LOGI("DownloadByAuth modelName=%{public}s, authResult=%{public}d",
         info.GetName().c_str(), authResult);
     int32_t userId = MmsCommonEventManager::GetInstance().GetActiveUserId();

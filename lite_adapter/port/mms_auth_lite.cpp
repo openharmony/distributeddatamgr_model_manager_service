@@ -88,5 +88,10 @@ bool ModelAuthManager::HasPendingAuthRequest()
     return false;
 }
 
+void ModelAuthManager::RemoveDeferredDownload(const std::string &modelName)
+{
+    (void)modelName;
+}
+
 } // namespace ModelManagerService
 } // namespace OHOS

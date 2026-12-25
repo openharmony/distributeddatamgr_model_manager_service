@@ -169,6 +169,22 @@ enum class MMSError : int32_t {
     MANAGE_E_WAITING_AUTH,
     MANAGE_E_USER_SWITCH_PAUSED,
 };
+
+// Whether an error code names an unmet network condition of a download. It is the code
+// carried by a download paused or held back by the network, which continues by itself
+// once the network allows it.
+inline bool IsNetworkError(int32_t errCode)
+{
+    switch (static_cast<MMSError>(errCode)) {
+        case MMSError::E_BAD_INTERNET:
+        case MMSError::E_WLAN_UNAVAILABLE:
+        case MMSError::E_WLAN_SWITCH_CLOSE:
+        case MMSError::E_NETWORK_UNAVAILABLE:
+            return true;
+        default:
+            return false;
+    }
+}
 }  // namespace ModelManagerService
 }  // namespace OHOS
 

@@ -45,6 +45,9 @@ public:
     int32_t RemoveAuthFile(const std::string &modelName, int32_t userId);
     void RemoveAllAuthFiles(const std::string &modelName);
     bool HasPendingAuthRequest();
+    // The small system never shows an authorization dialog, so no download is
+    // ever deferred; the call only keeps the business core linkable.
+    void RemoveDeferredDownload(const std::string &modelName);
 
 private:
     ModelAuthManager() = default;

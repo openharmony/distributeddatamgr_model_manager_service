@@ -20,6 +20,14 @@
 
 namespace OHOS {
 namespace ModelManagerService {
+namespace {
+// Statuses in which a download attempt has definitively failed.
+bool IsFailureStatus(ModelStatus status)
+{
+    return status == ModelStatus::DOWNLOAD_FAILED || status == ModelStatus::COPY_FAILED ||
+           status == ModelStatus::INSTALL_FAILED || status == ModelStatus::COMPILE_FAILED;
+}
+}  // namespace
 
 MmsModelStatusCallback::MmsModelStatusCallback()
 {
@@ -51,11 +59,15 @@ int32_t MmsModelStatusCallback::OnModelStatusChanged(int32_t error, const ModelD
         callback = it->second;
         callback->OnModelStatusChanged(error, info);
     }
-    // Download failed or success, no need set recover flag
-    // User-switch pause is transient; keep the recover flag so the SDK can resume later.
-    if ((error != static_cast<int32_t>(MMSError::E_OK) &&
-         error != static_cast<int32_t>(MMSError::MANAGE_E_USER_SWITCH_PAUSED)) ||
-        info.GetStatus() == ModelStatus::READY) {
+    // Download failed or success, no need set recover flag.
+    // User-switch and network holds are transient; keep the recover flag so the SDK can resume later.
+    // A network error on a status that is not a failure means the service continues the download
+    // by itself once the network allows it: a download paused by the network, or one the user
+    // authorized while the network was away and that has not started yet.
+    bool transientHold = error == static_cast<int32_t>(MMSError::MANAGE_E_USER_SWITCH_PAUSED) ||
+        (IsNetworkError(error) && !IsFailureStatus(info.GetStatus()));
+    if ((error != static_cast<int32_t>(MMSError::E_OK) && !transientHold) ||
+         info.GetStatus() == ModelStatus::READY) {
         MMS_LOGI("Download fail or Download success, set model no triger");
         MMSManager::GetInstance().SetModelIsTriggerDownload(info, false);
     }

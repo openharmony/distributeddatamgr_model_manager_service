@@ -110,6 +110,17 @@ private:
     void InitAllModelUpdateStatus();
     void RebuildModelLockFiles();
     int32_t CheckDownloadParam(const ModelDownloadInfo &info);
+    // Cancel of a COPY_FAILED / INSTALL_FAILED model: the transfer is over, so
+    // only the package this attempt downloaded is removed and the model settles
+    // back to its previous state (READY while a version is still installed,
+    // otherwise UNDOWNLOADED). Always resolves; a cleanup failure only logs.
+    // Caller must hold mutex_.
+    int32_t CancelFailedInstall(const std::string &modelName, ModelConfig config);
+    // Removes the files a failed attempt staged under the service box: the HTTPS
+    // package and the version directory (which holds the staged plugin package).
+    // The directory of installedVersion and anything outside the model root stay.
+    void RemoveStagedPackage(const std::string &modelName, const ModelConfig &config,
+        const std::string &installedVersion);
     int32_t GetCloudRomDownloadPath(const std::string &modelName, std::string &downloadPath);
     int32_t CheckDiskSpaceBeforeDownload(const ModelConfig &romConfig, const std::string &modelName);
     int32_t CheckDownloadAuth(const ModelDownloadInfo &info, const ModelConfig &romConfig, bool skipAuth,

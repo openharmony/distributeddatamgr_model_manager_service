@@ -19,6 +19,8 @@
 #define MODEL_AUTH_MANAGER_STUB_H
 
 #include <cstdint>
+#include <string>
+#include <vector>
 
 #include "mms_error_code.h"
 
@@ -29,12 +31,15 @@ struct State {
     bool authorized = true;
     int32_t requestAuthRet = static_cast<int32_t>(MMSError::E_OK);
     uint32_t requestAuthCalls = 0;
+    // Model names whose deferred (waiting for network) authorized download was dropped.
+    std::vector<std::string> removedDeferredDownloads;
 
     void Reset()
     {
         authorized = true;
         requestAuthRet = static_cast<int32_t>(MMSError::E_OK);
         requestAuthCalls = 0;
+        removedDeferredDownloads.clear();
     }
 };
 

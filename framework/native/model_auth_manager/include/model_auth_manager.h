@@ -23,6 +23,7 @@
 #include "ability_connect_callback_stub.h"
 #include "accesstoken_kit.h"
 #include "want.h"
+#include "mms_event_subscriber.h"
 #include "auth_result_callback.h"
 #include "common.h"
 #include "mms_error_code.h"
@@ -64,9 +65,13 @@ public:
     int32_t RemoveAuthFile(const std::string &modelName, int32_t userId);
     void RemoveAllAuthFiles(const std::string &modelName);
     bool HasPendingAuthRequest();
+    // Drops the download of a model that waits for the network after the user
+    // authorized it, for example because the business cancelled or started the
+    // download itself.
+    void RemoveDeferredDownload(const std::string &modelName);
 
 private:
-    ModelAuthManager() = default;
+    ModelAuthManager();
     ModelAuthManager(const ModelAuthManager &) = delete;
     ModelAuthManager &operator=(const ModelAuthManager &) = delete;
 
@@ -74,6 +79,30 @@ private:
     // parameter (tests cannot change a const.* parameter at runtime). When
     // empty (default), the real system parameter is read.
     static std::string testOverseaParam_;
+
+    // Test injection point for the network condition of the download that follows
+    // an authorization (tests cannot take the device offline). Negative by default,
+    // which reads the real network state.
+    static int32_t testDownloadNetworkError_;
+
+    // Network condition the download of modelName depends on: E_OK when it is met
+    // (or the model has no configuration to derive a network type from), otherwise
+    // the error code that names the unmet condition.
+    static int32_t GetDownloadNetworkError(const std::string &modelName);
+    // Reports a download the user authorized that could not start for a reason other
+    // than the network: DOWNLOAD_FAILED plus the reason.
+    static void NotifyDownloadNotStarted(const ModelDownloadInfo &info, int32_t errCode);
+    // Keeps an authorized download whose network is unavailable and tells the business,
+    // with the network error code, that it is held back. Same contract as a download
+    // paused by the network: the model keeps its current status and the download
+    // continues by itself once the network allows it.
+    void DeferAuthorizedDownload(const ModelDownloadInfo &info, int32_t networkErr);
+    // Starts the download of an authorized model through the timer; a start that fails
+    // is reported, and one that fails on the network is deferred again.
+    void StartAuthorizedDownload(const ModelDownloadInfo &info);
+    // Starts every deferred download whose network is available again. The deferred
+    // downloads only live in memory: they are lost when the service is unloaded.
+    void ResumeDeferredDownloads();
 
     int32_t GetCallerWindowInfo(int32_t callerPid, uint32_t callerTokenId, int32_t userId,
                                 WindowRect &windowRect, sptr<IRemoteObject> &abilityToken);
@@ -97,6 +126,9 @@ private:
     std::map<std::string, sptr<DialogConnection>> dialogConnections_;
     std::mutex authCacheMutex_;
     std::map<std::string, bool> authCache_;
+    // Authorized downloads waiting for their network, keyed by model name and
+    // guarded by requestMutex_.
+    std::map<std::string, ModelDownloadInfo> deferredDownloads_;
 };
 
 }  // namespace ModelManagerService

@@ -73,6 +73,8 @@ using OHOS::Security::AccessToken::TokenIdKit;
 
 constexpr int32_t MMS_MANAGE_BASE = 28192768; // 0x01AE3000
 constexpr int32_t MANAGE_E_MODEL_NO_NEW_VERSION_CODE = MMS_MANAGE_BASE + 6; // 28192774
+constexpr int32_t MANAGE_E_MODEL_TYPE_NOT_FOUND_CODE = MMS_MANAGE_BASE + 3; // 28192771
+constexpr int32_t MANAGE_E_MODEL_NOT_PRE_INSTALL_CODE = MMS_MANAGE_BASE + 5; // 28192773
 
 // ---------------------------------------------------------------------------
 // MMSClient test double
@@ -2058,6 +2060,40 @@ HWTEST_F(ModelManagerNapiTest, UnsubscribeUnknownModelNoOp, TestSize.Level1)
 
     EXPECT_NE(CallEntry(GetExport("offModelStatusChange"), 0, nullptr), nullptr);
     EXPECT_EQ(State().unregisterCallback.load(), 1);
+}
+
+// off(modelName) for a model this env never subscribed to asks the service whether the
+// model is registered: an unregistered model is reported as not found (37002001) instead
+// of a hollow success, and nothing is unregistered.
+HWTEST_F(ModelManagerNapiTest, OffModelStatusChangeUnregisteredModelRejected, TestSize.Level1)
+{
+    AllowSystemAppAndPermission();
+    State().nextError = MANAGE_E_MODEL_TYPE_NOT_FOUND_CODE;
+    napi_value name = MakeString(env_, "no_such_model");
+    napi_value result = CallEntry(GetExport("offModelStatusChange"), 1, &name);
+    EXPECT_EQ(result, nullptr);
+    JsError error;
+    ASSERT_TRUE(TakePendingError(env_, error));
+    EXPECT_EQ(error.code, MMS_MODEL_NOT_FOUND);
+    EXPECT_NE(error.code, MANAGE_E_MODEL_TYPE_NOT_FOUND_CODE);
+    EXPECT_EQ(State().getInstallInfo.load(), 1);
+    EXPECT_EQ(State().unregisterCallback.load(), 0);
+}
+
+// A registered model this env never subscribed to is still a no-op: the service knows the
+// model even while it is not installed yet.
+HWTEST_F(ModelManagerNapiTest, OffModelStatusChangeRegisteredModelWithoutSubscriptionNoOp, TestSize.Level1)
+{
+    AllowSystemAppAndPermission();
+    // Registered but not installed yet: the service answers "not pre-installed".
+    State().nextError = MANAGE_E_MODEL_NOT_PRE_INSTALL_CODE;
+    napi_value name = MakeString(env_, "registered_not_installed");
+    napi_value result = CallEntry(GetExport("offModelStatusChange"), 1, &name);
+    ASSERT_NE(result, nullptr);
+    JsError error;
+    EXPECT_FALSE(TakePendingError(env_, error));
+    EXPECT_EQ(State().getInstallInfo.load(), 1);
+    EXPECT_EQ(State().unregisterCallback.load(), 0);
 }
 
 // R7B: off(model, otherCallback) must skip the non-matching subscription and keep it.

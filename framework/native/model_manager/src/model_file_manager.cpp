@@ -1228,7 +1228,13 @@ int32_t ModelFileManager::DownloadModelInner(const ModelDownloadInfo &info, bool
     }
     MMS_CHECK_RETURN_LOGE(ret == static_cast<int32_t>(MMSError::E_OK), ret, "Download auth check failed");
 
-    return StartDownloadOrResume(info, romConfig, currentStatus, skipAuth);
+    ret = StartDownloadOrResume(info, romConfig, currentStatus, skipAuth);
+    if (ret == static_cast<int32_t>(MMSError::E_OK)) {
+        // The download is under way: an earlier consent that still waits for the
+        // network must not start it a second time.
+        ModelAuthManager::GetInstance().RemoveDeferredDownload(info.GetName());
+    }
+    return ret;
 }
 
 int32_t ModelFileManager::ValidateForDownload(const ModelDownloadInfo &info, ModelStatus &currentStatus,
@@ -1404,6 +1410,9 @@ int32_t ModelFileManager::ResolveDownloadPaths(ModelConfig &romConfig, bool isHt
 
 int32_t ModelFileManager::Cancel(const ModelDownloadInfo &info)
 {
+    // A download the user authorized while offline waits for the network without a task
+    // of its own; cancelling must drop it too, whatever the model status is.
+    ModelAuthManager::GetInstance().RemoveDeferredDownload(info.GetName());
     std::lock_guard<std::recursive_mutex> lock(mutex_);
     ModelStatus currentStatus;
     ModelConfig romConfig;
@@ -1419,6 +1428,12 @@ int32_t ModelFileManager::Cancel(const ModelDownloadInfo &info)
         MMS_LOGW("Model is waiting auth, cancel is not allowed, status=%{public}d",
                   static_cast<int32_t>(currentStatus));
         return static_cast<int32_t>(MMSError::MANAGE_E_MODEL_INVALID_STATUS);
+    }
+
+    // A copy/install failure leaves the package of the attempt on disk while no
+    // engine task is left to cancel: the request resolves once that package is removed.
+    if (currentStatus == ModelStatus::COPY_FAILED || currentStatus == ModelStatus::INSTALL_FAILED) {
+        return CancelFailedInstall(info.GetName(), romConfig);
     }
 
     // Cancel is only valid for in-flight / paused / failed downloads. Other states (READY / UNDOWNLOADED etc.)
@@ -1440,6 +1455,76 @@ int32_t ModelFileManager::Cancel(const ModelDownloadInfo &info)
 
     ModelAuthManager::GetInstance().RemoveAllAuthFiles(info.GetName());
     return static_cast<int32_t>(MMSError::E_OK);
+}
+
+int32_t ModelFileManager::CancelFailedInstall(const std::string &modelName, ModelConfig config)
+{
+    if (config.modelVersionCode.empty()) {
+        // The SA may have restarted since the attempt failed, dropping the in-memory
+        // target version; re-query it so the package of this attempt can be located.
+        ModelDownloadInfo updateInfo(modelName);
+        bool needUpdate = false;
+        int32_t checkRet = CheckModelNeedUpdate(updateInfo, needUpdate);
+        MMS_LOGI("Re-query failed attempt for cancel, model: %{public}s, ret=%{public}d, needUpdate=%{public}d",
+            modelName.c_str(), checkRet, needUpdate);
+        config.modelVersionCode = modelNewVersions_[modelName];
+    }
+    ModelConfig installedConfig;
+    bool installed = ModelConfigManager::GetInstance().GetInstallModelConfig(modelName, installedConfig) ==
+        static_cast<int32_t>(MMSError::E_OK);
+    if (config.modelVersionCode.empty()) {
+        MMS_LOGW("Target version of failed attempt unknown, skip removing its package: %{public}s",
+            modelName.c_str());
+    } else {
+        (void)ResolveDownloadPaths(config, config.updateType == UpdateType::HTTPS);
+        int32_t deleteRet = ModelDownloadManager::GetInstance().DeleteModel(config);
+        if (deleteRet != static_cast<int32_t>(MMSError::E_OK)) {
+            MMS_LOGW("Delete downloaded model failed, model: %{public}s, ret=%{public}d", modelName.c_str(),
+                deleteRet);
+        }
+        RemoveStagedPackage(modelName, config, installed ? installedConfig.modelVersionCode : "");
+    }
+    // Same restoration as an in-flight cancel: READY while a version is still
+    // installed, otherwise back to not downloaded so a new download can start.
+    int32_t statusRet = ModelStatusManager::GetInstance().SetModelStatus(modelName,
+        installed ? ModelStatus::READY : ModelStatus::UNDOWNLOADED);
+    if (statusRet != static_cast<int32_t>(MMSError::E_OK)) {
+        MMS_LOGW("Restore model status after cancel failed, model: %{public}s, ret=%{public}d", modelName.c_str(),
+            statusRet);
+    }
+    // The abandoned attempt has no target version left to resume.
+    modelNewVersions_[modelName] = "";
+    ModelAuthManager::GetInstance().RemoveAllAuthFiles(modelName);
+    return static_cast<int32_t>(MMSError::E_OK);
+}
+
+void ModelFileManager::RemoveStagedPackage(const std::string &modelName, const ModelConfig &config,
+    const std::string &installedVersion)
+{
+    // The HTTPS package is staged next to the model directories, outside the version
+    // directory, so it is removed on its own; the plugin package is staged inside the
+    // version directory and goes away with it.
+    if (config.updateType == UpdateType::HTTPS && !config.packagePath.empty()) {
+        std::string packageFile = FileUtils::NormalizePath(config.packagePath + "/" + modelName + ".zip");
+        if (!FileUtils::DeleteFile(packageFile)) {
+            MMS_LOGW("Delete staged package failed or absent: %{public}s", packageFile.c_str());
+        }
+    }
+    std::string installDir = FileUtils::NormalizePath(config.downloadPath);
+    // The directory of the installed version may only have been re-installed:
+    // removing it would take the usable model away.
+    if (installDir.empty() || (!installedVersion.empty() && installedVersion == config.modelVersionCode)) {
+        return;
+    }
+    // Only version directories of this service are removed; anything else (for example
+    // the engine-owned cloud ROM directory) is left to its owner.
+    if (installDir.compare(0, MMS_OTA_MODEL_PATH.size(), MMS_OTA_MODEL_PATH) != 0) {
+        MMS_LOGW("Skip deleting install dir outside model root: %{public}s", installDir.c_str());
+        return;
+    }
+    if (!FileUtils::DeleteDir(installDir)) {
+        MMS_LOGW("Delete staged install dir failed or absent: %{public}s", installDir.c_str());
+    }
 }
 
 int32_t ModelFileManager::Pause(const ModelDownloadInfo &info)
@@ -1484,6 +1569,15 @@ int32_t ModelFileManager::Resume(const ModelDownloadInfo &info)
         currentStatus == ModelStatus::DOWNLOADING) {
         MMS_LOGI("Model no need resume");
         return static_cast<int32_t>(MMSError::E_INVALID_STATE);
+    }
+    // Same contract as DownloadModelInner: check the network against the configured
+    // download type before resuming, so the caller receives the error code instead
+    // of a silent park in the pending queue. HTTPS availability is enforced by the
+    // download manager (WiFi-only).
+    if (romConfig.updateType != UpdateType::HTTPS) {
+        ret = CommonUtils::CheckNetworkState(romConfig.network);
+        MMS_CHECK_RETURN_LOGE(ret == static_cast<int32_t>(MMSError::E_OK), ret,
+            "Network not available for model: %{public}s", info.GetName().c_str());
     }
     // SA may restart while paused, leaving modelNewVersions_ empty; re-query the
     // version before resuming, otherwise the resume flow lacks version/task info.
@@ -1589,6 +1683,13 @@ int32_t ModelFileManager::UnregisterStatusCallback(const ModelDownloadInfo &info
         return static_cast<int32_t>(MMSError::E_INVALID_PARAM);
     }
     std::lock_guard<std::recursive_mutex> lock(mutex_);
+    // Mirrors RegisterStatusCallback: a model that is not registered in any config has
+    // nothing to unsubscribe from, which the caller must learn instead of a hollow success.
+    ModelConfig romConfig;
+    if (!ModelConfigManager::GetInstance().IsModelSupported(info.GetName(), romConfig)) {
+        MMS_LOGE("Model not found, model=%{public}s", info.GetName().c_str());
+        return static_cast<int32_t>(MMSError::E_MODEL_NOT_FOUND);
+    }
     if (callbacks_.erase(info.GetName()) == 0) {
         MMS_LOGW("Model status callback not registered, model=%{public}s", info.GetName().c_str());
         return static_cast<int32_t>(MMSError::E_OK);

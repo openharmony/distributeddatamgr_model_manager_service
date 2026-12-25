@@ -433,6 +433,9 @@ void OffModelStatusChange(taihe::optional_view<taihe::string> modelName,
         return;
     }
     std::vector<std::string> modelsToUnregister;
+    // Empty when every subscription is removed; otherwise the model being unsubscribed.
+    std::string name;
+    bool hadSubscription = false;
     {
         std::lock_guard<std::mutex> lock(g_subscriptionsMutex);
         if (!modelName.has_value()) {
@@ -445,10 +448,11 @@ void OffModelStatusChange(taihe::optional_view<taihe::string> modelName,
                 RemoveMatchingLocked(model, nullptr, modelsToUnregister);
             }
         } else {
-            std::string name(modelName.value().c_str());
+            name.assign(modelName.value().c_str());
             if (!IsValidModelName(name)) {
                 return;
             }
+            hadSubscription = g_subscriptions.count(name) > 0;
             if (callback.has_value()) {
                 auto view = callback.value();
                 RemoveMatchingLocked(name, &view, modelsToUnregister);
@@ -472,6 +476,16 @@ void OffModelStatusChange(taihe::optional_view<taihe::string> modelName,
     }
     if (result != static_cast<int32_t>(MMSError::E_OK)) {
         SetBusinessError(NapiErr::MapMmsErrorToPublic(result), result, "unsubscribe failed");
+        return;
+    }
+    // This process never subscribed to the model. For a registered model that is a harmless
+    // no-op, but an unregistered model must be reported instead of a hollow success; only
+    // the service knows which models are registered.
+    if (!name.empty() && !hadSubscription) {
+        ModelDownloadInfo info;
+        int32_t ret = MMSClient::GetInstance().GetInstallInfo(name, info);
+        ReportClientError(ret == static_cast<int32_t>(MMSError::MANAGE_E_MODEL_NOT_PRE_INSTALL) ?
+            static_cast<int32_t>(MMSError::E_OK) : ret, "unsubscribe failed, model=" + name);
     }
 }
 } // namespace ModelManagerAni

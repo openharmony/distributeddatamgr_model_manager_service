@@ -70,13 +70,13 @@
 |---|---|---|
 | `CheckUpdate(ModelDownloadInfo &modelInfo, bool &isUpdateAvailable)` | `modelInfo.name` | 入参只需 `name`。检查过程中服务端会回填 `modelInfo`（候选版本 `version`、状态 `status`、包大小 `modelSize` 等）。`isUpdateAvailable` 为出参：`true` 表示同主版本内有更新的版本。 |
 | `Download(const ModelDownloadInfo &info)` | `info.name` | **异步**：返回 `E_OK` 仅代表下载任务已入队，不代表下载完成；下载进度与最终结果通过 `RegisterStatusCallback` 注册的回调上报。 |
-| `DownloadByAuth(const ModelDownloadInfo &info, DownloadAuthResult authResult)` | `info.name`、`authResult` | 基于授权结果下载：在用户选择后调用，`authResult` 取 `AUTHORIZED`（同意，继续下载）或 `DENIED`（拒绝）。 |
+| `DownloadByAuth(const ModelDownloadInfo &info, DownloadAuthResult authResult)` | `info.name`、`authResult` | 基于授权结果下载：在用户选择后调用，`authResult` 取 `AUTHORIZED`（同意，继续下载）或 `DENIED`（拒绝）。未登记的模型返回 `E_MODEL_NOT_SUPPORT`。`AUTHORIZED` 时要求模型配置的网络可用：否则调用失败并返回网络错误码；业务会先收到同意授权的通知，再收到一条携带该网络错误码的通知（模型状态保持不变），服务运行期间网络恢复后，这次已授权的下载会自动开始。 |
 | `Pause(const ModelDownloadInfo &info)` | `info.name` | 暂停指定模型的下载，目标版本由服务端按已存清单解析，调用方无需提供 `version`。 |
-| `Resume(const ModelDownloadInfo &info)` | `info.name` | 恢复已暂停的下载，同样只需 `name`。 |
-| `Cancel(const ModelDownloadInfo &info)` | `info.name` | 取消下载并清理该任务的暂存文件。 |
+| `Resume(const ModelDownloadInfo &info)` | `info.name` | 恢复已暂停的下载，同样只需 `name`。模型配置的网络不可用时，调用失败并返回网络错误码（`E_WLAN_UNAVAILABLE` / `E_NETWORK_UNAVAILABLE`），下载保持暂停。 |
+| `Cancel(const ModelDownloadInfo &info)` | `info.name` | 取消下载并清理该任务的暂存文件。拷贝失败或安装失败后取消同样返回成功，并删除本次下载的模型包。 |
 | `GetInstallInfo(const std::string &modelName, ModelDownloadInfo &info)` | `modelName`（独立字符串参数） | `info` 为出参，服务端回填已安装版本 `version`、状态 `status`、安装路径 `path`等。 |
 | `RegisterStatusCallback(const ModelDownloadInfo &info, const sptr<IModelStatusCallback> &statusCallback)` | `info.name`、`statusCallback`（非空） | 注册后，该模型的下载/安装状态变更会回调 `statusCallback`。 |
-| `UnregisterStatusCallback(const ModelDownloadInfo &info)` | `info.name` | 移除该模型在当前调用方名下注册的状态回调。 |
+| `UnregisterStatusCallback(const ModelDownloadInfo &info)` | `info.name` | 移除该模型在当前调用方名下注册的状态回调。未在任何配置中登记的模型返回 `E_MODEL_NOT_FOUND`。 |
 
 > `ModelDownloadInfo` 含 `name / path / version / status / isEnabled / progress / modelSize / extParam` 共 8 个字段。调用上述接口时调用方只需按“必填字段”列填写，其余字段由服务端解析或回填，不必预置。
 
@@ -184,6 +184,10 @@ const statusCallback = (info: modelManager.ModelStatusInfo): void => {
       break;
     case 37004003: // 用户同意下载授权（信息性通知，送达后服务自行继续下载）
       console.info('User authorized the download.');
+      break;
+    case 37003004: // 网络不可用：下载等待网络，网络恢复后自动继续
+    case 37003006: // WLAN 不可用：仅 Wi-Fi 模型的同一场景
+      console.warn(`Download waiting for the network: ${info.errorCode}`);
       break;
     case 37003005: // 解压过程中磁盘空间不足
     case 37001002: // 下载、拷贝或安装失败

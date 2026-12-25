@@ -169,9 +169,15 @@ private:
     // Network-initiated pause: unlike Pause() it does not set the user-paused
     // latch, so the task auto-resumes once the network matches again.
     int32_t PauseForNetwork(const ModelConfig &modelConfig);
+    // Pauses an in-flight transfer because the network no longer allows it, keeps
+    // the task for a later auto resume and reports DOWNLOAD_PAUSED to the business
+    // with pauseErr as the reason. Must be called with mapMutex_ held.
+    void PauseTaskForNetwork(const ModelConfig &config, int32_t pauseErr, int32_t progress);
     // Keeps a download that the adapter itself paused due to the network so it
-    // can be resumed once the network matches its config again.
-    void HandleNetworkPausedTask(const ModelConfig &config);
+    // can be resumed once the network matches its config again. Returns the
+    // network error that forced the pause, or E_OK when the business paused the
+    // task itself or the network currently matches.
+    int32_t HandleNetworkPausedTask(const ModelConfig &config);
     // Caller must hold mapMutex_. Keeps the queue FIFO: a task already queued
     // keeps its original position and only its config is refreshed.
     void EnqueueTask(std::deque<std::pair<std::string, ModelConfig>> &queue, const ModelConfig &config);

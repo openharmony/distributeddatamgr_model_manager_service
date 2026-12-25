@@ -104,6 +104,9 @@ int32_t ModelDownloadManager::RegisterModelAutoUpgrade(const ModelConfig &modelC
 
 int32_t ModelDownloadManager::DeleteModel(const ModelConfig &modelConfig)
 {
+    if (auto mock = ModelDownloadManagerMock::GetMock()) {
+        return mock->DeleteModel(modelConfig);
+    }
     return static_cast<int32_t>(MMSError::E_OK);
 }
 

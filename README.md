@@ -70,13 +70,13 @@ MMS exposes its capabilities to system services through the `MMSClient` singleto
 |---|---|---|
 | `CheckUpdate(ModelDownloadInfo &modelInfo, bool &isUpdateAvailable)` | `modelInfo.name` | Only `name` is required as input. During the check the service fills `modelInfo` (candidate `version`, `status`, `modelSize`, etc.). `isUpdateAvailable` is an output parameter: `true` means a newer version exists within the same major. |
 | `Download(const ModelDownloadInfo &info)` | `info.name` | **Asynchronous**: `E_OK` only means the task was enqueued, not that the download finished. Progress and the final result are delivered through the callback registered with `RegisterStatusCallback`. |
-| `DownloadByAuth(const ModelDownloadInfo &info, DownloadAuthResult authResult)` | `info.name`, `authResult` | Download based on the authorization result: called after the user chooses. `authResult` is `AUTHORIZED` (consent, continue downloading) or `DENIED`. |
+| `DownloadByAuth(const ModelDownloadInfo &info, DownloadAuthResult authResult)` | `info.name`, `authResult` | Download based on the authorization result: called after the user chooses. `authResult` is `AUTHORIZED` (consent, continue downloading) or `DENIED`. An unregistered model is rejected with `E_MODEL_NOT_SUPPORT`. With `AUTHORIZED` the network configured for the model must be available: otherwise the call fails with the network error code, the business receives the consent notification and a second notification carrying that network error code (the model keeps its status), and the authorized download starts by itself once the network is available again while the service is running. |
 | `Pause(const ModelDownloadInfo &info)` | `info.name` | Pauses the download. The target version is resolved by the service from its stored list; the caller does not need to provide `version`. |
-| `Resume(const ModelDownloadInfo &info)` | `info.name` | Resumes a paused download; only `name` is needed. |
-| `Cancel(const ModelDownloadInfo &info)` | `info.name` | Cancels the download and removes its staged files. |
+| `Resume(const ModelDownloadInfo &info)` | `info.name` | Resumes a paused download; only `name` is needed. When the network configured for the model is unavailable the call fails with the network error code (`E_WLAN_UNAVAILABLE` / `E_NETWORK_UNAVAILABLE`) and the download stays paused. |
+| `Cancel(const ModelDownloadInfo &info)` | `info.name` | Cancels the download and removes its staged files. After a copy or install failure the request also succeeds and removes the package downloaded by that attempt. |
 | `GetInstallInfo(const std::string &modelName, ModelDownloadInfo &info)` | `modelName` (a separate string parameter) | `info` is an output parameter; the service fills the installed `version`, `status`, install `path`, etc. |
 | `RegisterStatusCallback(const ModelDownloadInfo &info, const sptr<IModelStatusCallback> &statusCallback)` | `info.name`, `statusCallback` (non-null) | Once registered, download/install state changes for the model are delivered to `statusCallback`. |
-| `UnregisterStatusCallback(const ModelDownloadInfo &info)` | `info.name` | Removes the status callback registered by this caller for the model. |
+| `UnregisterStatusCallback(const ModelDownloadInfo &info)` | `info.name` | Removes the status callback registered by this caller for the model. A model that is not registered in any config is rejected with `E_MODEL_NOT_FOUND`. |
 
 > `ModelDownloadInfo` has 8 fields: `name / path / version / status / isEnabled / progress / modelSize / extParam`. Callers only need to fill the fields listed under "Required fields"; the rest are resolved or filled by the service and need not be preset.
 
@@ -185,6 +185,10 @@ const statusCallback = (info: modelManager.ModelStatusInfo): void => {
       break;
     case 37004003: // User authorized the download (informational; the service resumes automatically)
       console.info('User authorized the download.');
+      break;
+    case 37003004: // Network unavailable: the download waits for the network and continues when it is back
+    case 37003006: // WLAN unavailable: same for Wi-Fi-only models
+      console.warn(`Download waiting for the network: ${info.errorCode}`);
       break;
     case 37003005: // Insufficient disk space during extraction
     case 37001002: // Download, copy or install failed

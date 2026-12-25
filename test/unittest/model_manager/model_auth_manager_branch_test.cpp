@@ -39,8 +39,12 @@
  *   Case names are kept identical to the originals.
  */
 
+#include <chrono>
 #include <fstream>
+#include <mutex>
 #include <string>
+#include <thread>
+#include <vector>
 
 #include <gtest/gtest.h>
 
@@ -48,8 +52,10 @@
 #include "common.h"
 #include "dialog_connection.h"
 #include "file_utils.h"
+#include "mms_event_subscriber.h"
 #include "model_auth_manager.h"
 #include "model_download_info.h"
+#include "model_file_manager.h"
 #include "mms_error_code.h"
 #include "want.h"
 #include "hi_sys_event_writer.h"
@@ -73,6 +79,44 @@ static bool WriteTextFileForTest(const std::string &path, const std::string &con
     fileStream.close();
     return true;
 }
+
+namespace {
+// Records the notifications the authorization flow sends to the business callback.
+// They arrive through timers, so the recorded fields are guarded by a mutex.
+class RecordingStatusCallback : public IModelStatusCallback {
+public:
+    int32_t OnModelStatusChanged(int32_t error, const ModelDownloadInfo &info) override
+    {
+        std::lock_guard<std::mutex> lock(mutex_);
+        errors_.push_back(error);
+        statuses_.push_back(info.GetStatus());
+        return static_cast<int32_t>(MMSError::E_OK);
+    }
+
+    sptr<IRemoteObject> AsObject() override
+    {
+        return nullptr;
+    }
+
+    // Each notification travels through its own timer task, so their order is not
+    // guaranteed: only look them up by content.
+    bool Has(int32_t error, ModelStatus status)
+    {
+        std::lock_guard<std::mutex> lock(mutex_);
+        for (size_t i = 0; i < errors_.size(); ++i) {
+            if (errors_[i] == error && statuses_[i] == status) {
+                return true;
+            }
+        }
+        return false;
+    }
+
+private:
+    std::mutex mutex_;
+    std::vector<int32_t> errors_;
+    std::vector<ModelStatus> statuses_;
+};
+}  // namespace
 
 class ModelAuthManagerBranchTest : public testing::Test {
 public:
@@ -103,6 +147,10 @@ private:
         mgr.authCache_.clear();
         // Restore the real const.cust.is_oversea system parameter read.
         ModelAuthManager::testOverseaParam_.clear();
+        // Restore the real network state read and drop business callbacks planted by a case.
+        ModelAuthManager::testDownloadNetworkError_ = -1;
+        mgr.deferredDownloads_.clear();
+        ModelFileManager::GetInstance().callbacks_.erase(AUTH_TEST_MODEL);
     }
 };
 
@@ -771,6 +819,152 @@ HWTEST_F(ModelAuthManagerBranchTest, ModelAuthManager_HandleAuthResult_Authorize
 
     // Clean up the auth file so the next case starts authorized-free.
     mgr.RemoveAuthFile(AUTH_TEST_MODEL, 100);
+}
+
+/**
+ * @tc.name: ModelAuthManager_HandleAuthResult_AuthorizedNetworkAvailable_001
+ * @tc.desc: the user authorizes while the network the model needs is available: the consent is
+ *           recorded and the download start is scheduled, exactly as before the network check.
+ * @tc.type: FUNC
+ */
+HWTEST_F(ModelAuthManagerBranchTest, ModelAuthManager_HandleAuthResult_AuthorizedNetworkAvailable_001, TestSize.Level1)
+{
+    ModelAuthManager &mgr = ModelAuthManager::GetInstance();
+    mgr.pendingRequests_.clear();
+    AuthRequest req;
+    req.modelName = AUTH_TEST_MODEL;
+    req.userId = 100;
+    req.previousStatus = ModelStatus::UNDOWNLOADED;
+    std::string key = ModelAuthManager::MakeAuthKey(AUTH_TEST_MODEL, 100);
+    mgr.pendingRequests_[key] = req;
+    ModelAuthManager::testDownloadNetworkError_ = static_cast<int32_t>(MMSError::E_OK);
+
+    int32_t ret = mgr.HandleAuthResult(key, static_cast<int32_t>(DownloadAuthResult::AUTHORIZED));
+    ModelAuthManager::testDownloadNetworkError_ = -1;
+    EXPECT_EQ(ret, static_cast<int32_t>(MMSError::E_OK));
+    EXPECT_EQ(mgr.pendingRequests_.count(key), static_cast<size_t>(0));
+    EXPECT_TRUE(mgr.IsAuthorized(AUTH_TEST_MODEL, 100));
+    mgr.RemoveAuthFile(AUTH_TEST_MODEL, 100);
+}
+
+/**
+ * @tc.name: ModelAuthManager_HandleAuthResult_AuthNetworkUnavailable_001
+ * @tc.desc: the user authorizes while the network the model needs is unavailable: the caller
+ *           gets the network error, the consent is recorded and announced, the business is
+ *           told the network reason while the model keeps its status, and the download
+ *           waits for the network instead of being reported as failed.
+ * @tc.type: FUNC
+ */
+HWTEST_F(ModelAuthManagerBranchTest, ModelAuthManager_HandleAuthResult_AuthNetworkUnavailable_001, TestSize.Level1)
+{
+    ModelAuthManager &mgr = ModelAuthManager::GetInstance();
+    mgr.pendingRequests_.clear();
+    AuthRequest req;
+    req.modelName = AUTH_TEST_MODEL;
+    req.userId = 100;
+    req.previousStatus = ModelStatus::UNDOWNLOADED;
+    std::string key = ModelAuthManager::MakeAuthKey(AUTH_TEST_MODEL, 100);
+    mgr.pendingRequests_[key] = req;
+
+    sptr<RecordingStatusCallback> business = sptr<RecordingStatusCallback>::MakeSptr();
+    ModelFileManager &fileManager = ModelFileManager::GetInstance();
+    fileManager.callbacks_[AUTH_TEST_MODEL] = business;
+    ModelAuthManager::testDownloadNetworkError_ = static_cast<int32_t>(MMSError::E_NETWORK_UNAVAILABLE);
+
+    int32_t ret = mgr.HandleAuthResult(key, static_cast<int32_t>(DownloadAuthResult::AUTHORIZED));
+    ModelAuthManager::testDownloadNetworkError_ = -1;
+    EXPECT_EQ(ret, static_cast<int32_t>(MMSError::E_NETWORK_UNAVAILABLE));
+    EXPECT_EQ(mgr.pendingRequests_.count(key), static_cast<size_t>(0));
+    // The user did consent: a later download of the model must not ask again.
+    EXPECT_TRUE(mgr.IsAuthorized(AUTH_TEST_MODEL, 100));
+    // The authorized download waits for the network; it only lives in memory.
+    EXPECT_EQ(mgr.deferredDownloads_.count(AUTH_TEST_MODEL), static_cast<size_t>(1));
+
+    // The business is told about the consent and about the network that holds the
+    // download back. The model has not started downloading, so it is not reported as
+    // failed: both notifications carry the status the model keeps.
+    constexpr int32_t userAgreed = static_cast<int32_t>(MMSError::MANAGE_USER_AGREE);
+    constexpr int32_t networkUnavailable = static_cast<int32_t>(MMSError::E_NETWORK_UNAVAILABLE);
+    for (int i = 0; i < 200 && !(business->Has(userAgreed, ModelStatus::UNDOWNLOADED) &&
+        business->Has(networkUnavailable, ModelStatus::UNDOWNLOADED)); ++i) {
+        std::this_thread::sleep_for(std::chrono::milliseconds(10));
+    }
+    EXPECT_TRUE(business->Has(userAgreed, ModelStatus::UNDOWNLOADED));
+    EXPECT_TRUE(business->Has(networkUnavailable, ModelStatus::UNDOWNLOADED));
+    EXPECT_FALSE(business->Has(networkUnavailable, ModelStatus::DOWNLOAD_FAILED));
+
+    fileManager.callbacks_.erase(AUTH_TEST_MODEL);
+    mgr.RemoveAuthFile(AUTH_TEST_MODEL, 100);
+}
+
+/**
+ * @tc.name: ModelAuthManager_ResumeDeferredDownloads_001
+ * @tc.desc: once the network is available again the download authorized while offline
+ *           starts by itself: the waiting entry is dropped and the download is started.
+ * @tc.type: FUNC
+ */
+HWTEST_F(ModelAuthManagerBranchTest, ModelAuthManager_ResumeDeferredDownloads_001, TestSize.Level1)
+{
+    // The continuation only starts for the user who is active again, so the consent
+    // must come from the user that is active on this device.
+    int32_t userId = MmsCommonEventManager::GetInstance().GetActiveUserId();
+    if (userId == ERROR_USERID) {
+        GTEST_SKIP() << "No active user available";
+    }
+    ModelAuthManager &mgr = ModelAuthManager::GetInstance();
+    mgr.pendingRequests_.clear();
+    AuthRequest req;
+    req.modelName = AUTH_TEST_MODEL;
+    req.userId = userId;
+    req.previousStatus = ModelStatus::UNDOWNLOADED;
+    std::string key = ModelAuthManager::MakeAuthKey(AUTH_TEST_MODEL, userId);
+    mgr.pendingRequests_[key] = req;
+
+    sptr<RecordingStatusCallback> business = sptr<RecordingStatusCallback>::MakeSptr();
+    ModelFileManager &fileManager = ModelFileManager::GetInstance();
+    fileManager.callbacks_[AUTH_TEST_MODEL] = business;
+    ModelAuthManager::testDownloadNetworkError_ = static_cast<int32_t>(MMSError::E_NETWORK_UNAVAILABLE);
+    ASSERT_EQ(mgr.HandleAuthResult(key, static_cast<int32_t>(DownloadAuthResult::AUTHORIZED)),
+        static_cast<int32_t>(MMSError::E_NETWORK_UNAVAILABLE));
+    ASSERT_EQ(mgr.deferredDownloads_.count(AUTH_TEST_MODEL), static_cast<size_t>(1));
+
+    // The network is still unsatisfied: nothing starts and the download keeps waiting.
+    mgr.ResumeDeferredDownloads();
+    EXPECT_EQ(mgr.deferredDownloads_.count(AUTH_TEST_MODEL), static_cast<size_t>(1));
+
+    ModelAuthManager::testDownloadNetworkError_ = static_cast<int32_t>(MMSError::E_OK);
+    mgr.ResumeDeferredDownloads();
+    ModelAuthManager::testDownloadNetworkError_ = -1;
+    EXPECT_EQ(mgr.deferredDownloads_.count(AUTH_TEST_MODEL), static_cast<size_t>(0));
+
+    // The download start is submitted through a timer. This model is not registered in
+    // the unit-test configuration, so the start reports exactly that reason: the
+    // continuation reached DownloadModel without asking for an authorization again.
+    constexpr int32_t modelNotSupported = static_cast<int32_t>(MMSError::E_MODEL_NOT_SUPPORT);
+    for (int i = 0; i < 200 && !business->Has(modelNotSupported, ModelStatus::DOWNLOAD_FAILED); ++i) {
+        std::this_thread::sleep_for(std::chrono::milliseconds(10));
+    }
+    EXPECT_TRUE(business->Has(modelNotSupported, ModelStatus::DOWNLOAD_FAILED));
+
+    fileManager.callbacks_.erase(AUTH_TEST_MODEL);
+    mgr.RemoveAuthFile(AUTH_TEST_MODEL, userId);
+}
+
+/**
+ * @tc.name: ModelAuthManager_RemoveDeferredDownload_001
+ * @tc.desc: dropping the waiting download of a model leaves the other waiting models alone.
+ * @tc.type: FUNC
+ */
+HWTEST_F(ModelAuthManagerBranchTest, ModelAuthManager_RemoveDeferredDownload_001, TestSize.Level1)
+{
+    ModelAuthManager &mgr = ModelAuthManager::GetInstance();
+    mgr.deferredDownloads_.clear();
+    mgr.deferredDownloads_["waiting_a"] = ModelDownloadInfo("waiting_a");
+    mgr.deferredDownloads_["waiting_b"] = ModelDownloadInfo("waiting_b");
+
+    mgr.RemoveDeferredDownload("waiting_a");
+    EXPECT_EQ(mgr.deferredDownloads_.count("waiting_a"), static_cast<size_t>(0));
+    EXPECT_EQ(mgr.deferredDownloads_.count("waiting_b"), static_cast<size_t>(1));
 }
 
 /**

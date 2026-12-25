@@ -77,6 +77,18 @@ NapiSubscriptionManager &NapiSubscriptionManager::GetInstance()
 }
 
 namespace {
+// Whether the service knows the model, installed or not. Any other answer, including
+// "model not found" for an unregistered model, is returned to the caller.
+int32_t CheckModelRegistered(const std::string &modelName)
+{
+    ModelDownloadInfo info;
+    int32_t ret = MMSClient::GetInstance().GetInstallInfo(modelName, info);
+    if (ret == static_cast<int32_t>(MMSError::MANAGE_E_MODEL_NOT_PRE_INSTALL)) {
+        return static_cast<int32_t>(MMSError::E_OK);
+    }
+    return ret;
+}
+
 // Compare the JS callback stored in the subscription ref with the given callback value.
 bool IsCallbackMatched(napi_env env, napi_ref ref, napi_value callback)
 {
@@ -206,20 +218,21 @@ int32_t NapiSubscriptionManager::Unsubscribe(napi_env env, const std::string &mo
     napi_value callback, bool hasCallback)
 {
     std::vector<std::string> modelsToUnregister;
+    bool hadSubscription = false;
     {
         std::lock_guard<std::mutex> lock(mutex_);
         auto envIt = subscriptions_.find(env);
-        if (envIt == subscriptions_.end() || envIt->second.empty()) {
-            return static_cast<int32_t>(MMSError::E_OK);
-        }
-        if (modelName.empty()) {
-            // Off all: remove every model subscription of this env.
-            RemoveAll(env, envIt->second, modelsToUnregister);
-        } else {
-            RemoveMatching(env, envIt->second, modelName, callback, hasCallback, modelsToUnregister);
-        }
-        if (envIt->second.empty()) {
-            subscriptions_.erase(envIt);
+        if (envIt != subscriptions_.end() && !envIt->second.empty()) {
+            if (modelName.empty()) {
+                // Off all: remove every model subscription of this env.
+                RemoveAll(env, envIt->second, modelsToUnregister);
+            } else {
+                hadSubscription = envIt->second.count(modelName) > 0;
+                RemoveMatching(env, envIt->second, modelName, callback, hasCallback, modelsToUnregister);
+            }
+            if (envIt->second.empty()) {
+                subscriptions_.erase(envIt);
+            }
         }
     }
     // Unregister outside mutex_: this is a synchronous cross-process call and must not block
@@ -234,6 +247,12 @@ int32_t NapiSubscriptionManager::Unsubscribe(napi_env env, const std::string &mo
                 result = ret;
             }
         }
+    }
+    // This env never subscribed to the model. For a registered model that is a harmless
+    // no-op, but an unregistered model must be reported instead of a hollow success; only
+    // the service knows which models are registered.
+    if (result == static_cast<int32_t>(MMSError::E_OK) && !modelName.empty() && !hadSubscription) {
+        result = CheckModelRegistered(modelName);
     }
     return result;
 }

@@ -193,28 +193,21 @@ void ModelDownloadManager::ProcessNetworkConnected()
 {
     std::lock_guard<std::recursive_mutex> lock(mapMutex_);
     // The network may switch between WIFI and cellular without becoming unavailable.
-    // Pause the in-flight tasks when the new network no longer matches their config.
-    std::vector<ModelConfig> mismatchedTasks;
+    // Pause the in-flight tasks when the new network no longer matches their config,
+    // carrying the unmet network condition as the pause reason.
+    std::vector<std::pair<ModelConfig, int32_t>> mismatchedTasks;
     for (const auto &kv : activeDownloads_) {
         if (!kv.second.networkTransferActive) {
             continue;
         }
-        if (CommonUtils::CheckNetworkState(kv.second.config.network) != static_cast<int32_t>(MMSError::E_OK)) {
-            mismatchedTasks.push_back(kv.second.config);
+        int32_t networkErr = CommonUtils::CheckNetworkState(kv.second.config.network);
+        if (networkErr != static_cast<int32_t>(MMSError::E_OK)) {
+            mismatchedTasks.emplace_back(kv.second.config, networkErr);
         }
     }
-    for (const auto &config : mismatchedTasks) {
-        MMS_LOGI("Network switch no longer matches task, pause: %{public}s", config.modelName.c_str());
-        int32_t ret = PauseForNetwork(config);
-        if (ret != static_cast<int32_t>(MMSError::E_OK)) {
-            MMS_LOGW("Network switch pause download model failed");
-            // Pause rejected by the backend: no DOWNLOAD_PAUSE callback will be
-            // delivered, so the download slot must be released here. Otherwise
-            // ExecuteNextDownload is blocked forever and the queued task can
-            // never resume after the network recovers.
-            ReleaseActiveDownload(config.modelName);
-        }
-        EnqueueTask(pendingDownloadQueue_, config);
+    for (const auto &task : mismatchedTasks) {
+        MMS_LOGI("Network switch no longer matches task, pause: %{public}s", task.first.modelName.c_str());
+        PauseTaskForNetwork(task.first, task.second, 0);
     }
     FlushDownloadAndPendingQueue();
     ExecuteNextDownload();
@@ -234,18 +227,10 @@ void ModelDownloadManager::ProcessNetworkDisConnected()
         return;
     }
 
-    // No network at all: every configured download type is unsatisfied, pause the tasks.
+    // No network at all: every configured download type is unsatisfied, pause the
+    // tasks and report the pause with the network-unavailable error as its reason.
     for (const auto &config : transferTasks) {
-        int32_t ret = PauseForNetwork(config);
-        if (ret != static_cast<int32_t>(MMSError::E_OK)) {
-            MMS_LOGW("Network disconnect pause download model failed");
-            // Pause rejected by the backend: no DOWNLOAD_PAUSE callback will be
-            // delivered, so the download slot must be released here. Otherwise
-            // ExecuteNextDownload is blocked forever and the queued task can
-            // never resume after the network recovers.
-            ReleaseActiveDownload(config.modelName);
-        }
-        EnqueueTask(pendingDownloadQueue_, config);
+        PauseTaskForNetwork(config, static_cast<int32_t>(MMSError::E_NETWORK_UNAVAILABLE), 0);
     }
     ExecuteNextDownload();
 }
@@ -274,18 +259,8 @@ void ModelDownloadManager::PauseCellularDownloadIfUnauthorized(const ModelConfig
     MMS_LOGI("Cellular download no auth for current user, pausing: %{public}s", config.modelName.c_str());
     {
         std::lock_guard<std::recursive_mutex> lock(mapMutex_);
-        int32_t pauseRet = PauseForNetwork(config);
-        if (pauseRet != static_cast<int32_t>(MMSError::E_OK)) {
-            MMS_LOGW("Pause cellular download on auth-check failed: %{public}d", pauseRet);
-            // Pause rejected by the backend: release the slot synchronously
-            // since no DOWNLOAD_PAUSE callback will arrive to release it.
-            ReleaseActiveDownload(config.modelName);
-        }
-        EnqueueTask(pendingDownloadQueue_, config);
+        PauseTaskForNetwork(config, static_cast<int32_t>(MMSError::MANAGE_E_USER_SWITCH_PAUSED), progress);
     }
-    ModelDownloadInfo modelInfo(config.modelName, config.downloadPath, config.modelVersionCode,
-        ModelStatus::DOWNLOAD_PAUSED, config.modelEnable, progress);
-    NotifyDownloadCallback(static_cast<int32_t>(MMSError::MANAGE_E_USER_SWITCH_PAUSED), modelInfo);
     ExecuteNextDownload();
 }
 
@@ -296,21 +271,42 @@ int32_t ModelDownloadManager::PauseForNetwork(const ModelConfig &modelConfig)
     return PauseInternal(modelConfig);
 }
 
-void ModelDownloadManager::HandleNetworkPausedTask(const ModelConfig &config)
+void ModelDownloadManager::PauseTaskForNetwork(const ModelConfig &config, int32_t pauseErr, int32_t progress)
+{
+    int32_t pauseRet = PauseForNetwork(config);
+    if (pauseRet != static_cast<int32_t>(MMSError::E_OK)) {
+        MMS_LOGW("Pause download for network failed: %{public}d", pauseRet);
+        // Pause rejected by the backend: no DOWNLOAD_PAUSE callback will be
+        // delivered, so the download slot must be released here. Otherwise
+        // ExecuteNextDownload is blocked forever and the queued task can
+        // never resume after the network recovers.
+        ReleaseActiveDownload(config.modelName);
+    }
+    EnqueueTask(pendingDownloadQueue_, config);
+    // Report the pause together with its reason; without this the business only
+    // sees a paused download and cannot tell a network loss from its own pause.
+    ModelDownloadInfo modelInfo(config.modelName, config.downloadPath, config.modelVersionCode,
+        ModelStatus::DOWNLOAD_PAUSED, config.modelEnable, progress);
+    NotifyDownloadCallback(pauseErr, modelInfo);
+}
+
+int32_t ModelDownloadManager::HandleNetworkPausedTask(const ModelConfig &config)
 {
     if (config.modelName.empty()) {
-        return;
+        return static_cast<int32_t>(MMSError::E_OK);
     }
     std::lock_guard<std::recursive_mutex> lock(mapMutex_);
     // A business-initiated pause must not be resumed automatically.
     if (userPausedModels_.find(config.modelName) != userPausedModels_.end()) {
-        return;
+        return static_cast<int32_t>(MMSError::E_OK);
     }
-    if (CommonUtils::CheckNetworkState(config.network) == static_cast<int32_t>(MMSError::E_OK)) {
-        return;
+    int32_t networkErr = CommonUtils::CheckNetworkState(config.network);
+    if (networkErr == static_cast<int32_t>(MMSError::E_OK)) {
+        return static_cast<int32_t>(MMSError::E_OK);
     }
     MMS_LOGI("Task paused by network, keep for resume: %{public}s", config.modelName.c_str());
     EnqueueTask(pendingDownloadQueue_, config);
+    return networkErr;
 }
 
 void ModelDownloadManager::ProcessUserSwitched()
@@ -608,8 +604,10 @@ bool ModelDownloadManager::DispatchUpgradeStatus(ModelUpgradeStatus status, Mode
         case ModelUpgradeStatus::DOWNLOAD_PAUSE:
             ProcessDownloadPause(modelInfo);
             // The backend may detect the network change before we do; keep the
-            // task so it can be resumed once the network matches again.
-            HandleNetworkPausedTask(downloadConfig);
+            // task so it can be resumed once the network matches again. A pause
+            // forced by the network is reported with the unmet network condition
+            // so the business can tell why its download was paused.
+            ret = HandleNetworkPausedTask(downloadConfig);
             break;
         case ModelUpgradeStatus::INIT:
         case ModelUpgradeStatus::DOWNLOAD_CANCEL:
@@ -930,8 +928,16 @@ int32_t ModelDownloadManager::Resume(const ModelConfig &modelConfig)
 {
     ModelStatus modelStatus = ModelStatusManager::GetInstance().GetModelStatus(modelConfig.modelName);
     switch (modelStatus) {
+        // Both states restart the network transfer, so an unavailable network is
+        // reported to the caller instead of parking the task in the pending queue.
         case ModelStatus::DOWNLOAD_PAUSED:
-        case ModelStatus::DOWNLOAD_FAILED:
+        case ModelStatus::DOWNLOAD_FAILED: {
+            int32_t networkErr = CommonUtils::CheckNetworkState(modelConfig.network);
+            MMS_CHECK_RETURN_LOGE(networkErr == static_cast<int32_t>(MMSError::E_OK), networkErr,
+                "Network not available for resume, model: %{public}s", modelConfig.modelName.c_str());
+            return Download(modelConfig);
+        }
+        // The package is already on disk: a copy/install retry needs no transfer.
         case ModelStatus::COPY_FAILED:
         case ModelStatus::INSTALL_FAILED:
             return Download(modelConfig);
