@@ -52,7 +52,8 @@ lite_adapter/
 │   ├── mms_event_subscriber_lite.cpp
 │   ├── mms_auth_lite.cpp            # 无鉴权弹窗，HTTPS 直接放行
 │   ├── model_xml_parser_lite.cpp    # libxml2 桩（云模型走 JSON）
-│   └── http_download_adapter_lite.cpp   # HTTPS 下载校验服务器证书用的 CA 证书包路径
+│   ├── http_download_adapter_lite.cpp   # HTTPS 下载校验服务器证书用的 CA 证书包路径
+│   └── file_utils_disk_space_lite.cpp   # 安装前的空间检查：按包内容计算所需空间
 ├── ipc/                     # ipc_single C IPC 编解码/回调注册表
 ├── service/                 # samgr_lite 服务进程 dcas_service_lite
 ├── client/                  # 实现 mms_client.h 同签名 + mms_client_test
@@ -73,6 +74,7 @@ lite_adapter/
 | 系统参数 | sysparam | **真实依赖 libbegetutil**（C API 包装） |
 | Wi-Fi 状态/事件 | wifi SDK | **真实依赖 wifi:wifi_sdk**（RegisterCallBack） |
 | 下载适配器 | 内置 HTTPS 适配器（`framework/native/model_download_adapter/`，编入 `mms_utils`） | 同一份源码，编入 `libmms_lite_core.a` |
+| 安装前的空间检查 | 固定规则：所需空间 = 2 × 模型大小上限 + 500 MB 预留 − 已下载部分 | 按包内容计算：ZIP 包各条目解压后大小之和 + 1 MB 余量，空闲空间不小于该值就安装（`lite_adapter/port/file_utils_disk_space_lite.cpp`） |
 | PLUGIN / CLOUD_ROM(HOTA) | 内置适配器未实现：`CheckModelInfo`/`RegisterAutoUpgrade`/`Install` 返回 `E_MODEL_NOT_SUPPORT` | 同 L2；配置层也不产出这两类模型 |
 | DownloadByAuth / DownloadByCaller | ✅ | ❌ 返回 E_MODEL_NOT_SUPPORT（方法签名保留） |
 | 多用户 / 鉴权弹窗 | ✅ | userId 恒 0 / 放行 |

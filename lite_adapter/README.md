@@ -48,7 +48,8 @@ lite_adapter/
 │   ├── mms_event_subscriber_lite.cpp
 │   ├── mms_auth_lite.cpp
 │   ├── model_xml_parser_lite.cpp    # libxml2 桩（云模型走 JSON）
-│   └── http_download_adapter_lite.cpp   # HTTPS 下载校验服务器证书用的 CA 证书包路径
+│   ├── http_download_adapter_lite.cpp   # HTTPS 下载校验服务器证书用的 CA 证书包路径
+│   └── file_utils_disk_space_lite.cpp   # 安装前的空间检查：按包内容计算所需空间
 ├── ipc/                     # ③ 跨进程 IPC（ipc_single）
 │   ├── mms_ipc_code.h             # 命令码/服务名
 │   ├── mms_codec.h                # ModelDownloadInfo <-> IpcIo 编解码
@@ -88,7 +89,7 @@ lite_adapter/
 | `framework/.../adapter_factory.cpp` | 下载适配器工厂（`CreateModelDownloadAdapter` / `DestroyModelDownloadAdapter`） |
 | `framework/.../http_download_adapter.cpp` | 内置 HTTPS 下载适配器（断点续传、暂停/取消、SHA-256 校验） |
 | `framework/.../model_version_utils.cpp` | 纯 C++ 版本解析/比较 |
-| `utils/src/file_utils.cpp` | POSIX + std::filesystem |
+| `utils/src/file_utils.cpp` | POSIX + std::filesystem；安装前的空间检查规则按平台实现（见 §4.1） |
 | `utils/src/mms_zip_extractor.cpp` | minizip 解压 |
 | `utils/src/mms_extend_loader.cpp` | 直接绑定内置下载适配器的工厂符号（不使用 dlopen） |
 | `framework/.../preference_manager.cpp` | 偏好接口（底层经垫片换文件 KV） |
@@ -119,6 +120,14 @@ lite_adapter/
 | 公共事件/多用户 | Common Event Service | 事件桩，userId 恒 0 |
 | 鉴权弹窗 | Ability/AccessToken | 鉴权桩，HTTPS 直接放行 |
 | XML（PLUGIN） | libxml2 | 桩（云模型走 JSON） |
+| 安装前的空间检查 | 固定规则：所需空间 = 2 × 模型大小上限 + 500 MB 预留 − 已下载部分（`utils/src/file_utils_disk_space.cpp`） | 按包内容计算：ZIP 包各条目解压后大小之和 + 1 MB 余量（`lite_adapter/port/file_utils_disk_space_lite.cpp`），空闲空间不小于该值就安装 |
+
+安装前的空间检查由 `FileUtils::GetRequiredDiskSpace()`（声明在 `utils/include/file_utils.h`）按平台实现。
+标准系统保持固定规则：所需空间 = 2 × 模型大小上限 + 500 MB 预留 − 已下载部分
+（`utils/src/file_utils_disk_space.cpp`）。liteos_a 的存储小，改为按包内容计算：读取 ZIP 包的
+中央目录，各条目解压后大小之和加 1 MB 余量（`lite_adapter/port/file_utils_disk_space_lite.cpp`）；
+空闲空间不小于该值就直接安装，否则返回 `E_NO_DISK_SPACE`，不写入任何文件。模型大小上限
+（`MAX_EXTRACT_SIZE`）在小系统上不参与空间判断。
 
 ### 4.2 IPC 与进程形态
 

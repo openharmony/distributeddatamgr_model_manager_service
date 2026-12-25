@@ -44,6 +44,7 @@ ohos_unittest("HttpDownloadAdapterTest") {
     "${mms_frameworks_native_path}/model_utils/src/model_version_utils.cpp",
     "${mms_utils_path}/src/mms_sha256_hasher.cpp",
     "${mms_utils_path}/src/file_utils.cpp",
+    "${mms_utils_path}/src/file_utils_disk_space.cpp",
   ]
   include_dirs = [
     "${mms_common_path}/include",

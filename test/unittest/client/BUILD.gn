@@ -195,6 +195,7 @@ ohos_unittest("MmsSdkTest") {
   sources = [
     "mms_sdk_test.cpp",
     "${mms_utils_path}/src/file_utils.cpp",
+    "${mms_utils_path}/src/file_utils_disk_space.cpp",
   ]
   include_dirs = [
     "${mms_common_path}/include",

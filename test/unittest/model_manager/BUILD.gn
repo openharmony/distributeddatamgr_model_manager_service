@@ -36,6 +36,7 @@ ohos_unittest("MMSSha256HasherTest") {
     "mms_sha256_hasher_test.cpp",
     "${mms_utils_path}/src/mms_sha256_hasher.cpp",
     "${mms_utils_path}/src/file_utils.cpp",
+    "${mms_utils_path}/src/file_utils_disk_space.cpp",
   ]
    include_dirs = [
     "${mms_common_path}/include",
@@ -74,6 +75,7 @@ ohos_unittest("FileUtilTest") {
   sources = [
     "file_util_test.cpp",
     "${mms_utils_path}/src/file_utils.cpp",
+    "${mms_utils_path}/src/file_utils_disk_space.cpp",
   ]
    include_dirs = [
     "${mms_common_path}/include",
@@ -152,6 +154,7 @@ ohos_unittest("PreferenceManagerTest") {
     "preference_manager_test.cpp",
     "${mms_frameworks_native_path}/model_utils/src/preference_manager.cpp",
     "${mms_utils_path}/src/file_utils.cpp",
+    "${mms_utils_path}/src/file_utils_disk_space.cpp",
   ]
   include_dirs = [
     "${mms_common_path}/include",
@@ -191,6 +194,7 @@ ohos_unittest("MMSModelStatusManagerTest") {
     "${mms_frameworks_native_path}/model_utils/src/model_version_utils.cpp",
     "${mms_frameworks_native_path}/model_utils/src/preference_manager.cpp",
     "${mms_utils_path}/src/file_utils.cpp",
+    "${mms_utils_path}/src/file_utils_disk_space.cpp",
     "${mms_frameworks_native_path}/model_manager/src/model_config_manager.cpp",
     "${mms_frameworks_native_path}/model_manager/src/local_config_manager.cpp",
   ]
@@ -247,6 +251,7 @@ ohos_unittest("MmsModelConfigManagerTest") {
     "${mms_frameworks_native_path}/model_utils/src/model_version_utils.cpp",
     "${mms_frameworks_native_path}/model_utils/src/preference_manager.cpp",
     "${mms_utils_path}/src/file_utils.cpp",
+    "${mms_utils_path}/src/file_utils_disk_space.cpp",
     "${mms_frameworks_native_path}/model_manager/src/model_config_manager.cpp",
     "${mms_frameworks_native_path}/model_manager/src/local_config_manager.cpp",
   ]
@@ -311,6 +316,7 @@ if (use_cloud_config) {
       "${mms_frameworks_native_path}/model_utils/src/model_version_utils.cpp",
       "${mms_frameworks_native_path}/model_utils/src/preference_manager.cpp",
       "${mms_utils_path}/src/file_utils.cpp",
+      "${mms_utils_path}/src/file_utils_disk_space.cpp",
     ]
     defines = [ "MMS_USE_CLOUD_CONFIG" ]
     include_dirs = [
@@ -360,6 +366,7 @@ ohos_unittest("LocalModelConfigManagerTest") {
     "${mms_frameworks_native_path}/model_utils/src/model_version_utils.cpp",
     "${mms_frameworks_native_path}/model_utils/src/preference_manager.cpp",
     "${mms_utils_path}/src/file_utils.cpp",
+    "${mms_utils_path}/src/file_utils_disk_space.cpp",
     "${mms_frameworks_native_path}/model_manager/src/local_config_manager.cpp",
   ]
   include_dirs = [
@@ -404,6 +411,7 @@ ohos_unittest("MMSModelXmlParserTest") {
     "model_xml_parser_test.cpp",
     "${mms_frameworks_native_path}/model_utils/src/model_xml_parser.cpp",
     "${mms_utils_path}/src/file_utils.cpp",
+    "${mms_utils_path}/src/file_utils_disk_space.cpp",
   ]
   include_dirs = [
     "${mms_common_path}/include",
@@ -522,6 +530,7 @@ ohos_unittest("MmsZipExtractorTest") {
     "mms_zip_extractor_test.cpp",
     "${mms_utils_path}/src/mms_zip_extractor.cpp",
     "${mms_utils_path}/src/file_utils.cpp",
+    "${mms_utils_path}/src/file_utils_disk_space.cpp",
   ]
   include_dirs = [
     "${mms_common_path}/include",
@@ -565,6 +574,7 @@ ohos_unittest("ModelDownloadManagerTest") {
     "${mms_frameworks_native_path}/model_utils/src/model_xml_parser.cpp",
     "${mms_frameworks_native_path}/model_utils/src/preference_manager.cpp",
     "${mms_utils_path}/src/file_utils.cpp",
+    "${mms_utils_path}/src/file_utils_disk_space.cpp",
     "${mms_utils_path}/src/mms_sha256_hasher.cpp",
     "${mms_utils_path}/src/mms_zip_extractor.cpp",
     "${mms_frameworks_native_path}/model_manager/src/model_config_manager.cpp",
@@ -653,6 +663,7 @@ ohos_unittest("ModelDownloadManagerMockTest") {
     "${mms_frameworks_native_path}/model_utils/src/model_version_utils.cpp",
     "${mms_frameworks_native_path}/model_utils/src/preference_manager.cpp",
     "${mms_utils_path}/src/file_utils.cpp",
+    "${mms_utils_path}/src/file_utils_disk_space.cpp",
     "${mms_utils_path}/src/mms_sha256_hasher.cpp",
     "${mms_utils_path}/src/mms_zip_extractor.cpp",
   ]
@@ -727,6 +738,7 @@ ohos_unittest("ModelFileManagerTest") {
     "${mms_frameworks_native_path}/model_utils/src/model_version_utils.cpp",
     "${mms_frameworks_native_path}/model_utils/src/preference_manager.cpp",
     "${mms_utils_path}/src/file_utils.cpp",
+    "${mms_utils_path}/src/file_utils_disk_space.cpp",
   ]
   # ModelConfigManager/ModelStatusManager/ModelXmlParser are supplied by the mock.
 
@@ -801,6 +813,7 @@ ohos_unittest("ModelFileManagerMockTest") {
     "${mms_frameworks_native_path}/model_utils/src/model_version_utils.cpp",
     "${mms_frameworks_native_path}/model_utils/src/preference_manager.cpp",
     "${mms_utils_path}/src/file_utils.cpp",
+    "${mms_utils_path}/src/file_utils_disk_space.cpp",
   ]
   # ModelConfigManager/ModelStatusManager/ModelXmlParser are supplied by the mock.
 
