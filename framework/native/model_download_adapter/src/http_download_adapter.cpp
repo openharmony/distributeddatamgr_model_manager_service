@@ -95,6 +95,10 @@ void ConfigureCommonRequest(CURL *handle)
     curl_easy_setopt(handle, CURLOPT_MAXREDIRS, 5L);
     curl_easy_setopt(handle, CURLOPT_CONNECTTIMEOUT, static_cast<long>(CONNECT_TIMEOUT_SECONDS));
     curl_easy_setopt(handle, CURLOPT_FAILONERROR, 1L);
+    std::string caBundlePath = HttpDownloadAdapter::GetCaBundlePath();
+    if (!caBundlePath.empty()) {
+        curl_easy_setopt(handle, CURLOPT_CAINFO, caBundlePath.c_str());
+    }
 }
 
 // Per-transfer context shared with libcurl callbacks. It holds no pointer

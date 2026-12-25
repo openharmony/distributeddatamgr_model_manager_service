@@ -1142,6 +1142,28 @@ HWTEST_F(HttpDownloadAdapterTest, UpdateRule_Installed_HighestListedIsNoUpdate, 
     EXPECT_NE(info.GetStatus(), ModelStatus::NEED_UPDATE);
     EXPECT_NE(info.GetVersion(), "v1.0.0") << "a lower version was offered";
 }
+
+// ---- CA bundle --------------------------------------------------------------
+//
+// libcurl verifies the server against the bundle the adapter names or, when
+// none is named, against the store built into libcurl. The lite libcurl has
+// no such store, so on the small system the adapter must name the bundle the
+// component installs with the image and that file must be readable; the
+// standard system must name none, so that its libcurl keeps the built-in store.
+#ifdef OHOS_ARCH_LITE
+HWTEST_F(HttpDownloadAdapterTest, HttpsCa_LiteNamesInstalledBundle, TestSize.Level1)
+{
+    const std::string path = HttpDownloadAdapter::GetCaBundlePath();
+    EXPECT_EQ(path, "/system/etc/ssl/certs/cacert.pem");
+    EXPECT_EQ(access(path.c_str(), R_OK), 0) << "the CA bundle is missing on the device";
+}
+#else
+HWTEST_F(HttpDownloadAdapterTest, HttpsCa_StandardSystemNamesNoBundle, TestSize.Level1)
+{
+    EXPECT_EQ(HttpDownloadAdapter::GetCaBundlePath(), "");
+}
+#endif
+
 }  // namespace
 
 }  // namespace ModelManagerService

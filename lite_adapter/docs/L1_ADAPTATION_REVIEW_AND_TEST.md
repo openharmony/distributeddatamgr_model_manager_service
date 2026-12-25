@@ -51,7 +51,8 @@ lite_adapter/
 │   ├── mms_wifi_event_lite.cpp      # wifi_sdk RegisterCallBack 连接事件
 │   ├── mms_event_subscriber_lite.cpp
 │   ├── mms_auth_lite.cpp            # 无鉴权弹窗，HTTPS 直接放行
-│   └── model_xml_parser_lite.cpp    # libxml2 桩（云模型走 JSON）
+│   ├── model_xml_parser_lite.cpp    # libxml2 桩（云模型走 JSON）
+│   └── http_download_adapter_lite.cpp   # HTTPS 下载校验服务器证书用的 CA 证书包路径
 ├── ipc/                     # ipc_single C IPC 编解码/回调注册表
 ├── service/                 # samgr_lite 服务进程 dcas_service_lite
 ├── client/                  # 实现 mms_client.h 同签名 + mms_client_test
@@ -204,7 +205,8 @@ git grep -l ohos_lite -- . ':!lite_adapter'
 
 产物位于输出目录 `out/hispark_taurus/ipcamera_hispark_taurus_linux/`：`bin/dcas_service_lite`、
 `bin/mms_client_test`、`libmms_client.so`（输出目录根目录）和
-`system/etc/cloud_config/mms_cloud_server.json`（target `mms_lite_cloud_config`）。
+`system/etc/cloud_config/mms_cloud_server.json`（target `mms_lite_cloud_config`）和
+`system/etc/ssl/certs/cacert.pem`（target `mms_lite_ca_bundle`）。
 镜像中的位置由产品 `fs.yml` 的目录映射决定（`bin`→`/bin`、`usr/lib`→`/usr/lib`、`system`→`/system`），
 输出目录根目录下的 `.so` 由打包脚本 `build/ohos/packages/fs_process.py` 在生成镜像前移入 `usr/lib`：
 
@@ -214,6 +216,7 @@ git grep -l ohos_lite -- . ':!lite_adapter'
 | `/bin/mms_client_test` | 命令行自测程序 |
 | `/usr/lib/libmms_client.so` | 客户端 SDK |
 | `/system/etc/cloud_config/mms_cloud_server.json` | 云端描述符 |
+| `/system/etc/ssl/certs/cacert.pem` | HTTPS 下载校验服务器证书用的 CA 根证书包 |
 
 本次适配只做了目标级构建（上面的第一条命令），没有生成完整 rootfs；"设备路径"一列按 `fs.yml`
 的映射列出，上机时以完整镜像（第二条命令）的实际布局为准。

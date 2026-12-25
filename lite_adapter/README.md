@@ -47,7 +47,8 @@ lite_adapter/
 │   ├── mms_wifi_event_lite.cpp     # 注册 wifi_sdk 连接事件回调并转发给事件管理器
 │   ├── mms_event_subscriber_lite.cpp
 │   ├── mms_auth_lite.cpp
-│   └── model_xml_parser_lite.cpp    # libxml2 桩（云模型走 JSON）
+│   ├── model_xml_parser_lite.cpp    # libxml2 桩（云模型走 JSON）
+│   └── http_download_adapter_lite.cpp   # HTTPS 下载校验服务器证书用的 CA 证书包路径
 ├── ipc/                     # ③ 跨进程 IPC（ipc_single）
 │   ├── mms_ipc_code.h             # 命令码/服务名
 │   ├── mms_codec.h                # ModelDownloadInfo <-> IpcIo 编解码
@@ -141,7 +142,8 @@ liteos_a IPC 命令（`lite_adapter/ipc/mms_ipc_code.h`）：`CHECK_UPDATE`、
   else { 原有 L2 定义 }` 守卫；L2 行为不变（wukong100 已回归通过）。
 - `bundle.json` 的 `adapted_system_type` 为 `standard`、`small`；liteos_a 的入口是 sub_component
   `lite_adapter:mms_lite`（`lite_component("mms_lite")`，包含 `mms_lite_core`、`mms_client_lite`、
-  `dcas_service_lite`、`mms_client_test`、`mms_lite_cloud_config` 五个 feature）。
+  `dcas_service_lite`、`mms_client_test`、`mms_lite_cloud_config`、
+  `mms_lite_ca_bundle` 六个 feature）。
 - 下载适配器已在本仓内（见 §3），产品接入本组件只需要：在 `distributeddatamgr` 子系统加入
   `model_manager_service` 一个部件（并在 `communication` 子系统启用 `wifi` 部件，见 §6）；
   在 init cfg 中增加 `dcas_service_lite` 的服务条目，服务才会随系统启动。
@@ -155,6 +157,16 @@ liteos_a IPC 命令（`lite_adapter/ipc/mms_ipc_code.h`）：`CHECK_UPDATE`、
   | `bin/mms_client_test` | 命令行自测程序 | `/bin/mms_client_test` |
   | `libmms_client.so`（输出目录根目录；打包脚本 `build/ohos/packages/fs_process.py` 在生成镜像前把这类库文件移入 `usr/lib`） | 客户端 SDK | `/usr/lib/libmms_client.so` |
   | `system/etc/cloud_config/mms_cloud_server.json`（target `mms_lite_cloud_config`） | 云端服务器描述符 | `/system/etc/cloud_config/mms_cloud_server.json` |
+  | `system/etc/ssl/certs/cacert.pem`（target `mms_lite_ca_bundle`） | HTTPS 下载校验服务器证书用的 CA 根证书包（curl 源码自带的 `cacert.pem`） | `/system/etc/ssl/certs/cacert.pem` |
+
+CA 根证书包用于 HTTPS 下载时的服务器证书校验。小系统的 libcurl（mbedTLS 后端）没有编译默认证书路径，
+小系统也没有证书管理部件，因此组件把证书包随镜像安装。下载适配器通过 `HttpDownloadAdapter::GetCaBundlePath()`
+向平台实现查询证书包路径，再用 `CURLOPT_CAINFO` 指定该文件：小系统的实现在
+`lite_adapter/port/http_download_adapter_lite.cpp`；标准系统的实现在
+`framework/native/model_download_adapter/src/http_download_adapter_ca.cpp`，返回空，
+即使用 libcurl 自带的证书库，行为不变。
+
+小系统上证书包的路径固定为 `/system/etc/ssl/certs/cacert.pem`。产品或三方可以把自有的证书包（PEM 格式的根证书）上传到该路径，替换镜像自带的文件；下载适配器在每次下载时从该路径读取证书包。该文件不存在或不可读时，适配器在日志中报错，服务器证书校验失败，下载以错误结束。
 
 ## 6. 网络策略
 

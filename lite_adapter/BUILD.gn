@@ -98,6 +98,8 @@ if (defined(ohos_lite)) {
       "$MMS_ROOT/lite_adapter/port/common_utils_lite.cpp",
       "$MMS_ROOT/lite_adapter/port/mms_wifi_event_lite.cpp",
       "$MMS_ROOT/lite_adapter/port/model_xml_parser_lite.cpp",
+      # Lite part of the default download adapter (the bundle for HTTPS).
+      "$MMS_ROOT/lite_adapter/port/http_download_adapter_lite.cpp",
 
       # --- reused unchanged sources ---
       "$MMS_ROOT/utils/src/file_utils.cpp",
@@ -146,6 +148,7 @@ if (defined(ohos_lite)) {
       ":dcas_service_lite",
       ":mms_client_test",
       ":mms_lite_cloud_config",
+      ":mms_lite_ca_bundle",
     ]
   }
 
@@ -154,6 +157,14 @@ if (defined(ohos_lite)) {
   copy("mms_lite_cloud_config") {
     sources = [ "$MMS_ROOT/etc/cloud_config/mms_cloud_server.json" ]
     outputs = [ "$root_out_dir/system/etc/cloud_config/{{source_file_part}}" ]
+  }
+
+  # Install the CA certificates for the HTTPS downloads into the image: the lite
+  # libcurl has no default CA bundle, so the adapter names this file (the path
+  # must stay equal to MMS_LITE_CA_BUNDLE_PATH in port/http_download_adapter_lite.cpp).
+  copy("mms_lite_ca_bundle") {
+    sources = [ "//third_party/curl/cacert.pem" ]
+    outputs = [ "$root_out_dir/system/etc/ssl/certs/{{source_file_part}}" ]
   }
 
   # Client SDK shared library (same public API as the L2 mms_client).

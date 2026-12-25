@@ -40,6 +40,7 @@ ohos_unittest("HttpDownloadAdapterTest") {
   sources = [
     "http_download_adapter_test.cpp",
     "${mms_frameworks_native_path}/model_download_adapter/src/http_download_adapter.cpp",
+    "${mms_frameworks_native_path}/model_download_adapter/src/http_download_adapter_ca.cpp",
     "${mms_frameworks_native_path}/model_utils/src/model_version_utils.cpp",
     "${mms_utils_path}/src/mms_sha256_hasher.cpp",
     "${mms_utils_path}/src/file_utils.cpp",

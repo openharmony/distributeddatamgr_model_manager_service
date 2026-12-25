@@ -67,6 +67,11 @@ public:
     // change at any time.
     bool IsTransferAborted(const std::string &modelName, uint64_t generation);
 
+    // PEM bundle with the CA certificates that verify the HTTPS server, or an
+    // empty string when libcurl keeps its built-in store. The lite port names
+    // the bundle installed with the component; the standard system names none.
+    static std::string GetCaBundlePath();
+
     // ---- Unsupported by the default HTTPS adapter ----
     int32_t CheckModelInfo(ModelConfig &config, std::vector<ModelVersionInfo> &versions) override;
     int32_t RegisterAutoUpgrade(const ModelConfig &config) override;

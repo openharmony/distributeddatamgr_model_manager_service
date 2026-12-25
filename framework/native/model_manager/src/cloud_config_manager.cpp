@@ -33,6 +33,7 @@
 #include "common.h"
 #include "common_utils.h"
 #include "file_utils.h"
+#include "http_download_adapter.h"
 #include "mms_error_code.h"
 #include "mms_logger.h"
 #include "model_status_manager.h"
@@ -329,6 +330,13 @@ int32_t HttpGetString(const std::string &url, std::string &body)
     curl_easy_setopt(handle, CURLOPT_CONNECTTIMEOUT, static_cast<long>(CONNECT_TIMEOUT_SECONDS));
     curl_easy_setopt(handle, CURLOPT_TIMEOUT, static_cast<long>(TRANSFER_TIMEOUT_SECONDS));
     curl_easy_setopt(handle, CURLOPT_FAILONERROR, 1L);
+    // This handle is created here and not by the download adapter, so the CA
+    // bundle has to be named here as well: the libcurl of the small system has
+    // no default bundle and cannot verify the server without it.
+    std::string caBundlePath = HttpDownloadAdapter::GetCaBundlePath();
+    if (!caBundlePath.empty()) {
+        curl_easy_setopt(handle, CURLOPT_CAINFO, caBundlePath.c_str());
+    }
     CURLcode code = curl_easy_perform(handle);
     curl_easy_getinfo(handle, CURLINFO_RESPONSE_CODE, &responseCode);
     curl_easy_cleanup(handle);
