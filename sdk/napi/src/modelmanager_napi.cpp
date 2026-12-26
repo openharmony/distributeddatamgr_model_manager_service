@@ -38,6 +38,8 @@ namespace {
 enum class AsyncOp {
     CHECK_UPDATE,
     GET_INSTALL_INFO,
+    GET_MODEL_INFOS,
+    CLEAN_MODEL,
     DOWNLOAD,
     DOWNLOAD_BY_AUTH,
     PAUSE,
@@ -52,6 +54,7 @@ struct AsyncContext {
     napi_deferred deferred = nullptr;
     AsyncOp op = AsyncOp::DOWNLOAD;
     ModelDownloadInfo info;
+    std::vector<ModelDownloadInfo> infos;
     DownloadAuthResult authResult = DownloadAuthResult::DENIED;
     bool isUpdateAvailable = false;
     int32_t err = static_cast<int32_t>(MMSError::E_OK);
@@ -143,6 +146,12 @@ void ExecuteAsyncOp(napi_env env, void *data)
         case AsyncOp::GET_INSTALL_INFO:
             ctx->err = MMSClient::GetInstance().GetInstallInfo(ctx->info.GetName(), ctx->info);
             break;
+        case AsyncOp::GET_MODEL_INFOS:
+            ctx->err = MMSClient::GetInstance().GetModelInfos(ctx->infos);
+            break;
+        case AsyncOp::CLEAN_MODEL:
+            ctx->err = MMSClient::GetInstance().CleanModel(ctx->info);
+            break;
         case AsyncOp::DOWNLOAD:
             ctx->err = MMSClient::GetInstance().Download(ctx->info);
             break;
@@ -189,6 +198,8 @@ void OnAsyncWorkDone(napi_env env, napi_status status, void *data)
         napi_get_boolean(env, ctx->isUpdateAvailable, &result);
     } else if (ctx->op == AsyncOp::GET_INSTALL_INFO) {
         result = ConvertModelStatusInfo2Js(env, ctx->info, static_cast<int32_t>(MMSError::E_OK));
+    } else if (ctx->op == AsyncOp::GET_MODEL_INFOS) {
+        result = ConvertModelStatusInfoList2Js(env, ctx->infos);
     } else {
         napi_get_undefined(env, &result);
     }
@@ -255,6 +266,45 @@ napi_value GetInstallModelInfo(napi_env env, napi_callback_info info)
     context->op = AsyncOp::GET_INSTALL_INFO;
     context->info.SetName(modelName);
     return StartAsyncWork(env, context, "getInstallModelInfo");
+}
+
+// getModelInfos(): Promise<ModelStatusInfo[]>
+napi_value GetModelInfos(napi_env env, napi_callback_info info)
+{
+    (void)info;
+    if (!CheckEntryConditions(env, PERMISSION_MMS_AUTH_MODEL)) {
+        return nullptr;
+    }
+    AsyncContext *context = new (std::nothrow) AsyncContext();
+    if (context == nullptr) {
+        ThrowBusinessError(env, MMS_INTERNAL_SERVICE_ERROR, static_cast<int32_t>(MMSError::E_MALLOC_FAILED),
+            "alloc async context failed");
+        return nullptr;
+    }
+    context->env = env;
+    context->op = AsyncOp::GET_MODEL_INFOS;
+    return StartAsyncWork(env, context, "getModelInfos");
+}
+
+// cleanModel(modelInfo: ModelInfo): Promise<void>
+napi_value CleanModel(napi_env env, napi_callback_info info)
+{
+    if (!CheckEntryConditions(env, PERMISSION_MMS_DELETE_MODEL_FILE)) {
+        return nullptr;
+    }
+    AsyncContext *context = new (std::nothrow) AsyncContext();
+    if (context == nullptr) {
+        ThrowBusinessError(env, MMS_INTERNAL_SERVICE_ERROR, static_cast<int32_t>(MMSError::E_MALLOC_FAILED),
+            "alloc async context failed");
+        return nullptr;
+    }
+    context->env = env;
+    context->op = AsyncOp::CLEAN_MODEL;
+    if (!GetModelInfoArg(env, info, context->info)) {
+        delete context;
+        return nullptr;
+    }
+    return StartAsyncWork(env, context, "cleanModel");
 }
 
 // downloadModel(modelInfo: ModelInfo): Promise<void>
@@ -491,6 +541,8 @@ napi_value Init(napi_env env, napi_value exports)
     napi_property_descriptor properties[] = {
         DECLARE_NAPI_FUNCTION("checkModelUpdate", CheckModelUpdate),
         DECLARE_NAPI_FUNCTION("getInstallModelInfo", GetInstallModelInfo),
+        DECLARE_NAPI_FUNCTION("getModelInfos", GetModelInfos),
+        DECLARE_NAPI_FUNCTION("cleanModel", CleanModel),
         DECLARE_NAPI_FUNCTION("downloadModel", DownloadModel),
         DECLARE_NAPI_FUNCTION("downloadWithAuthorization", DownloadWithAuthorization),
         DECLARE_NAPI_FUNCTION("pauseDownload", PauseDownload),

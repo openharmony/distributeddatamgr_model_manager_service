@@ -205,6 +205,22 @@ int32_t MMSClient::GetInstallInfo(const std::string &modelName, ModelDownloadInf
     return state.nextError;
 }
 
+int32_t MMSClient::GetModelInfos(std::vector<ModelDownloadInfo> &infos)
+{
+    auto &state = State();
+    if (state.nextError == 0) {
+        infos.push_back(state.installInfo);
+    }
+    return state.nextError;
+}
+
+int32_t MMSClient::CleanModel(const ModelDownloadInfo &info)
+{
+    auto &state = State();
+    CaptureInfo(info);
+    return state.nextError;
+}
+
 int32_t MMSClient::Download(const ModelDownloadInfo &info)
 {
     auto &state = State();

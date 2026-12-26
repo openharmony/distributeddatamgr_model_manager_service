@@ -22,9 +22,12 @@
 
 namespace OHOS {
 namespace ModelManagerService {
-// Compile status contract: deployment values appended after WAITING_AUTH(11)
-static_assert(static_cast<int32_t>(ModelStatus::COMPILING) == 12, "COMPILING must stay at 12");
-static_assert(static_cast<int32_t>(ModelStatus::COMPILE_FAILED) == 13, "COMPILE_FAILED must stay at 13");
+// Status contract: cleanup values follow WAITING_AUTH(11); compile values are
+// kept after them with a reserved gap (14-29) so old values stay distinguishable.
+static_assert(static_cast<int32_t>(ModelStatus::DELETING) == 12, "DELETING must stay at 12");
+static_assert(static_cast<int32_t>(ModelStatus::DELETE_FAILED) == 13, "DELETE_FAILED must stay at 13");
+static_assert(static_cast<int32_t>(ModelStatus::COMPILING) == 30, "COMPILING must stay at 30");
+static_assert(static_cast<int32_t>(ModelStatus::COMPILE_FAILED) == 31, "COMPILE_FAILED must stay at 31");
 // MANAGE_E_MODEL_COMPILE_FAILED must stay in the Manage layer at 0x01AE3037
 static_assert(static_cast<int32_t>(MMSError::MANAGE_E_MODEL_COMPILE_FAILED) == 0x01AE3037,
     "MANAGE_E_MODEL_COMPILE_FAILED must stay at 0x01AE3037");
@@ -38,19 +41,23 @@ ModelStatusManager &ModelStatusManager::GetInstance()
 void ModelStatusManager::BuildValidTransitions()
 {
     validStateTrans_ = {
-        // 首启空表为 UNKNOWN，须能接收失败终态
+        // 首启空表为 UNKNOWN，须能接收失败终态；NEED_UPDATE 为重启后恢复的持久化状态
         {ModelStatus::UNKNOWN,
          {ModelStatus::READY, ModelStatus::UNDOWNLOADED, ModelStatus::DOWNLOAD_FAILED, ModelStatus::DOWNLOAD_PAUSED,
-          ModelStatus::INSTALL_FAILED, ModelStatus::COPY_FAILED, ModelStatus::COMPILE_FAILED}},
-        {ModelStatus::NEED_UPDATE, {ModelStatus::DOWNLOADING}},
+          ModelStatus::INSTALL_FAILED, ModelStatus::COPY_FAILED, ModelStatus::COMPILE_FAILED,
+          ModelStatus::NEED_UPDATE}},
+        // NEED_UPDATE → READY：检测结果显示已无新版本时回退；→ UNDOWNLOADED：老化/云端移除
+        {ModelStatus::NEED_UPDATE,
+         {ModelStatus::READY, ModelStatus::UNDOWNLOADED, ModelStatus::DOWNLOADING, ModelStatus::DELETING}},
         // 编译入口仅 INSTALLING：DOWNLOADING → COMPILING 无代码可达路径
         {ModelStatus::DOWNLOADING,
          {ModelStatus::READY, ModelStatus::DOWNLOAD_FAILED, ModelStatus::DOWNLOAD_PAUSED, ModelStatus::INSTALLING,
           ModelStatus::UNDOWNLOADED, ModelStatus::COPYING}},
-        // READY 唯一表示可用，不可回 COMPILING；→ INSTALL_FAILED 为配置落盘失败补偿
+        // READY 唯一表示可用，不可回 COMPILING；→ INSTALL_FAILED 为配置落盘失败补偿；
+        // → DELETING 为主动清理
         {ModelStatus::READY,
          {ModelStatus::NEED_UPDATE, ModelStatus::DOWNLOADING, ModelStatus::UNDOWNLOADED,
-          ModelStatus::INSTALL_FAILED}},
+          ModelStatus::INSTALL_FAILED, ModelStatus::DELETING}},
         // COMPILING → UNDOWNLOADED 为编译失败终态；不设 → COMPILE_FAILED（重启收敛走 UNKNOWN → COMPILE_FAILED）
         {ModelStatus::COMPILING,
          {ModelStatus::READY, ModelStatus::INSTALL_FAILED, ModelStatus::UNDOWNLOADED}},
@@ -65,11 +72,19 @@ void ModelStatusManager::BuildValidTransitions()
          {ModelStatus::DOWNLOADING, ModelStatus::UNDOWNLOADED, ModelStatus::DOWNLOAD_PAUSED}},
         {ModelStatus::UNDOWNLOADED, {ModelStatus::DOWNLOADING, ModelStatus::UNDOWNLOADED}},
         {ModelStatus::COPYING, {ModelStatus::COPY_FAILED, ModelStatus::INSTALLING}},
-        {ModelStatus::COPY_FAILED, {ModelStatus::COPYING, ModelStatus::UNDOWNLOADED, ModelStatus::READY}},
+        {ModelStatus::COPY_FAILED,
+         {ModelStatus::COPYING, ModelStatus::UNDOWNLOADED, ModelStatus::READY, ModelStatus::DELETING}},
         {ModelStatus::INSTALLING,
          {ModelStatus::READY, ModelStatus::INSTALL_FAILED, ModelStatus::DOWNLOAD_FAILED, ModelStatus::COMPILING}},
         {ModelStatus::INSTALL_FAILED,
-         {ModelStatus::INSTALLING, ModelStatus::UNDOWNLOADED, ModelStatus::READY, ModelStatus::DOWNLOAD_FAILED}},
+         {ModelStatus::INSTALLING, ModelStatus::UNDOWNLOADED, ModelStatus::READY, ModelStatus::DOWNLOAD_FAILED,
+          ModelStatus::DELETING}},
+        // Cleanup: DELETING is written only after all checks pass and directory
+        // deletion starts; failure converges to DELETE_FAILED, success to
+        // UNDOWNLOADED. DELETE_FAILED can be retried.
+        {ModelStatus::DELETING, {ModelStatus::DELETE_FAILED, ModelStatus::UNDOWNLOADED}},
+        {ModelStatus::DELETE_FAILED,
+         {ModelStatus::DELETING, ModelStatus::UNDOWNLOADED, ModelStatus::DOWNLOADING}},
     };
 }
 
@@ -148,6 +163,8 @@ std::string ModelStatusManager::ModelStatus2Str(const ModelStatus &status) const
         {ModelStatus::INSTALLING, "INSTALLING"},
         {ModelStatus::INSTALL_FAILED, "INSTALL_FAILED"},
         {ModelStatus::WAITING_AUTH, "WAITING_AUTH"},
+        {ModelStatus::DELETING, "DELETING"},
+        {ModelStatus::DELETE_FAILED, "DELETE_FAILED"},
         {ModelStatus::COMPILING, "COMPILING"},
         {ModelStatus::COMPILE_FAILED, "COMPILE_FAILED"}
     };
@@ -212,6 +229,12 @@ void ModelStatusManager::InitSingleModelStatus(const ModelConfig &modelConfig)
         case ModelStatus::COPYING:
             SetModelStatus(modelName, ModelStatus::COPY_FAILED);
             MMS_LOGI("Model %{public}s: COPYING -> COPY_FAILED", modelName.c_str());
+            break;
+        case ModelStatus::DELETING:
+            // The service died during cleanup: converge so a later cleanModel
+            // call can retry.
+            SetModelStatus(modelName, ModelStatus::DELETE_FAILED);
+            MMS_LOGI("Model %{public}s: DELETING -> DELETE_FAILED", modelName.c_str());
             break;
         case ModelStatus::COMPILING:
             SetModelStatus(modelName, ModelStatus::COMPILE_FAILED);

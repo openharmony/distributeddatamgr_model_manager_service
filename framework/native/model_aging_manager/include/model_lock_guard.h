@@ -32,6 +32,12 @@ public:
     // Attempts to open and lock <modelDir>/.lock without blocking.
     static int32_t TryLock(const std::string &modelDir, ModelLockGuard *&guard);
 
+    // Attempts to take a non-blocking shared lock (flock LOCK_SH | LOCK_NB) on
+    // <modelDir>/.lock. Used by the external runtime adapter to keep a model
+    // directory alive while the model is loaded or running, so cleanup cannot
+    // acquire the exclusive lock and delete it.
+    static int32_t TryLockShared(const std::string &modelDir, ModelLockGuard *&guard);
+
     // Creates an empty <modelDir>/.lock when absent (idempotent, never
     // truncates an existing file). Used by the install path so the lock file
     // exists alongside the model files, and by the SA-startup backfill scan.
@@ -45,6 +51,10 @@ public:
 
 private:
     ModelLockGuard(const std::string &lockFilePath, int lockFd);
+
+    // Opens <lockFilePath> and takes a non-blocking flock; on success allocates
+    // the guard (calls the private constructor above).
+    static int32_t LockModelDir(int lockOperation, ModelLockGuard *&guard, const std::string &lockFilePath);
 
     std::string lockFilePath_;
     int lockFd_ = -1;

@@ -131,6 +131,7 @@ ohos_shared_library("mms_service") {
     "${mms_frameworks_native_path}/model_aging_manager/src/model_lock_guard.cpp",
     "${mms_frameworks_native_path}/model_telemetry_manager/src/hi_sys_event_writer.cpp",
     "${mms_frameworks_native_path}/model_telemetry_manager/src/last_used_time_store.cpp",
+    "${mms_frameworks_native_path}/model_telemetry_manager/src/model_install_size_store.cpp",
     "${mms_frameworks_native_path}/model_telemetry_manager/src/model_telemetry_manager.cpp",
     "${mms_frameworks_native_path}/model_telemetry_manager/src/preference_store.cpp",
     "${mms_frameworks_native_path}/model_telemetry_manager/src/telemetry_cache_store.cpp",

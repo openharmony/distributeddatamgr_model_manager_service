@@ -26,6 +26,8 @@ interface OHOS.ModelManagerService.IModelManagerService {
     void RegisterStatusCallback([in] ModelDownloadInfo modelInfo, [in] IModelStatusCallback statusCallback);
     void UnregisterStatusCallback([in] ModelDownloadInfo modelInfo);
     void GetInstallInfo([in] String modelName, [out] ModelDownloadInfo modelInfo);
+    void GetModelInfos([out] List<ModelDownloadInfo> modelInfos);
+    void CleanModel([in] ModelDownloadInfo modelInfo);
     void Download([in] ModelDownloadInfo modelInfo);
     void DownloadByCaller([in] ModelDownloadInfo info, [in] int pid, [in] unsigned int tokenId);
     void Cancel([in] ModelDownloadInfo modelInfo);

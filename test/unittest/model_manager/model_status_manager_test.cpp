@@ -161,6 +161,15 @@ HWTEST_F(ModelStatusManagerTest, ModelStatusManager006, TestSize.Level1)
     
     ModelStatus result5 = manager_->TransitionTo(ModelStatus::COPY_FAILED, ModelStatus::COPYING);
     EXPECT_EQ(result5, ModelStatus::COPYING);
+
+    // NEED_UPDATE is persisted by update detection: restored on restart and
+    // cleared when the update disappears or the model is aged out.
+    ModelStatus result6 = manager_->TransitionTo(ModelStatus::UNKNOWN, ModelStatus::NEED_UPDATE);
+    EXPECT_EQ(result6, ModelStatus::NEED_UPDATE);
+    ModelStatus result7 = manager_->TransitionTo(ModelStatus::NEED_UPDATE, ModelStatus::READY);
+    EXPECT_EQ(result7, ModelStatus::READY);
+    ModelStatus result8 = manager_->TransitionTo(ModelStatus::NEED_UPDATE, ModelStatus::UNDOWNLOADED);
+    EXPECT_EQ(result8, ModelStatus::UNDOWNLOADED);
 }
 
 /**

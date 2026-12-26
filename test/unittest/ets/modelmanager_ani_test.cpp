@@ -216,6 +216,7 @@ mm::ModelInfo MakeModelInfo(const std::string &name, const std::string &version 
         taihe::optional<taihe::string>(std::in_place, version.c_str()),
         taihe::optional<taihe::string>(std::in_place, path.c_str()),
         taihe::optional<int64_t>(std::in_place, modelSize),
+        taihe::optional<taihe::string>(std::in_place, ""),  // modelId (not exercised by this helper)
         taihe::optional<taihe::string>(std::in_place, extParam.c_str()),
     };
 }
@@ -335,6 +336,22 @@ int32_t MMSClient::GetInstallInfo(const std::string &modelName, ModelDownloadInf
     if (state.nextError == 0) {
         info = state.installInfo;
     }
+    return state.nextError;
+}
+
+int32_t MMSClient::GetModelInfos(std::vector<ModelDownloadInfo> &infos)
+{
+    auto &state = ::State();
+    if (state.nextError == 0) {
+        infos.push_back(state.installInfo);
+    }
+    return state.nextError;
+}
+
+int32_t MMSClient::CleanModel(const ModelDownloadInfo &info)
+{
+    auto &state = ::State();
+    CaptureInfo(info);
     return state.nextError;
 }
 

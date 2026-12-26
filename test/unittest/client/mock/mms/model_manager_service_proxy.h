@@ -36,6 +36,8 @@ public:
                                         const sptr<IModelStatusCallback> &statusCallback) override;
     ErrCode UnregisterStatusCallback(const ModelDownloadInfo &info) override;
     ErrCode GetInstallInfo(const std::string &modelName, ModelDownloadInfo &modelInfo) override;
+    ErrCode GetModelInfos(std::vector<ModelDownloadInfo> &modelInfos) override;
+    ErrCode CleanModel(const ModelDownloadInfo &modelInfo) override;
     ErrCode Download(const ModelDownloadInfo &modelInfo) override;
     ErrCode DownloadByCaller(const ModelDownloadInfo &modelInfo, int32_t callerPid,
                                 uint32_t callerTokenId) override;

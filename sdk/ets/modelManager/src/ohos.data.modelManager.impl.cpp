@@ -189,6 +189,10 @@ bool ConvertModelInfo(const mm::ModelInfo &modelInfo, ModelDownloadInfo &info)
     if (modelInfo.modelSize.has_value()) {
         info.SetModelSize(static_cast<uint64_t>(modelInfo.modelSize.value()));
     }
+    info.SetModelId(GetOptionalString(modelInfo.modelId, MAX_MODEL_NAME_LENGTH, "modelId", valid));
+    if (!valid) {
+        return false;
+    }
     info.SetExtParam(GetOptionalString(modelInfo.extParam, MAX_EXT_PARAM_LENGTH, "extParam", valid));
     return valid;
 }
@@ -211,12 +215,22 @@ mm::ModelInfo MakeModelInfo(const ModelDownloadInfo &info)
         taihe::optional<taihe::string>(std::in_place, info.GetVersion().c_str()),
         taihe::optional<taihe::string>(std::in_place, info.GetPath().c_str()),
         taihe::optional<int64_t>(std::in_place, static_cast<int64_t>(info.GetModelSize())),
+        taihe::optional<taihe::string>(std::in_place, info.GetModelId().c_str()),
         taihe::optional<taihe::string>(std::in_place, info.GetExtParam().c_str()),
     };
 }
 
 // Placeholder result for the failure paths of GetInstallModelInfoSync (ModelStatus
 // has no default constructor, so an empty aggregate cannot be returned directly).
+// Empty result array for GetModelInfosSync failure paths. taihe::array has no default
+// or from-rvalue-vector constructor (and array(size) default-constructs elements, which
+// ModelStatusInfo does not support), so copy from a non-const empty lvalue vector.
+taihe::array<mm::ModelStatusInfo> MakeEmptyModelStatusInfoArray()
+{
+    std::vector<mm::ModelStatusInfo> empty;
+    return taihe::array<mm::ModelStatusInfo>(empty);
+}
+
 mm::ModelStatusInfo MakeEmptyStatusInfo()
 {
     mm::ModelInfo empty{
@@ -224,6 +238,7 @@ mm::ModelStatusInfo MakeEmptyStatusInfo()
         taihe::optional<taihe::string>(),
         taihe::optional<taihe::string>(),
         taihe::optional<int64_t>(),
+        taihe::optional<taihe::string>(),
         taihe::optional<taihe::string>(),
     };
     return mm::ModelStatusInfo{std::move(empty), mm::ModelStatus(mm::ModelStatus::key_t::UNKNOWN), 0, false,
@@ -303,6 +318,35 @@ mm::ModelStatusInfo GetInstallModelInfoSync(taihe::string_view modelName)
         return MakeEmptyStatusInfo();
     }
     return ConvertModelStatusInfo(info);
+}
+
+taihe::array<mm::ModelStatusInfo> GetModelInfosSync()
+{
+    if (!CheckEntryConditions(PERMISSION_MMS_AUTH_MODEL)) {
+        return MakeEmptyModelStatusInfoArray();
+    }
+    std::vector<ModelDownloadInfo> infos;
+    if (ReportClientError(MMSClient::GetInstance().GetModelInfos(infos), "getModelInfos failed")) {
+        return MakeEmptyModelStatusInfoArray();
+    }
+    std::vector<mm::ModelStatusInfo> result;
+    result.reserve(infos.size());
+    for (const auto &info : infos) {
+        result.push_back(ConvertModelStatusInfo(info));
+    }
+    return taihe::array<mm::ModelStatusInfo>(result);
+}
+
+void CleanModelSync(mm::ModelInfo const &modelInfo)
+{
+    if (!CheckEntryConditions(PERMISSION_MMS_DELETE_MODEL_FILE)) {
+        return;
+    }
+    ModelDownloadInfo info;
+    if (!ConvertModelInfo(modelInfo, info)) {
+        return;
+    }
+    ReportClientError(MMSClient::GetInstance().CleanModel(info), "cleanModel failed, model=" + info.GetName());
 }
 
 void DownloadModelSync(mm::ModelInfo const &modelInfo)
@@ -483,6 +527,8 @@ void OffModelStatusChange(taihe::optional_view<taihe::string> modelName,
 TH_EXPORT_CPP_API_CheckModelUpdateSync(OHOS::ModelManagerService::ModelManagerAni::CheckModelUpdateSync);
 TH_EXPORT_CPP_API_GetInstallModelInfoSync(
     OHOS::ModelManagerService::ModelManagerAni::GetInstallModelInfoSync);
+TH_EXPORT_CPP_API_GetModelInfosSync(OHOS::ModelManagerService::ModelManagerAni::GetModelInfosSync);
+TH_EXPORT_CPP_API_CleanModelSync(OHOS::ModelManagerService::ModelManagerAni::CleanModelSync);
 TH_EXPORT_CPP_API_DownloadModelSync(OHOS::ModelManagerService::ModelManagerAni::DownloadModelSync);
 TH_EXPORT_CPP_API_DownloadWithAuthorizationSync(
     OHOS::ModelManagerService::ModelManagerAni::DownloadWithAuthorizationSync);

@@ -654,6 +654,50 @@ HWTEST_F(ModelFileManagerMockTest, CheckModelNeedUpdate_CloudRomUpdateNeeded_001
 }
 
 /**
+ * @tc.name: SyncModelUpdateStatus_ReadyToNeedUpdate_001
+ * @tc.desc: detection result with a newer version moves an installed READY model to NEED_UPDATE
+ * @tc.type: FUNC
+ */
+HWTEST_F(ModelFileManagerMockTest, SyncModelUpdateStatus_ReadyToNeedUpdate_001, TestSize.Level1)
+{
+    EXPECT_CALL(*ModelStatusManagerMock::GetInstance(), GetModelStatus(TEST_MODEL))
+        .WillRepeatedly(Return(ModelStatus::READY));
+    EXPECT_CALL(*ModelStatusManagerMock::GetInstance(), SetModelStatus(TEST_MODEL, ModelStatus::NEED_UPDATE))
+        .WillOnce(Return(static_cast<int32_t>(MMSError::E_OK)));
+
+    manager_->SyncModelUpdateStatus(TEST_MODEL, true);
+}
+
+/**
+ * @tc.name: SyncModelUpdateStatus_NeedUpdateToReady_001
+ * @tc.desc: a stale NEED_UPDATE returns to READY once no newer version is available
+ * @tc.type: FUNC
+ */
+HWTEST_F(ModelFileManagerMockTest, SyncModelUpdateStatus_NeedUpdateToReady_001, TestSize.Level1)
+{
+    EXPECT_CALL(*ModelStatusManagerMock::GetInstance(), GetModelStatus(TEST_MODEL))
+        .WillRepeatedly(Return(ModelStatus::NEED_UPDATE));
+    EXPECT_CALL(*ModelStatusManagerMock::GetInstance(), SetModelStatus(TEST_MODEL, ModelStatus::READY))
+        .WillOnce(Return(static_cast<int32_t>(MMSError::E_OK)));
+
+    manager_->SyncModelUpdateStatus(TEST_MODEL, false);
+}
+
+/**
+ * @tc.name: SyncModelUpdateStatus_UndownloadedKeepsStatus_001
+ * @tc.desc: a model that is not installed keeps UNDOWNLOADED instead of being marked NEED_UPDATE
+ * @tc.type: FUNC
+ */
+HWTEST_F(ModelFileManagerMockTest, SyncModelUpdateStatus_UndownloadedKeepsStatus_001, TestSize.Level1)
+{
+    EXPECT_CALL(*ModelStatusManagerMock::GetInstance(), GetModelStatus(TEST_MODEL))
+        .WillRepeatedly(Return(ModelStatus::UNDOWNLOADED));
+    EXPECT_CALL(*ModelStatusManagerMock::GetInstance(), SetModelStatus(_, _)).Times(0);
+
+    manager_->SyncModelUpdateStatus(TEST_MODEL, true);
+}
+
+/**
  * @tc.name: DownloadModelInner_AuthGrantedPluginDownload_001
  * @tc.desc: authorized cellular plugin download reaches ModelDownloadManager::Download
  * @tc.type: FUNC

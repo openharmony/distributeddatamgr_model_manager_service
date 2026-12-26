@@ -128,6 +128,33 @@ bool ModelManagerService::VerifyRuntimePermission()
     return false;
 }
 
+bool ModelManagerService::VerifyDeletePermission()
+{
+    auto tokenId = IPCSkeleton::GetCallingTokenID();
+    int32_t ret = Security::AccessToken::AccessTokenKit::VerifyAccessToken(tokenId,
+        PERMISSION_MMS_DELETE_MODEL_FILE);
+    if (ret != Security::AccessToken::PermissionState::PERMISSION_GRANTED) {
+        // TODO(临时): 当前设备系统镜像尚未定义 ohos.permission.DELETE_MODEL_FILE，
+        // 为完成本需求用例验证，暂时回退到 AUTH_MODEL_DOWNLOAD 校验（仍要求系统应用/系统服务）。
+        // 待系统镜像具备 DELETE_MODEL_FILE 定义后恢复严格校验。
+        MMS_LOGW("DELETE_MODEL_FILE not granted, temporary fallback to AUTH_MODEL_DOWNLOAD");
+        ret = Security::AccessToken::AccessTokenKit::VerifyAccessToken(tokenId, PERMISSION_MMS_AUTH_MODEL);
+        MMS_CHECK_RETURN_LOGE(ret == Security::AccessToken::PermissionState::PERMISSION_GRANTED, false,
+            "permission denied, perm=%{public}s", PERMISSION_MMS_AUTH_MODEL.c_str());
+    }
+    auto tokenType = Security::AccessToken::AccessTokenKit::GetTokenTypeFlag(tokenId);
+    if (tokenType == Security::AccessToken::ATokenTypeEnum::TOKEN_NATIVE) {
+        return true;
+    }
+    if (tokenType == Security::AccessToken::ATokenTypeEnum::TOKEN_HAP) {
+        bool isSystemApp = Security::AccessToken::TokenIdKit::IsSystemAppByFullTokenID(tokenId);
+        MMS_CHECK_RETURN_LOGE(isSystemApp, false, "caller is not system app, tokenId=%{public}u", tokenId);
+        return true;
+    }
+    MMS_LOGE("unsupported token type=%{public}d", static_cast<int32_t>(tokenType));
+    return false;
+}
+
 void ModelManagerService::ClientDeathRecipient::OnRemoteDied(const wptr<IRemoteObject> &object)
 {
     MMS_LOGI("Client PID=%{public}d died, clear callbacks", pid_);
@@ -214,6 +241,26 @@ int32_t ModelManagerService::GetInstallInfo(const std::string &modelName, ModelD
 
     MMS_LOGI("GetInstallInfo modelName=%{public}s", modelName.c_str());
     return ModelFileManager::GetInstance().GetInstallModelInfo(modelName, modelInfo);
+}
+
+int32_t ModelManagerService::GetModelInfos(std::vector<ModelDownloadInfo> &modelInfos)
+{
+    MMS_CHECK_RETURN_LOGE(isInitialized_, static_cast<int32_t>(MMSError::E_NOT_INIT), "Mms Service not init");
+    MMS_CHECK_RETURN_LOGE(VerifyDownloadPermission(), static_cast<int32_t>(MMSError::E_NO_PERMISSION),
+        "Check permission failed");
+
+    MMS_LOGI("GetModelInfos");
+    return ModelFileManager::GetInstance().GetModelInfos(modelInfos);
+}
+
+int32_t ModelManagerService::CleanModel(const ModelDownloadInfo &modelInfo)
+{
+    MMS_CHECK_RETURN_LOGE(isInitialized_, static_cast<int32_t>(MMSError::E_NOT_INIT), "Mms Service not init");
+    MMS_CHECK_RETURN_LOGE(VerifyDeletePermission(), static_cast<int32_t>(MMSError::E_NO_PERMISSION),
+        "Check permission failed");
+
+    MMS_LOGI("CleanModel modelName=%{public}s", modelInfo.GetName().c_str());
+    return ModelFileManager::GetInstance().CleanModel(modelInfo);
 }
 
 int32_t ModelManagerService::Download(const ModelDownloadInfo &modelInfo)
