@@ -17,62 +17,61 @@ if (defined(ohos_lite)) {
   group("unittest") {
   }
 } else {
+  import("//build/test.gni")
+  import("../../../model_manager_service.gni")
 
-import("//build/test.gni")
-import("../../../model_manager_service.gni")
+  module_output_path = "model_manager_service/deployment"
 
-module_output_path = "model_manager_service/deployment"
+  # Behaviour tests of the built-in HTTPS download adapter (breakpoint resume,
+  # from-zero fallback, checksum cleanup, pause/cancel). Like the other mms
+  # unit tests, the sources under test are compiled into the test binary.
+  ohos_unittest("HttpDownloadAdapterTest") {
+    module_out_path = module_output_path
+    cflags_cc = [
+      "-Wno-unused-variable",
+      "-Dprivate=public",
+    ]
+    sanitize = {
+      ubsan = true
+      boundary_sanitize = true
+      cfi = true
+      cfi_cross_dso = true
+      debug = false
+    }
 
-# Behaviour tests of the built-in HTTPS download adapter (breakpoint resume,
-# from-zero fallback, checksum cleanup, pause/cancel). Like the other mms
-# unit tests, the sources under test are compiled into the test binary.
-ohos_unittest("HttpDownloadAdapterTest") {
-  module_out_path = module_output_path
-  cflags_cc = [ "-Wno-unused-variable", "-Dprivate=public" ]
-  sanitize = {
-    ubsan = true
-    boundary_sanitize = true
-    cfi = true
-    cfi_cross_dso = true
-    debug = false
+    sources = [
+      "${mms_frameworks_native_path}/model_download_adapter/src/http_download_adapter.cpp",
+      "${mms_frameworks_native_path}/model_download_adapter/src/http_download_adapter_ca.cpp",
+      "${mms_frameworks_native_path}/model_utils/src/model_version_utils.cpp",
+      "${mms_utils_path}/src/file_utils.cpp",
+      "${mms_utils_path}/src/file_utils_disk_space.cpp",
+      "${mms_utils_path}/src/mms_sha256_hasher.cpp",
+      "http_download_adapter_test.cpp",
+    ]
+    include_dirs = [
+      "${mms_common_path}/include",
+      "${mms_interfaces_path}/adapter",
+      "${mms_frameworks_native_path}/model_download_adapter/include",
+      "${mms_frameworks_native_path}/model_utils/include",
+      "${mms_utils_path}/include",
+    ]
+
+    deps = [ "${mms_utils_path}:mms_utils" ]
+    external_deps = [
+      "bounds_checking_function:libsec_static",
+      "cJSON:cjson",
+      "c_utils:utils",
+      "curl:curl_shared",
+      "ffrt:libffrt",
+      "googletest:gtest_main",
+      "hilog:libhilog",
+      "ipc:ipc_core",
+      "openssl:libcrypto_shared",
+    ]
   }
 
-  sources = [
-    "http_download_adapter_test.cpp",
-    "${mms_frameworks_native_path}/model_download_adapter/src/http_download_adapter.cpp",
-    "${mms_frameworks_native_path}/model_download_adapter/src/http_download_adapter_ca.cpp",
-    "${mms_frameworks_native_path}/model_utils/src/model_version_utils.cpp",
-    "${mms_utils_path}/src/mms_sha256_hasher.cpp",
-    "${mms_utils_path}/src/file_utils.cpp",
-    "${mms_utils_path}/src/file_utils_disk_space.cpp",
-  ]
-  include_dirs = [
-    "${mms_common_path}/include",
-    "${mms_interfaces_path}/adapter",
-    "${mms_frameworks_native_path}/model_download_adapter/include",
-    "${mms_frameworks_native_path}/model_utils/include",
-    "${mms_utils_path}/include",
-  ]
-
-  deps = [
-    "${mms_utils_path}:mms_utils",
-  ]
-  external_deps = [
-    "bounds_checking_function:libsec_static",
-    "cJSON:cjson",
-    "c_utils:utils",
-    "curl:curl_shared",
-    "ffrt:libffrt",
-    "googletest:gtest_main",
-    "hilog:libhilog",
-    "ipc:ipc_core",
-    "openssl:libcrypto_shared",
-  ]
-}
-
-group("unittest") {
-  testonly = true
-  deps = [ ":HttpDownloadAdapterTest" ]
-}
-
+  group("unittest") {
+    testonly = true
+    deps = [ ":HttpDownloadAdapterTest" ]
+  }
 }

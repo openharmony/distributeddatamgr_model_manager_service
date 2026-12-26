@@ -15,222 +15,216 @@ if (defined(ohos_lite)) {
   group("unittest") {
   }
 } else {
+  import("//build/test.gni")
+  import("../../../model_manager_service.gni")
 
-import("//build/test.gni")
-import("../../../model_manager_service.gni")
+  module_output_path = "model_manager_service/deployment"
 
-module_output_path = "model_manager_service/deployment"
+  ohos_unittest("MmsSdkMockTest") {
+    module_out_path = module_output_path
+    sanitize = {
+      ubsan = true
+      boundary_sanitize = true
+      cfi = true
+      cfi_cross_dso = true
+      debug = false
+    }
 
-ohos_unittest("MmsSdkMockTest") {
-  module_out_path = module_output_path
-  sanitize = {
-    ubsan = true
-    boundary_sanitize = true
-    cfi = true
-    cfi_cross_dso = true
-    debug = false
+    cflags = [ "-fno-access-control" ]
+
+    sources = [
+      "${mms_client_path}/src/mms_client.cpp",
+      "${mms_client_path}/src/mms_load_callback.cpp",
+      "${mms_client_path}/src/mms_manager.cpp",
+      "${mms_framework_path}/common/src/mms_event_subscriber.cpp",
+      "${mms_utils_path}/src/mms_ffrt.cpp",
+      "${mms_utils_path}/src/mms_scheduled_timer.cpp",
+      "${mms_utils_path}/src/mms_timer_info.cpp",
+      "${mms_utils_path}/src/samgr_utils.cpp",
+      "mms_sdk_mock_test.cpp",
+      "mock/mms/common_utils_mock.cpp",
+      "mock/mms/model_manager_service_proxy.cpp",
+      "mock/samgr/iservice_registry.cpp",
+      "mock/samgr/system_ability_manager_mock.cpp",
+    ]
+
+    include_dirs = [
+      "${mms_common_path}/include",
+      "${mms_interfaces_path}/innerkits",
+      "${mms_client_path}/include",
+      "${mms_framework_path}/common/include",
+      "${mms_utils_path}/include",
+      "mock/samgr",
+      "mock/mms",
+    ]
+
+    deps = [
+      "${mms_client_path}:mms_client",
+      "${mms_service_path}:mms_service_idl",
+    ]
+
+    external_deps = [
+      "ability_runtime:wantagent_innerkits",
+      "c_utils:utils",
+      "ffrt:libffrt",
+      "googletest:gmock",
+      "googletest:gtest_main",
+      "hilog:libhilog",
+      "ipc:ipc_core",
+      "os_account:os_account_innerkits",
+      "samgr:samgr_proxy",
+      "time_service:time_client",
+      "wifi:wifi_sdk",
+    ]
   }
 
-  cflags = [
-    "-fno-access-control",
-  ]
+  ohos_unittest("MMSManagerTest") {
+    module_out_path = module_output_path
+    cflags = [ "-fno-access-control" ]
 
-  sources = [
-    "mms_sdk_mock_test.cpp",
-    "mock/mms/model_manager_service_proxy.cpp",
-    "mock/samgr/iservice_registry.cpp",
-    "mock/samgr/system_ability_manager_mock.cpp",
-    "${mms_client_path}/src/mms_load_callback.cpp",
-    "${mms_client_path}/src/mms_manager.cpp",
-    "${mms_client_path}/src/mms_client.cpp",
-    "${mms_utils_path}/src/samgr_utils.cpp",
-    "${mms_utils_path}/src/mms_ffrt.cpp",
-    "${mms_utils_path}/src/mms_scheduled_timer.cpp",
-    "${mms_utils_path}/src/mms_timer_info.cpp",
-    "mock/mms/common_utils_mock.cpp",
-    "${mms_framework_path}/common/src/mms_event_subscriber.cpp",
-  ]
+    sources = [
+      "${mms_client_path}/src/mms_client.cpp",
+      "${mms_client_path}/src/mms_load_callback.cpp",
+      "${mms_client_path}/src/mms_manager.cpp",
+      "${mms_framework_path}/common/src/mms_event_subscriber.cpp",
+      "${mms_utils_path}/src/mms_ffrt.cpp",
+      "${mms_utils_path}/src/mms_scheduled_timer.cpp",
+      "${mms_utils_path}/src/mms_timer_info.cpp",
+      "${mms_utils_path}/src/samgr_utils.cpp",
+      "mms_manager_test.cpp",
+      "mock/mms/common_utils_mock.cpp",
+      "mock/mms/model_manager_service_proxy.cpp",
+      "mock/samgr/iservice_registry.cpp",
+      "mock/samgr/system_ability_manager_mock.cpp",
+    ]
+    include_dirs = [
+      "${mms_common_path}/include",
+      "${mms_utils_path}/include",
+      "${mms_interfaces_path}/innerkits",
+      "${mms_client_path}/include",
+      "${mms_framework_path}/common/include",
+      "mock/samgr",
+      "mock/mms",
+    ]
 
-  include_dirs = [
-    "${mms_common_path}/include",
-    "${mms_interfaces_path}/innerkits",
-    "${mms_client_path}/include",
-    "${mms_framework_path}/common/include",
-    "${mms_utils_path}/include",
-    "mock/samgr",
-    "mock/mms",
-  ]
-
-  deps = [
-    "${mms_service_path}:mms_service_idl",
-    "${mms_client_path}:mms_client",
-  ]
-
-  external_deps = [
-    "c_utils:utils",
-    "googletest:gtest_main",
-    "googletest:gmock",
-    "hilog:libhilog",
-    "ipc:ipc_core",
-    "ffrt:libffrt",
-    "ability_runtime:wantagent_innerkits",
-    "os_account:os_account_innerkits",
-    "time_service:time_client",
-    "wifi:wifi_sdk",
-    "samgr:samgr_proxy",
-  ]
-}
-
-ohos_unittest("MMSManagerTest") {
-  module_out_path = module_output_path
-  cflags = [
-    "-fno-access-control",
-  ]
-
-  sources = [
-    "mms_manager_test.cpp",
-    "${mms_client_path}/src/mms_manager.cpp",
-    "${mms_client_path}/src/mms_load_callback.cpp",
-    "${mms_client_path}/src/mms_client.cpp",
-    "${mms_utils_path}/src/samgr_utils.cpp",
-    "${mms_utils_path}/src/mms_ffrt.cpp",
-    "${mms_utils_path}/src/mms_scheduled_timer.cpp",
-    "${mms_utils_path}/src/mms_timer_info.cpp",
-    "${mms_framework_path}/common/src/mms_event_subscriber.cpp",
-    "mock/mms/model_manager_service_proxy.cpp",
-    "mock/samgr/iservice_registry.cpp",
-    "mock/samgr/system_ability_manager_mock.cpp",
-    "mock/mms/common_utils_mock.cpp",
-  ]
-  include_dirs = [
-    "${mms_common_path}/include",
-    "${mms_utils_path}/include",
-    "${mms_interfaces_path}/innerkits",
-    "${mms_client_path}/include",
-    "${mms_framework_path}/common/include",
-    "mock/samgr",
-    "mock/mms",
-  ]
-
-  deps = [
-    "${mms_service_path}:mms_service_idl",
-    "${mms_client_path}:mms_client",
-  ]
-  external_deps = [
-    "c_utils:utils",
-    "googletest:gtest_main",
-    "googletest:gmock",
-    "hilog:libhilog",
-    "ipc:ipc_core",
-    "ffrt:libffrt",
-    "ability_runtime:wantagent_innerkits",
-    "os_account:os_account_innerkits",
-    "time_service:time_client",
-    "wifi:wifi_sdk",
-    "samgr:samgr_proxy",
-  ]
-}
-
-ohos_unittest("MmsModelStatusCallbackTest") {
-  module_out_path = module_output_path
-  cflags = [
-    "-fno-access-control",
-  ]
-
-  sources = [
-    "mms_model_status_callback_test.cpp",
-    "${mms_client_path}/src/mms_model_status_callback.cpp",
-    "${mms_client_path}/src/mms_manager.cpp",
-    "${mms_client_path}/src/mms_load_callback.cpp",
-    "${mms_utils_path}/src/samgr_utils.cpp",
-    "${mms_utils_path}/src/mms_ffrt.cpp",
-    "${mms_framework_path}/common/src/mms_event_subscriber.cpp",
-    "mock/mms/model_manager_service_proxy.cpp",
-    "mock/samgr/iservice_registry.cpp",
-    "mock/samgr/system_ability_manager_mock.cpp",
-    "mock/mms/common_utils_mock.cpp",
-  ]
-
-  include_dirs = [
-    "${mms_common_path}/include",
-    "${mms_utils_path}/include",
-    "${mms_interfaces_path}/innerkits",
-    "${mms_client_path}/include",
-    "${mms_framework_path}/common/include",
-    "mock/samgr",
-    "mock/mms",
-  ]
-
-  deps = [
-    "${mms_service_path}:mms_service_idl",
-    "${mms_client_path}:mms_client",
-  ]
-
-  external_deps = [
-    "c_utils:utils",
-    "googletest:gtest_main",
-    "googletest:gmock",
-    "hilog:libhilog",
-    "ipc:ipc_core",
-    "ffrt:libffrt",
-    "ability_runtime:wantagent_innerkits",
-    "os_account:os_account_innerkits",
-    "time_service:time_client",
-    "wifi:wifi_sdk",
-    "samgr:samgr_proxy",
-  ]
-}
-
-ohos_unittest("MmsSdkTest") {
-  module_out_path = "model_manager_service/client"
-  cflags_cc = ["-Wno-unused-variable", "-Dprivate=public"]
-  sanitize = {
-    ubsan = true
-    boundary_sanitize = true
-    cfi = true
-    cfi_cross_dso = true
-    debug = false
+    deps = [
+      "${mms_client_path}:mms_client",
+      "${mms_service_path}:mms_service_idl",
+    ]
+    external_deps = [
+      "ability_runtime:wantagent_innerkits",
+      "c_utils:utils",
+      "ffrt:libffrt",
+      "googletest:gmock",
+      "googletest:gtest_main",
+      "hilog:libhilog",
+      "ipc:ipc_core",
+      "os_account:os_account_innerkits",
+      "samgr:samgr_proxy",
+      "time_service:time_client",
+      "wifi:wifi_sdk",
+    ]
   }
 
-  sources = [
-    "mms_sdk_test.cpp",
-    "${mms_utils_path}/src/file_utils.cpp",
-    "${mms_utils_path}/src/file_utils_disk_space.cpp",
-  ]
-  include_dirs = [
-    "${mms_common_path}/include",
-    "${mms_client_path}/include",
-    "${mms_utils_path}/include",
-    "${mms_interfaces_path}/innerkits",
-  ]
+  ohos_unittest("MmsModelStatusCallbackTest") {
+    module_out_path = module_output_path
+    cflags = [ "-fno-access-control" ]
 
-  deps = [
-    "${mms_client_path}:mms_client",
-  ]
-  external_deps = [
-    "c_utils:utils",
-    "googletest:gtest_main",
-    "hilog:libhilog",
-    "ipc:ipc_core",
-    "access_token:libaccesstoken_sdk",
-    "access_token:libnativetoken",
-    "access_token:libtoken_setproc",
-    "init:libbegetutil",
-    "ability_base:want",
-    "cJSON:cjson",
-    "bounds_checking_function:libsec_static",
-    "zlib:shared_libz",
-    "libxml2:libxml2",
-  ]
-}
+    sources = [
+      "${mms_client_path}/src/mms_load_callback.cpp",
+      "${mms_client_path}/src/mms_manager.cpp",
+      "${mms_client_path}/src/mms_model_status_callback.cpp",
+      "${mms_framework_path}/common/src/mms_event_subscriber.cpp",
+      "${mms_utils_path}/src/mms_ffrt.cpp",
+      "${mms_utils_path}/src/samgr_utils.cpp",
+      "mms_model_status_callback_test.cpp",
+      "mock/mms/common_utils_mock.cpp",
+      "mock/mms/model_manager_service_proxy.cpp",
+      "mock/samgr/iservice_registry.cpp",
+      "mock/samgr/system_ability_manager_mock.cpp",
+    ]
 
-group("unittest") {
-  testonly = true
-  deps = [
-    ":MmsSdkMockTest",
-    ":MMSManagerTest",
-    ":MmsModelStatusCallbackTest",
-    ":MmsSdkTest",
-  ]
-}
+    include_dirs = [
+      "${mms_common_path}/include",
+      "${mms_utils_path}/include",
+      "${mms_interfaces_path}/innerkits",
+      "${mms_client_path}/include",
+      "${mms_framework_path}/common/include",
+      "mock/samgr",
+      "mock/mms",
+    ]
+
+    deps = [
+      "${mms_client_path}:mms_client",
+      "${mms_service_path}:mms_service_idl",
+    ]
+
+    external_deps = [
+      "ability_runtime:wantagent_innerkits",
+      "c_utils:utils",
+      "ffrt:libffrt",
+      "googletest:gmock",
+      "googletest:gtest_main",
+      "hilog:libhilog",
+      "ipc:ipc_core",
+      "os_account:os_account_innerkits",
+      "samgr:samgr_proxy",
+      "time_service:time_client",
+      "wifi:wifi_sdk",
+    ]
+  }
+
+  ohos_unittest("MmsSdkTest") {
+    module_out_path = "model_manager_service/client"
+    cflags_cc = [
+      "-Wno-unused-variable",
+      "-Dprivate=public",
+    ]
+    sanitize = {
+      ubsan = true
+      boundary_sanitize = true
+      cfi = true
+      cfi_cross_dso = true
+      debug = false
+    }
+
+    sources = [
+      "${mms_utils_path}/src/file_utils.cpp",
+      "${mms_utils_path}/src/file_utils_disk_space.cpp",
+      "mms_sdk_test.cpp",
+    ]
+    include_dirs = [
+      "${mms_common_path}/include",
+      "${mms_client_path}/include",
+      "${mms_utils_path}/include",
+      "${mms_interfaces_path}/innerkits",
+    ]
+
+    deps = [ "${mms_client_path}:mms_client" ]
+    external_deps = [
+      "ability_base:want",
+      "access_token:libaccesstoken_sdk",
+      "access_token:libnativetoken",
+      "access_token:libtoken_setproc",
+      "bounds_checking_function:libsec_static",
+      "cJSON:cjson",
+      "c_utils:utils",
+      "googletest:gtest_main",
+      "hilog:libhilog",
+      "init:libbegetutil",
+      "ipc:ipc_core",
+      "libxml2:libxml2",
+      "zlib:shared_libz",
+    ]
+  }
+
+  group("unittest") {
+    testonly = true
+    deps = [
+      ":MMSManagerTest",
+      ":MmsModelStatusCallbackTest",
+      ":MmsSdkMockTest",
+      ":MmsSdkTest",
+    ]
+  }
 }  # if (defined(ohos_lite))
