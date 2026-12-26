@@ -75,7 +75,10 @@ bool ModelAuthManager::IsAuthorized(const std::string &modelName, int32_t userId
 
 int32_t ModelAuthManager::RemoveAuthFile(const std::string &modelName, int32_t userId)
 {
-    return static_cast<int32_t>(MMSError::E_OK);
+    (void)modelName;
+    (void)userId;
+    MmsAuthStub::Get().removeAuthCalls++;
+    return MmsAuthStub::Get().removeAuthRet;
 }
 
 void ModelAuthManager::RemoveAllAuthFiles(const std::string &modelName) {}

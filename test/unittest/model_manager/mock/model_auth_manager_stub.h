@@ -32,6 +32,9 @@ struct State {
     // Result of GrantAuthorization and the number of times it was called.
     bool grantAuthorized = true;
     uint32_t grantCalls = 0;
+    // Result of RemoveAuthFile and the number of times it was called.
+    int32_t removeAuthRet = static_cast<int32_t>(MMSError::E_OK);
+    uint32_t removeAuthCalls = 0;
 
     void Reset()
     {
@@ -40,6 +43,8 @@ struct State {
         requestAuthCalls = 0;
         grantAuthorized = true;
         grantCalls = 0;
+        removeAuthRet = static_cast<int32_t>(MMSError::E_OK);
+        removeAuthCalls = 0;
     }
 };
 

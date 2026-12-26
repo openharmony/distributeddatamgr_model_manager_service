@@ -226,9 +226,14 @@ int32_t MMSClient::DownloadByAuth(const ModelDownloadInfo &info, DownloadAuthRes
     auto proxy = MMSManager::GetInstance().GetMMSProxy();
     MMS_CHECK_NULL_RETURN(proxy, static_cast<int32_t>(MMSError::E_NULL_POINTER));
 
-    int32_t ret = proxy->DownloadByAuth(info, static_cast<int32_t>(authResult));
+    int32_t ret = RegisterSdkCallback(info, proxy);
+    MMS_CHECK_RETURN_LOGE(ret == static_cast<int32_t>(MMSError::E_OK), ret, "Register client callback failed");
+
+    ret = proxy->DownloadByAuth(info, static_cast<int32_t>(authResult));
     MMS_CHECK_RETURN_LOGE(ret == static_cast<int32_t>(MMSError::E_OK), ret,
         "DownloadByAuth failed, ret=%{public}d", ret);
+    // The download was already triggered by the business that showed its own
+    // auth dialog, so the trigger flag is left as it is.
     return static_cast<int32_t>(MMSError::E_OK);
 }
 

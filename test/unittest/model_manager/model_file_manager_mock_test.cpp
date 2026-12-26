@@ -437,7 +437,8 @@ HWTEST_F(ModelFileManagerMockTest, DownloadModelWithAuth_Authorized_IgnoresConfi
 
 /**
  * @tc.name: DownloadByAuth_Denied_NotifiesOnly_001
- * @tc.desc: DENIED from the business dialog neither records an authorization nor starts a download
+ * @tc.desc: DENIED from the business dialog withdraws any recorded authorization, notifies the
+ *           business and starts no download
  * @tc.type: FUNC
  */
 HWTEST_F(ModelFileManagerMockTest, DownloadByAuth_Denied_NotifiesOnly_001, TestSize.Level1)
@@ -448,6 +449,23 @@ HWTEST_F(ModelFileManagerMockTest, DownloadByAuth_Denied_NotifiesOnly_001, TestS
     ModelDownloadInfo info(TEST_MODEL);
     EXPECT_EQ(manager_->DownloadByAuth(info, DownloadAuthResult::DENIED), static_cast<int32_t>(MMSError::E_OK));
     EXPECT_EQ(MmsAuthStub::Get().grantCalls, 0u);
+    EXPECT_EQ(MmsAuthStub::Get().removeAuthCalls, 1u);
+}
+
+/**
+ * @tc.name: DownloadByAuth_Denied_RemoveFailed_StillNotifies_002
+ * @tc.desc: a failed withdrawal changes neither the denial nor its notification
+ * @tc.type: FUNC
+ */
+HWTEST_F(ModelFileManagerMockTest, DownloadByAuth_Denied_RemoveFailed_StillNotifies_002, TestSize.Level1)
+{
+    EXPECT_CALL(*dlMock_, Download(_)).Times(0);
+    EXPECT_CALL(*dlMock_, Resume(_)).Times(0);
+    MmsAuthStub::Get().removeAuthRet = static_cast<int32_t>(MMSError::MANAGE_E_FILE_OPEN_FAILED);
+
+    ModelDownloadInfo info(TEST_MODEL);
+    EXPECT_EQ(manager_->DownloadByAuth(info, DownloadAuthResult::DENIED), static_cast<int32_t>(MMSError::E_OK));
+    EXPECT_EQ(MmsAuthStub::Get().removeAuthCalls, 1u);
 }
 
 /**
@@ -480,27 +498,23 @@ HWTEST_F(ModelFileManagerMockTest, DownloadByAuth_Authorized_RecordsAuthAndStart
 }
 
 /**
- * @tc.name: DownloadByAuth_Authorized_GrantFailed_StillStartsDownload_001
- * @tc.desc: AUTHORIZED still starts the download when the authorization record fails; the
- *           failure is never reported to the business as a denial
+ * @tc.name: DownloadByAuth_Authorized_GrantFailed_ReturnsError_001
+ * @tc.desc: AUTHORIZED records the consent first; when that fails (no valid user) the error is
+ *           returned to the caller and no download starts, so no task is left suspended
  * @tc.type: FUNC
  */
-HWTEST_F(ModelFileManagerMockTest, DownloadByAuth_Authorized_GrantFailed_StillStartsDownload_001, TestSize.Level1)
+HWTEST_F(ModelFileManagerMockTest, DownloadByAuth_Authorized_GrantFailed_ReturnsError_001, TestSize.Level1)
 {
-    ModelConfig romConfig = CreatePluginConfig();
-    EXPECT_CALL(*ModelConfigManagerMock::GetInstance(), IsModelSupported(TEST_MODEL, _))
-        .WillRepeatedly(DoAll(SetArgReferee<1>(romConfig), Return(true)));
-    EXPECT_CALL(*ModelStatusManagerMock::GetInstance(), GetModelStatus(TEST_MODEL))
-        .WillRepeatedly(Return(ModelStatus::UNDOWNLOADED));
-    EXPECT_CALL(*CommonUtilsMock::GetInstance(), CheckNetworkState(NetworkType::NETWORK_WIFI_AND_CELLULAR))
-        .WillOnce(Return(static_cast<int32_t>(MMSError::E_OK)));
-    EXPECT_CALL(*dlMock_, Download(_)).WillOnce(Return(static_cast<int32_t>(MMSError::E_OK)));
-    EXPECT_CALL(*MMSTimerMock::GetInstance(), StartTimer(_, _, _)).Times(0);
+    EXPECT_CALL(*dlMock_, Download(_)).Times(0);
+    EXPECT_CALL(*dlMock_, Resume(_)).Times(0);
+    // The download checks are never reached, so no network or config lookup is expected.
+    EXPECT_CALL(*CommonUtilsMock::GetInstance(), CheckNetworkState(_)).Times(0);
+    EXPECT_CALL(*ModelConfigManagerMock::GetInstance(), IsModelSupported(_, _)).Times(0);
     MmsAuthStub::Get().grantAuthorized = false;
 
-    manager_->modelNewVersions_[TEST_MODEL] = "11100000099";
     ModelDownloadInfo info(TEST_MODEL);
-    EXPECT_EQ(manager_->DownloadByAuth(info, DownloadAuthResult::AUTHORIZED), static_cast<int32_t>(MMSError::E_OK));
+    EXPECT_EQ(manager_->DownloadByAuth(info, DownloadAuthResult::AUTHORIZED),
+        static_cast<int32_t>(MMSError::E_INVALID_PARAM));
     EXPECT_EQ(MmsAuthStub::Get().grantCalls, 1u);
 }
 
@@ -542,6 +556,7 @@ HWTEST_F(ModelFileManagerMockTest, DownloadByAuth_InvalidValue_HandledAsDenied_0
     auto invalid = static_cast<DownloadAuthResult>(5);
     EXPECT_EQ(manager_->DownloadByAuth(info, invalid), static_cast<int32_t>(MMSError::E_OK));
     EXPECT_EQ(MmsAuthStub::Get().grantCalls, 0u);
+    EXPECT_EQ(MmsAuthStub::Get().removeAuthCalls, 1u);
 }
 
 /**
@@ -571,6 +586,7 @@ HWTEST_F(ModelFileManagerMockTest, DownloadByAuth_AuthorizedWlan_StartsWithoutRe
     EXPECT_EQ(manager_->DownloadByAuth(info, DownloadAuthResult::AUTHORIZED_WLAN),
         static_cast<int32_t>(MMSError::E_OK));
     EXPECT_EQ(MmsAuthStub::Get().grantCalls, 0u);
+    EXPECT_EQ(MmsAuthStub::Get().removeAuthCalls, 0u);
 }
 
 /**
@@ -2168,7 +2184,7 @@ HWTEST_F(ModelFileManagerMockTest, DownloadModelInner_Unsupported_119, TestSize.
     EXPECT_CALL(*ModelConfigManagerMock::GetInstance(), IsModelSupported(TEST_MODEL, _))
         .WillRepeatedly(Return(false));
     ModelDownloadInfo info(TEST_MODEL);
-    EXPECT_EQ(manager_->DownloadModelInner(info, true, 1, 1, false),
+    EXPECT_EQ(manager_->DownloadModelInner(info, true, 1, 1),
         static_cast<int32_t>(MMSError::E_MODEL_NOT_SUPPORT));
 }
 
@@ -2852,8 +2868,8 @@ HWTEST_F(ModelFileManagerMockTest, DownloadModelInner_HttpsSuccess_501, TestSize
     manager_->modelSizes_.erase(TEST_MODEL);
 
     ModelDownloadInfo info(TEST_MODEL);
-    // checkDiskSpace = true drives the 1181 branch body (model size unavailable -> skipped).
-    int32_t ret = manager_->DownloadModelInner(info, false, 0, 0, true);
+    // The disk-space pre-check now always runs; an unknown model size skips it.
+    int32_t ret = manager_->DownloadModelInner(info, false, 0, 0);
     EXPECT_EQ(ret, static_cast<int32_t>(MMSError::E_OK));
     EXPECT_EQ(manager_->modelNewVersions_[TEST_MODEL], "v1.2.0");
 }
@@ -3056,7 +3072,7 @@ HWTEST_F(ModelFileManagerMockTest, DownloadModelInner_HttpsNoTargetVersion_510, 
     manager_->modelNewVersions_.clear();
 
     ModelDownloadInfo info(TEST_MODEL);
-    int32_t ret = manager_->DownloadModelInner(info, false, 0, 0, false);
+    int32_t ret = manager_->DownloadModelInner(info, false, 0, 0);
     EXPECT_EQ(ret, static_cast<int32_t>(MMSError::MANAGE_E_MODEL_NO_NEW_VERSION));
 }
 

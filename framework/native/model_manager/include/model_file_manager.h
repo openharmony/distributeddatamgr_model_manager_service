@@ -39,7 +39,9 @@ public:
     // Shared body of CheckModelNeedUpdate. Caller must hold mutex_. The network
     // gate follows romConfig.network.
     int32_t CheckModelNeedUpdateWithConfig(ModelConfig &romConfig, ModelDownloadInfo &info, bool &needUpdate);
-    int32_t DownloadModel(const ModelDownloadInfo &info, bool checkDiskSpace = false);
+    // Checks the model state, version, network and disk space synchronously and
+    // returns the error code; only the download task itself is asynchronous.
+    int32_t DownloadModel(const ModelDownloadInfo &info);
     void NotifyDownloadStatusToBusiness(int32_t errCode, const ModelDownloadInfo &info);
     int32_t GetInstallModelInfo(const std::string &modelName, ModelDownloadInfo &modelInfo);
     int32_t Cancel(const ModelDownloadInfo &info);
@@ -66,7 +68,7 @@ public:
     // Only AUTHORIZED and AUTHORIZED_WLAN are valid here.
     int32_t DownloadModelWithAuth(const ModelDownloadInfo &info, DownloadAuthResult authResult);
     int32_t DownloadModelInner(const ModelDownloadInfo &info, bool skipAuth, int32_t callerPid,
-                               uint32_t callerTokenId, bool checkDiskSpace = false);
+                               uint32_t callerTokenId);
 
 private:
     ModelFileManager() = default;
@@ -155,14 +157,16 @@ private:
     int32_t StartDownloadOrResume(const ModelDownloadInfo &info, ModelConfig &romConfig,
                                   ModelStatus currentStatus, bool skipAuth);
     // Shared tail of DownloadModelInner / DownloadModelWithAuth: resolves the
-    // target version and paths from romConfig, then starts or resumes.
+    // target version and paths from romConfig, checks the disk space, then
+    // starts or resumes.
     // callerPid/callerTokenId identify the caller for the auth dialog; they are
     // only read when skipAuth is false.
     int32_t PrepareDownloadAndStart(const ModelDownloadInfo &info, ModelConfig &romConfig,
-                                    ModelStatus currentStatus, bool skipAuth, bool checkDiskSpace,
-                                    int32_t callerPid, uint32_t callerTokenId);
+                                    ModelStatus currentStatus, bool skipAuth, int32_t callerPid,
+                                    uint32_t callerTokenId);
     // Shared body of Resume. Caller must hold mutex_; romConfig.network decides
-    // the download network.
+    // the download network. The disk space is checked once the download paths
+    // are resolved.
     int32_t ResumeWithConfig(const ModelDownloadInfo &info, ModelConfig &romConfig);
     // Retargets an HTTPS resume to the latest version in the current major.
     void RetargetHttpsResume(ModelConfig &romConfig);

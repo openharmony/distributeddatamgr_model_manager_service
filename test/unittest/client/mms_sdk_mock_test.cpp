@@ -339,6 +339,7 @@ public:
     {
         (void)info;
         (void)authResult;
+        downloadByAuthCalls_++;
         return downloadByAuthRet_;
     }
 
@@ -384,6 +385,7 @@ public:
     int32_t checkUpdateRet_ = static_cast<int32_t>(MMSError::E_OK);
     bool checkUpdateResult_ = false;
     int32_t registerRet_ = static_cast<int32_t>(MMSError::E_OK);
+    uint32_t downloadByAuthCalls_ = 0;
     int32_t unregisterRet_ = static_cast<int32_t>(MMSError::E_OK);
     int32_t getInstallRet_ = static_cast<int32_t>(MMSError::E_OK);
     int32_t downloadRet_ = static_cast<int32_t>(MMSError::E_OK);
@@ -955,6 +957,24 @@ HWTEST_F(MmsSdkMockTest, MMSClient_DownloadByAuth_Success, TestSize.Level1)
     stub->downloadByAuthRet_ = static_cast<int32_t>(MMSError::E_OK);
     EXPECT_EQ(client.DownloadByAuth(info, DownloadAuthResult::AUTHORIZED),
         static_cast<int32_t>(MMSError::E_OK));
+
+    manager.mmsProxy_ = nullptr;
+}
+
+HWTEST_F(MmsSdkMockTest, MMSClient_DownloadByAuth_RegistersSdkCallback, TestSize.Level1)
+{
+    MMSClient& client = MMSClient::GetInstance();
+    MMSManager& manager = MMSManager::GetInstance();
+    sptr<ConfigurableMmsStub> stub = sptr<ConfigurableMmsStub>::MakeSptr();
+    manager.mmsProxy_ = stub;
+    ModelDownloadInfo info(MSDP_BERT_NAME);
+
+    // Like the other download entries, the status callback is registered first, and
+    // a failed registration stops the request before it is sent.
+    stub->registerRet_ = static_cast<int32_t>(MMSError::E_NO_PERMISSION);
+    EXPECT_EQ(client.DownloadByAuth(info, DownloadAuthResult::AUTHORIZED),
+        static_cast<int32_t>(MMSError::E_NO_PERMISSION));
+    EXPECT_EQ(stub->downloadByAuthCalls_, 0u);
 
     manager.mmsProxy_ = nullptr;
 }

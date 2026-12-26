@@ -1162,10 +1162,9 @@ int32_t ModelFileManager::CheckCloudRomUpdateNeeded(const ModelConfig &modelConf
     return static_cast<int32_t>(MMSError::E_OK);
 }
 
-int32_t ModelFileManager::DownloadModel(const ModelDownloadInfo &info, bool checkDiskSpace)
+int32_t ModelFileManager::DownloadModel(const ModelDownloadInfo &info)
 {
-    return DownloadModelInner(info, false, IPCSkeleton::GetCallingPid(), IPCSkeleton::GetCallingTokenID(),
-        checkDiskSpace);
+    return DownloadModelInner(info, false, IPCSkeleton::GetCallingPid(), IPCSkeleton::GetCallingTokenID());
 }
 
 int32_t ModelFileManager::DownloadByCaller(const ModelDownloadInfo &info, int32_t callerPid, uint32_t callerTokenId)
@@ -1183,6 +1182,17 @@ int32_t ModelFileManager::DownloadByAuth(const ModelDownloadInfo &info, Download
         // notify the business and download nothing.
         MMS_LOGI("DownloadByAuth denied, model: %{public}s, authResult: %{public}d", info.GetName().c_str(),
             static_cast<int32_t>(authResult));
+        // A denial also withdraws a consent recorded earlier (for example by a
+        // previous agreement), so that a later config-driven download cannot
+        // use the cellular network on that stale consent. Removing it is done
+        // before the business is told, and a failed removal changes neither
+        // the denial nor its notification.
+        int32_t userId = MmsCommonEventManager::GetInstance().GetActiveUserId();
+        int32_t removeRet = ModelAuthManager::GetInstance().RemoveAuthFile(info.GetName(), userId);
+        if (removeRet != static_cast<int32_t>(MMSError::E_OK)) {
+            MMS_LOGW("Remove authorization failed, model: %{public}s, userId: %{public}d, ret: %{public}d",
+                info.GetName().c_str(), userId, removeRet);
+        }
         NotifyDownloadStatusToBusiness(static_cast<int32_t>(MMSError::MANAGE_E_USER_DENIED),
             ModelDownloadInfo(info.GetName()));
         return static_cast<int32_t>(MMSError::E_OK);
@@ -1190,13 +1200,17 @@ int32_t ModelFileManager::DownloadByAuth(const ModelDownloadInfo &info, Download
 
     if (authResult == DownloadAuthResult::AUTHORIZED) {
         // Record the consent before any download check: the consent stands even
-        // when the download cannot start right now. Persisting the auth file is
-        // best effort inside GrantAuthorization, so a failed write never blocks
-        // the download. It only fails when there is no valid user.
+        // when the download cannot start right now. Inside GrantAuthorization
+        // the in-memory consent is written first and persisting the auth file
+        // is best effort, so a failed write never blocks the download. It only
+        // fails when there is no valid user, and then the download must not
+        // start: without a user the cellular auth check of the running task
+        // cannot be answered and the task would end up suspended.
         int32_t userId = MmsCommonEventManager::GetInstance().GetActiveUserId();
         if (!ModelAuthManager::GetInstance().GrantAuthorization(info.GetName(), userId)) {
-            MMS_LOGW("Record authorization failed, model: %{public}s, userId: %{public}d", info.GetName().c_str(),
+            MMS_LOGE("Record authorization failed, model: %{public}s, userId: %{public}d", info.GetName().c_str(),
                 userId);
+            return static_cast<int32_t>(MMSError::E_INVALID_PARAM);
         }
     }
     // Model state, version and network are checked synchronously, exactly like
@@ -1228,12 +1242,12 @@ int32_t ModelFileManager::DownloadModelWithAuth(const ModelDownloadInfo &info, D
     // MMS dialog or the integrating business's own one), so the config-driven
     // auth dialog must never be triggered here, and the caller identity passed
     // below is never read.
-    return PrepareDownloadAndStart(info, romConfig, currentStatus, true, false,
-        IPCSkeleton::GetCallingPid(), IPCSkeleton::GetCallingTokenID());
+    return PrepareDownloadAndStart(info, romConfig, currentStatus, true, IPCSkeleton::GetCallingPid(),
+        IPCSkeleton::GetCallingTokenID());
 }
 
 int32_t ModelFileManager::DownloadModelInner(const ModelDownloadInfo &info, bool skipAuth, int32_t callerPid,
-    uint32_t callerTokenId, bool checkDiskSpace)
+    uint32_t callerTokenId)
 {
     std::lock_guard<std::recursive_mutex> lock(mutex_);
     ModelStatus currentStatus;
@@ -1243,12 +1257,11 @@ int32_t ModelFileManager::DownloadModelInner(const ModelDownloadInfo &info, bool
     if (HandleDownloadingStatus(info.GetName(), currentStatus)) {
         return static_cast<int32_t>(MMSError::E_OK);
     }
-    return PrepareDownloadAndStart(info, romConfig, currentStatus, skipAuth, checkDiskSpace, callerPid,
-        callerTokenId);
+    return PrepareDownloadAndStart(info, romConfig, currentStatus, skipAuth, callerPid, callerTokenId);
 }
 
 int32_t ModelFileManager::PrepareDownloadAndStart(const ModelDownloadInfo &info, ModelConfig &romConfig,
-    ModelStatus currentStatus, bool skipAuth, bool checkDiskSpace, int32_t callerPid, uint32_t callerTokenId)
+    ModelStatus currentStatus, bool skipAuth, int32_t callerPid, uint32_t callerTokenId)
 {
     bool isHttpDownload = (romConfig.updateType == UpdateType::HTTPS);
     // Check the network against the download network carried by romConfig
@@ -1285,12 +1298,10 @@ int32_t ModelFileManager::PrepareDownloadAndStart(const ModelDownloadInfo &info,
 
     // Reject up front when the destination has no room for the package, so the
     // caller receives the disk-space error instead of only an asynchronous
-    // install failure.
-    if (checkDiskSpace) {
-        ret = CheckDiskSpaceBeforeDownload(romConfig, info.GetName());
-        MMS_CHECK_RETURN_LOGE(ret == static_cast<int32_t>(MMSError::E_OK), ret,
-            "Insufficient disk space for model: %{public}s", info.GetName().c_str());
-    }
+    // install failure. The check is skipped when the model size is unknown.
+    ret = CheckDiskSpaceBeforeDownload(romConfig, info.GetName());
+    MMS_CHECK_RETURN_LOGE(ret == static_cast<int32_t>(MMSError::E_OK), ret,
+        "Insufficient disk space for model: %{public}s", info.GetName().c_str());
 
     ret = CheckDownloadAuth(info, romConfig, skipAuth, callerPid, callerTokenId);
     if (ret == static_cast<int32_t>(MMSError::MANAGE_E_WAITING_AUTH)) {
@@ -1588,6 +1599,13 @@ int32_t ModelFileManager::ResumeWithConfig(const ModelDownloadInfo &info, ModelC
         RetargetHttpsResume(romConfig);
         PrepareHttpResume(romConfig, info.GetName());
     }
+    // Same pre-check as the download entries: a resume that cannot fit is
+    // rejected synchronously instead of failing later during install. When this
+    // is reached from a download entry the check runs a second time; it is a
+    // single statvfs, and keeping it here makes Resume self-contained.
+    ret = CheckDiskSpaceBeforeDownload(romConfig, info.GetName());
+    MMS_CHECK_RETURN_LOGE(ret == static_cast<int32_t>(MMSError::E_OK), ret,
+        "Insufficient disk space to resume model: %{public}s", info.GetName().c_str());
     ret = ModelDownloadManager::GetInstance().Resume(romConfig);
     MMS_CHECK_RETURN_LOGE(ret == static_cast<int32_t>(MMSError::E_OK), ret, "Resume model failed");
     return static_cast<int32_t>(MMSError::E_OK);
