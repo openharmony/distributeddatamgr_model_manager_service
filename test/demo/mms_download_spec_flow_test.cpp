@@ -331,46 +331,6 @@ void ExpectInstalledAtUpdatedVersion(const ModelDownloadInfo &info, const std::s
     EXPECT_EQ(info.GetVersion(), checkInfo.GetVersion());
 }
 
-// Nothing reaches the parked task while the access point is away: no status
-// push and no data.
-void ExpectTaskParkedWhileOffline(SpecCallback &cb, int pausedIdx, const std::string &part, long long parkedSize)
-{
-    KeepAliveWait(QUIET_WINDOW_SECONDS);
-    EXPECT_EQ(cb.Count(), static_cast<size_t>(pausedIdx) + 1) << "a status was pushed while the network was lost";
-    EXPECT_EQ(FileSize(part), parkedSize) << "data arrived while the network was lost";
-}
-
-// Logs the status of the model as the business sees it while it is parked.
-void LogStatusWhilePaused(const std::string &model, ModelDownloadInfo &info)
-{
-    (void)ErrorOf("GetInstallInfo (paused)", MMSClient::GetInstance().GetInstallInfo(model, info));
-    printf("[flow-spec] status while paused: %d (DOWNLOAD_PAUSED=%d)\n", static_cast<int>(info.GetStatus()),
-        static_cast<int>(ModelStatus::DOWNLOAD_PAUSED));
-}
-
-// Samples the part file while the service resumes the task by itself and
-// waits for READY. Returns the index of the READY event, -1 when it did not
-// come in time.
-int WatchAutomaticResume(SpecCallback &cb, const std::string &model, int from, SizeMonitor &monitor)
-{
-    SpecEvent event;
-    monitor.Start();
-    const int readyIdx = cb.Wait(static_cast<size_t>(from) + 1, DOWNLOAD_TIMEOUT_SECONDS,
-        HasStatus(model, ModelStatus::READY), event);
-    monitor.Stop();
-    printf("[flow-spec] part size while resuming: min=%lld max=%lld samples=%lld\n", monitor.Min(), monitor.Max(),
-        monitor.Samples());
-    return readyIdx;
-}
-
-// The part file was sampled while the download resumed and never got smaller
-// than at the interruption: the transfer continued from the stored offset.
-void ExpectResumedFromBreakpoint(const SizeMonitor &monitor, long long parkedSize)
-{
-    EXPECT_GT(monitor.Samples(), 0) << "the part file was not sampled while resuming";
-    EXPECT_GE(monitor.Min(), parkedSize) << "the part file was truncated instead of resumed";
-}
-
 // The part file was seen while the resumed download ran and never got
 // smaller than at the parking: the transfer continued from the stored offset
 // instead of starting over.
@@ -597,9 +557,9 @@ HWTEST_F(MmsDownloadSpecFlowTest, A_Idempotent_ResubmitWhileInFlight, TestSize.L
 // an explicit request of the business (Resume, or a repeated Download),
 // continuing from the stored offset (not from zero). The request is made
 // after the network is back and without the reconnect event, so that the
-// request alone continues the task; the automatic resume by the reconnect
-// event is covered by change C
-// (C_AutoResume_AfterNetworkRecovery_NoBusinessCall).
+// request alone continues the task. An automatic resume through the
+// reconnect event has no device case: it needs the WLAN auto-download
+// switch of the device, which the cases do not change.
 
 // Device limit: the loss of the access point is simulated by the Wi-Fi event
 // only (see "Wi-Fi loss simulation" below the helpers: taking wlan0 down
@@ -1359,59 +1319,7 @@ HWTEST_F(MmsDownloadSpecFlowTest, C_Gate_DownloadWithoutWifi_NoTransferNoPush, T
     (void)ErrorOf("Cancel (cleanup)", MMSClient::GetInstance().Cancel(MakeInfo(model)));
 }
 
-// C AC-1.2: a download interrupted by a Wi-Fi loss is paused ("下载任务
-// 暂停", EB-2) and continues by itself after the network is back, without
-// a business call, from the stored offset. The Wi-Fi loss is simulated as
-// an access point going away (see StallCloud).
-HWTEST_F(MmsDownloadSpecFlowTest, C_AutoResume_AfterNetworkRecovery_NoBusinessCall, TestSize.Level1)
-{
-    const std::string model = DEFAULT_MODEL;
-    ASSERT_TRUE(EnsureWifiUp());
-    (void)RunShell(CLOUD_STALL_RULE_DEL);  // nothing left behind by an aborted run
-    CloudStallGuard stallGuard;
-    ModelDownloadInfo info;
-    CallbackGuard guard;
-    ASSERT_TRUE(StartFreshDownload(model, "Download", info, guard));
-
-    SpecEvent event;
-    const std::string part = PartPath(model);
-    int partState = WaitPartOrSettled(*guard.cb, model, part, PART_MIN_BYTES, event);
-    if (partState == 0) {
-        GTEST_SKIP() << "the package finished before it could be interrupted (needs a larger package)";
-    }
-    ASSERT_EQ(partState, 1) << "the download settled before the part file reached " << PART_MIN_BYTES <<
-        " bytes: error=" << event.error << " status=" << static_cast<int>(event.status);
-
-    // The access point goes away.
-    ASSERT_TRUE(stallGuard.Stall());
-    ASSERT_TRUE(PublishWifiState(WIFI_STATE_DISCONNECTED));
-    int pausedIdx = guard.cb->Wait(0, QUIET_WINDOW_SECONDS, IsSettled(model), event);
-    ASSERT_GE(pausedIdx, 0) << "nothing happened after the Wi-Fi loss";
-    ASSERT_EQ(event.status, ModelStatus::DOWNLOAD_PAUSED) << "status=" << static_cast<int>(event.status) << " error=" <<
-        event.error;
-    const long long parkedSize = FileSize(part);
-    printf("[flow-spec] paused at part size=%lld\n", parkedSize);
-    ASSERT_GE(parkedSize, PART_MIN_BYTES);
-    ExpectTaskParkedWhileOffline(*guard.cb, pausedIdx, part, parkedSize);
-    LogStatusWhilePaused(model, info);
-
-    // The access point is back. No business call from here on: only keep-alives.
-    ASSERT_TRUE(stallGuard.Release());
-    ASSERT_TRUE(PublishWifiState(WIFI_STATE_CONNECTED));
-    SizeMonitor monitor(part);
-    const int readyIdx = WatchAutomaticResume(*guard.cb, model, pausedIdx, monitor);
-    if (readyIdx < 0) {
-        (void)ErrorOf("Resume (cleanup)", MMSClient::GetInstance().Resume(MakeInfo(model)));
-        FAIL() << "no automatic resume after the network came back";
-    }
-    ExpectResumedFromBreakpoint(monitor, parkedSize);
-    ASSERT_EQ(ErrorOf("GetInstallInfo (after resume)", MMSClient::GetInstance().GetInstallInfo(model, info)),
-        E_OK_VALUE);
-    EXPECT_EQ(info.GetStatus(), ModelStatus::READY);
-    printf("[flow-spec] resumed by the service to READY, version=%s\n", info.GetVersion().c_str());
-}
-
-// Observation for the same criterion with the other interruption the
+// Observation for C AC-1.2 with the other interruption the
 // device offers: the Wi-Fi interface is taken down. The transfer then
 // fails within a second, before the service handles the Wi-Fi event one
 // second late, so the task does not end in DOWNLOAD_PAUSED. The outcome
