@@ -36,14 +36,19 @@ bool CommonUtils::IsWlanAutoSwitchOn()
 int32_t CommonUtils::CheckNetworkState(NetworkType configType)
 {
     MmsNetState netState = NetworkManager::GetInstance().GetNetState();
-    if (configType == NetworkType::NETWORK_ONLY_WIFI) {
+    if (configType != NetworkType::NETWORK_WIFI_AND_CELLULAR) {
+        // NETWORK_ONLY_WIFI / NETWORK_ONLY_WIFI_AUTH: both require a real Wi-Fi
+        // connection; only the config-driven type is gated by the auto-download
+        // switch.
         if (netState != MmsNetState::NET_WIFI) {
-            MMS_LOGE("Wifi is not connected for NETWORK_ONLY_WIFI task, netState=%{public}d",
-                      static_cast<int32_t>(netState));
+            MMS_LOGE("Wifi is not connected for %{public}d task, netState=%{public}d",
+                      static_cast<int32_t>(configType), static_cast<int32_t>(netState));
             return static_cast<int32_t>(MMSError::E_WLAN_UNAVAILABLE);
         }
-        MMS_CHECK_RETURN_LOGE(IsWlanAutoSwitchOn(), static_cast<int32_t>(MMSError::E_WLAN_SWITCH_CLOSE),
-            "WLAN auto download switch is closed");
+        if (configType == NetworkType::NETWORK_ONLY_WIFI) {
+            MMS_CHECK_RETURN_LOGE(IsWlanAutoSwitchOn(), static_cast<int32_t>(MMSError::E_WLAN_SWITCH_CLOSE),
+                "WLAN auto download switch is closed");
+        }
         return static_cast<int32_t>(MMSError::E_OK);
     }
     // NETWORK_WIFI_AND_CELLULAR: both wifi and cellular are acceptable.

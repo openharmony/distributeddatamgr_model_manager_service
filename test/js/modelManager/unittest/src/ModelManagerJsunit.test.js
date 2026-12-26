@@ -265,6 +265,7 @@ describe('ModelManagerJsTest', function () {
         }
         expect(modelManager.DownloadAuthResult.DENIED).assertEqual(0);
         expect(modelManager.DownloadAuthResult.AUTHORIZED).assertEqual(1);
+        expect(modelManager.DownloadAuthResult.AUTHORIZED_WLAN).assertEqual(2);
         console.info('SUB_DCAS_ModelManager_API_0100 pass');
     })
 
@@ -780,7 +781,7 @@ describe('ModelManagerJsTest', function () {
     /**
      * @tc.name   SUB_DCAS_ModelManager_API_1700
      * @tc.number SUB_DCAS_ModelManager_API_1700
-     * @tc.desc   downloadWithAuthorization with invalid authResult (not 0/1, missing or
+     * @tc.desc   downloadWithAuthorization with invalid authResult (not 0/1/2, missing or
      *            non-number) throws 401 synchronously (AC-3.4, EX-6)
      * @tc.type   FUNCTION
      * @tc.size   MEDIUMTEST
@@ -793,7 +794,7 @@ describe('ModelManagerJsTest', function () {
             return;
         }
         try {
-            modelManager.downloadWithAuthorization({ modelName: MODEL_DOWNLOADABLE }, 2);
+            modelManager.downloadWithAuthorization({ modelName: MODEL_DOWNLOADABLE }, 3);
             expect().assertFail();
         } catch (error) {
             console.info(`SUB_DCAS_ModelManager_API_1700: ${JSON.stringify(error, ['code', 'message'])}`);

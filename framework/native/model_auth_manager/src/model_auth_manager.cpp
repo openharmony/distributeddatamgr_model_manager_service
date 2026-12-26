@@ -311,7 +311,8 @@ int32_t ModelAuthManager::HandleAuthResult(const std::string &reqKey, int32_t au
         ModelFileManager::GetInstance().NotifyDownloadStatusToBusiness(
             static_cast<int32_t>(MMSError::MANAGE_USER_AGREE), info);
         auto task = [info](const std::string &) {
-            ModelFileManager::GetInstance().DownloadModel(info);
+            // The download network follows the auth result, not the model config.
+            ModelFileManager::GetInstance().DownloadModelWithAuth(info, DownloadAuthResult::AUTHORIZED);
         };
         MMSTimer::GetInstance().StartTimer(AUTH_TO_DOWNLOAD, SHORT_TIME, task);
     } else {
@@ -322,22 +323,35 @@ int32_t ModelAuthManager::HandleAuthResult(const std::string &reqKey, int32_t au
     return static_cast<int32_t>(MMSError::E_OK);
 }
 
+bool ModelAuthManager::GrantAuthorization(const std::string &modelName, int32_t userId)
+{
+    std::lock_guard<std::mutex> lock(requestMutex_);
+    return CreateAuthFileLocked(userId, modelName);
+}
+
 bool ModelAuthManager::CreateAuthFileLocked(int32_t userId, const std::string &modelName)
 {
-    if (userId == ERROR_USERID) {
-        MMS_LOGW("Invalid userId for auth file, modelName=%{public}s", modelName.c_str());
+    if (userId < 0) {
+        MMS_LOGW("Invalid userId for auth file, modelName=%{public}s, userId=%{public}d", modelName.c_str(), userId);
         return false;
     }
+    // The user has agreed, so grant the in-memory authorization first. The
+    // in-flight cellular auth check (IsAuthorized) reads this cache before the
+    // auth file, which keeps the download just authorized running even when
+    // persisting fails below.
+    UpdateAuthCache(MakeAuthKey(modelName, userId), true);
+    // Persisting is best effort: a failed write only means the authorization
+    // does not survive an SA restart. It must neither fail the request nor
+    // pause the download, and it must never be reported as a user denial.
     if (!EnsureAuthDir(userId)) {
         MMS_LOGW("Ensure auth dir failed, modelName=%{public}s, userId=%{public}d", modelName.c_str(), userId);
-        return false;
+        return true;
     }
     std::string authFilePath = GetAuthFilePath(modelName, userId);
     if (!CreateAuthFile(authFilePath, CONFIG_FILE_PERMISSION)) {
         MMS_LOGW("Create auth file failed, modelName=%{public}s", modelName.c_str());
-        return false;
+        return true;
     }
-    UpdateAuthCache(MakeAuthKey(modelName, userId), true);
     return true;
 }
 
@@ -399,6 +413,9 @@ int32_t ModelAuthManager::RemoveAuthFile(const std::string &modelName, int32_t u
         MMS_LOGE("RemoveAuthFile: invalid auth file path");
         return static_cast<int32_t>(MMSError::E_INVALID_PARAM);
     }
+    // The cache may hold a grant whose auth file was never written, so it is
+    // cleared whether or not the file exists.
+    ClearAuthCache(MakeAuthKey(modelName, userId));
     if (!FileUtils::IsExistPath(authFilePath)) {
         return static_cast<int32_t>(MMSError::E_OK);
     }
@@ -406,7 +423,6 @@ int32_t ModelAuthManager::RemoveAuthFile(const std::string &modelName, int32_t u
         MMS_LOGW("Failed to remove auth file for %{public}s", modelName.c_str());
         return static_cast<int32_t>(MMSError::MANAGE_E_FILE_OPEN_FAILED);
     }
-    ClearAuthCache(MakeAuthKey(modelName, userId));
     MMS_LOGI("Auth file removed for %{public}s, userId=%{public}d", modelName.c_str(), userId);
     return static_cast<int32_t>(MMSError::E_OK);
 }

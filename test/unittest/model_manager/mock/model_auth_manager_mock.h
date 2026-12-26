@@ -37,6 +37,7 @@ public:
     MOCK_METHOD(int32_t, HandleAuthResult,
         (const std::string &reqKey, int32_t authResult), ());
     MOCK_METHOD(bool, IsAuthorized, (const std::string &modelName, int32_t userId), (const));
+    MOCK_METHOD(bool, GrantAuthorization, (const std::string &modelName, int32_t userId), ());
     MOCK_METHOD(int32_t, RemoveAuthFile, (const std::string &modelName, int32_t userId), ());
 
     static ModelAuthManagerMock *GetMock() { return GetInstance(); }

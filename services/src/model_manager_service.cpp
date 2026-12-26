@@ -234,7 +234,7 @@ int32_t ModelManagerService::DownloadByCaller(const ModelDownloadInfo &modelInfo
         "Check permission failed");
 
     MMS_LOGI("DownloadByCaller modelName=%{public}s, callerPid=%{public}d", modelInfo.GetName().c_str(), callerPid);
-    return ModelFileManager::GetInstance().TriggerAuthDownload(modelInfo, callerPid, callerTokenId);
+    return ModelFileManager::GetInstance().DownloadByCaller(modelInfo, callerPid, callerTokenId);
 }
 
 int32_t ModelManagerService::Cancel(const ModelDownloadInfo &modelInfo)
@@ -297,17 +297,16 @@ int32_t ModelManagerService::DownloadByAuth(const ModelDownloadInfo &info,
     MMS_CHECK_RETURN_LOGE(VerifyAuthPermission(), static_cast<int32_t>(MMSError::E_NO_PERMISSION),
         "Check permission failed");
 
-    if (authResult != static_cast<int32_t>(DownloadAuthResult::AUTHORIZED) &&
-        authResult != static_cast<int32_t>(DownloadAuthResult::DENIED)) {
+    if (!IsValidDownloadAuthResult(authResult)) {
         MMS_LOGE("Invalid authResult: %{public}d", authResult);
         return static_cast<int32_t>(MMSError::E_INVALID_PARAM);
     }
 
-    MMS_LOGI("DownloadByAuth modelName=%{public}s, authResult=%{public}d",
-        info.GetName().c_str(), authResult);
-    int32_t userId = MmsCommonEventManager::GetInstance().GetActiveUserId();
-    std::string reqKey = ModelAuthManager::MakeAuthKey(info.GetName(), userId);
-    return ModelAuthManager::GetInstance().HandleAuthResult(reqKey, authResult);
+    // The auth result comes from the integrating business's own dialog and is
+    // applied by ModelFileManager. ModelAuthManager::HandleAuthResult only
+    // serves the dialog requested by MMS itself (Download/DownloadByCaller).
+    MMS_LOGI("DownloadByAuth modelName=%{public}s, authResult=%{public}d", info.GetName().c_str(), authResult);
+    return ModelFileManager::GetInstance().DownloadByAuth(info, static_cast<DownloadAuthResult>(authResult));
 }
 
 int32_t ModelManagerService::LoadModel(const std::string &modelName, const MmsModelRuntimeConfig &config)

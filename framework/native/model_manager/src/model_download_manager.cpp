@@ -1075,7 +1075,7 @@ int32_t ModelDownloadManager::ExecuteDownloadModel(const ModelConfig &config, bo
     // real Wi-Fi connection; CLOUD_ROM/PLUGIN only require it when the model
     // is restricted to Wi-Fi by its network config.
     if (config.updateType == UpdateType::HTTPS ||
-        config.network == NetworkType::NETWORK_ONLY_WIFI) {
+        config.network != NetworkType::NETWORK_WIFI_AND_CELLULAR) {
         if (!IsNetworkReady(config)) {
             MMS_LOGE("Network not available for model: %{public}s", config.modelName.c_str());
             return static_cast<int32_t>(MMSError::E_WLAN_UNAVAILABLE);

@@ -400,7 +400,9 @@ HWTEST_F(ModelAuthManagerBranchTest, ModelAuthManager_CreateAuthFileLocked_Ensur
 
 /**
  * @tc.name: ModelAuthManager_CreateAuthFileLocked_CreateFileFail_001
- * @tc.desc: CreateAuthFileLocked returns false when the auth file path is a directory.
+ * @tc.desc: CreateAuthFileLocked still grants the in-memory authorization when the auth file
+ *           cannot be written (its path is a directory), so the download just authorized is
+ *           not blocked.
  * @tc.type: FUNC
  */
 HWTEST_F(ModelAuthManagerBranchTest, ModelAuthManager_CreateAuthFileLocked_CreateFileFail_001, TestSize.Level1)
@@ -415,8 +417,12 @@ HWTEST_F(ModelAuthManagerBranchTest, ModelAuthManager_CreateAuthFileLocked_Creat
     FileUtils::DeleteDir(path);
     ASSERT_TRUE(FileUtils::CreateDirectory(path, CONFIG_FILE_PERMISSION));
 
-    EXPECT_FALSE(mgr.CreateAuthFileLocked(userId, model));
+    EXPECT_TRUE(mgr.CreateAuthFileLocked(userId, model));
+    EXPECT_TRUE(mgr.IsAuthorized(model, userId));
     FileUtils::DeleteDir(path);
+    // The grant lives in the cache only; clear it so later cases start authorization-free.
+    mgr.RemoveAuthFile(model, userId);
+    EXPECT_FALSE(mgr.IsAuthorized(model, userId));
 }
 
 /**

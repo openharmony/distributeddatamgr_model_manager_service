@@ -58,6 +58,13 @@ int32_t ModelAuthManager::HandleAuthResult(const std::string &reqKey, int32_t au
     return static_cast<int32_t>(MMSError::E_OK);
 }
 
+bool ModelAuthManager::GrantAuthorization(const std::string &modelName, int32_t userId)
+{
+    (void)modelName;
+    (void)userId;
+    return true;
+}
+
 int32_t ModelAuthManager::HandleDialogDisconnected(const std::string &reqKey)
 {
     (void)reqKey;
