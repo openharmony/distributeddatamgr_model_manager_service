@@ -227,6 +227,19 @@ bool FillVersionInfo(const ModelConfig &config, const cJSON *root, ModelVersionI
     return true;
 }
 
+// Fills the fields that every package transfer has in common: the model and
+// its callback, the generation that tells the callbacks which transfer they
+// belong to, and the adapter that owns the transfer. The libcurl handle, the
+// resume flag and the part file are set by the caller.
+void InitTransferContext(TransferContext &ctx, const ModelConfig &config, const ModelDownloadCallback &callback,
+    uint64_t generation, HttpDownloadAdapter *owner)
+{
+    ctx.config = &config;
+    ctx.callback = callback;
+    ctx.owner = owner;
+    ctx.generation = generation;
+}
+
 // Opens the part file for write ("wb") or resume ("ab"). Writes are unbuffered
 // so that the file length is always exactly what was received: a newer
 // transfer that supersedes this one reads the length as its resume offset and
@@ -772,12 +785,9 @@ int32_t HttpDownloadAdapter::PerformTransfer(const ModelConfig &config,
         }
 
         TransferContext ctx;
-        ctx.config = &config;
-        ctx.callback = callback;
-        ctx.resume = resumeFrom > 0;
-        ctx.owner = this;
-        ctx.generation = generation;
         ctx.easyHandle = handle;
+        ctx.resume = resumeFrom > 0;
+        InitTransferContext(ctx, config, callback, generation, this);
 
         // "ab" continues the part file at the resume offset; "wb" truncates
         // it, which is exactly the from-zero restart used as fallback.

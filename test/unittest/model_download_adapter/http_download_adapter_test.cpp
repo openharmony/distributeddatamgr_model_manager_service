@@ -627,8 +627,9 @@ protected:
     bool WaitForRequests(size_t count)
     {
         constexpr int attempts = 300;
+        constexpr int intervalMs = 10;
         for (int i = 0; i < attempts && stub_->Paths().size() < count; ++i) {
-            std::this_thread::sleep_for(std::chrono::milliseconds(10));
+            std::this_thread::sleep_for(std::chrono::milliseconds(intervalMs));
         }
         return stub_->Paths().size() >= count;
     }
@@ -1065,13 +1066,13 @@ HWTEST_F(HttpDownloadAdapterTest, HttpSetup_ConnectionSetupsRunOneAfterTheOther,
     ModelConfig configB = MakeConfig("setup_model_b", Sha256Of(body_));
     configB.downloadUrl = second->Url();
     ASSERT_EQ(Download(configB, recorderB), OK);
-    ASSERT_TRUE(recorderB.WaitForTerminal()) << "no terminal status of the second request within " << WAIT_SECONDS << " s";
+    ASSERT_TRUE(recorderB.WaitForTerminal()) << "second request: no terminal status within " << WAIT_SECONDS << " s";
     EXPECT_EQ(recorderB.Terminal(), ModelUpgradeStatus::DOWNLOAD_SUCCESS);
-    ASSERT_TRUE(recorder.WaitForTerminal()) << "no terminal status of the first request within " << WAIT_SECONDS << " s";
+    ASSERT_TRUE(recorder.WaitForTerminal()) << "first request: no terminal status within " << WAIT_SECONDS << " s";
     EXPECT_EQ(recorder.Terminal(), ModelUpgradeStatus::DOWNLOAD_SUCCESS);
-    EXPECT_GE(second->AcceptMs(), stub_->ResponseMs())
-        << "the second request connected before the first response began (accepted at "
-        << second->AcceptMs() << " ms, first response at " << stub_->ResponseMs() << " ms)";
+    EXPECT_GE(second->AcceptMs(), stub_->ResponseMs()) <<
+        "the second request connected before the first response began (accepted at " <<
+        second->AcceptMs() << " ms, first response at " << stub_->ResponseMs() << " ms)";
     EXPECT_EQ(ReadFile(ZipPath(config.modelName)), body_);
     EXPECT_EQ(ReadFile(ZipPath(configB.modelName)), body_);
 }
@@ -1097,15 +1098,13 @@ HWTEST_F(HttpDownloadAdapterTest, HttpSetup_BodiesStillTransferAtTheSameTime, Te
     ModelConfig config = MakeConfig("parallel_model_a", Sha256Of(body_));
     stub_->SetScript(MakeScript(StubScript::Behaviour::HONOUR_RANGE, true));
     ASSERT_EQ(Download(config, recorder), OK);
-    ASSERT_TRUE(recorderB.WaitForTerminal())
-        << "the second transfer did not end within " << WAIT_SECONDS << " s (started: "
-        << (startedB ? "yes" : "no") << ")";
+    ASSERT_TRUE(recorderB.WaitForTerminal()) << "no terminal status in " << WAIT_SECONDS << " s, started: " << startedB;
     EXPECT_EQ(rcB, OK);
     EXPECT_EQ(recorderB.Terminal(), ModelUpgradeStatus::DOWNLOAD_SUCCESS);
     // The slow first transfer is still running when the fast second one has completed.
-    EXPECT_EQ(recorder.Terminal(), ModelUpgradeStatus::INIT) << "the second transfer waited for the end of the first one";
+    EXPECT_EQ(recorder.Terminal(), ModelUpgradeStatus::INIT) << "the second transfer waited for the first one";
     EXPECT_LT(recorder.MaxProgress(), COMPLETE_PROGRESS);
-    ASSERT_TRUE(recorder.WaitForTerminal()) << "no terminal status of the first transfer within " << WAIT_SECONDS << " s";
+    ASSERT_TRUE(recorder.WaitForTerminal()) << "first transfer: no terminal status within " << WAIT_SECONDS << " s";
     EXPECT_EQ(recorder.Terminal(), ModelUpgradeStatus::DOWNLOAD_SUCCESS);
     EXPECT_EQ(ReadFile(ZipPath(config.modelName)), body_);
     EXPECT_EQ(ReadFile(ZipPath(configB.modelName)), body_);
