@@ -42,7 +42,7 @@ int32_t CommonUtils::CheckNetworkState(NetworkType configType)
         // switch.
         if (netState != MmsNetState::NET_WIFI) {
             MMS_LOGE("Wifi is not connected for %{public}d task, netState=%{public}d",
-                      static_cast<int32_t>(configType), static_cast<int32_t>(netState));
+                static_cast<int32_t>(configType), static_cast<int32_t>(netState));
             return static_cast<int32_t>(MMSError::E_WLAN_UNAVAILABLE);
         }
         if (configType == NetworkType::NETWORK_ONLY_WIFI) {
