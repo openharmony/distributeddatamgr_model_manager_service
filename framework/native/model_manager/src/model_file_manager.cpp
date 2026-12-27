@@ -1199,6 +1199,22 @@ int32_t ModelFileManager::DownloadByAuth(const ModelDownloadInfo &info, Download
     }
 
     if (authResult == DownloadAuthResult::AUTHORIZED) {
+        // Never persist a consent for a model the service cannot serve: an empty
+        // or unregistered name would leave an auth file and a cache entry
+        // behind, and a model registered under that name later would find the
+        // stale consent and skip the authorization dialog. The state, version,
+        // network and disk checks still run after the consent is recorded, so a
+        // consent for a supported model survives a download that cannot start
+        // right now.
+        if (info.GetName().empty()) {
+            MMS_LOGE("DownloadByAuth failed: modelName is empty");
+            return static_cast<int32_t>(MMSError::E_INVALID_PARAM);
+        }
+        ModelConfig romConfig;
+        if (!ModelConfigManager::GetInstance().IsModelSupported(info.GetName(), romConfig)) {
+            MMS_LOGE("DownloadByAuth failed: model not supported, model: %{public}s", info.GetName().c_str());
+            return static_cast<int32_t>(MMSError::E_MODEL_NOT_SUPPORT);
+        }
         // Record the consent before any download check: the consent stands even
         // when the download cannot start right now. Inside GrantAuthorization
         // the in-memory consent is written first and persisting the auth file
@@ -1226,15 +1242,21 @@ int32_t ModelFileManager::DownloadModelWithAuth(const ModelDownloadInfo &info, D
     ModelConfig romConfig;
     int32_t ret = ValidateForDownload(info, currentStatus, romConfig);
     MMS_CHECK_RETURN_LOGE(ret == static_cast<int32_t>(MMSError::E_OK), ret, "Invalid model info or download state");
+    // The download network is decided by the auth result only: the json config
+    // value in romConfig.network is deliberately overwritten.
+    NetworkType network = authResult == DownloadAuthResult::AUTHORIZED
+        ? NetworkType::NETWORK_WIFI_AND_CELLULAR
+        : NetworkType::NETWORK_ONLY_WIFI_AUTH;
     if (HandleDownloadingStatus(info.GetName(), currentStatus)) {
+        // The model is already downloading: the registered task keeps the network
+        // policy it started with unless it is updated here, so a consent that
+        // narrows or widens the allowed network would otherwise be ignored while
+        // the transfer keeps running on the old policy.
+        ModelDownloadManager::GetInstance().ApplyNetworkPolicy(info.GetName(), network);
         return static_cast<int32_t>(MMSError::E_OK);
     }
 
-    // The download network is decided by the auth result only: the json config
-    // value in romConfig.network is deliberately overwritten.
-    romConfig.network = authResult == DownloadAuthResult::AUTHORIZED
-        ? NetworkType::NETWORK_WIFI_AND_CELLULAR
-        : NetworkType::NETWORK_ONLY_WIFI_AUTH;
+    romConfig.network = network;
     MMS_LOGI("[DownloadModelWithAuth] authResult=%{public}d, network=%{public}d, status=%{public}d",
         static_cast<int32_t>(authResult), static_cast<int32_t>(romConfig.network),
         static_cast<int32_t>(currentStatus));

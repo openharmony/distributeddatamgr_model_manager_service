@@ -40,6 +40,13 @@ bool ModelDownloadManager::HasInFlightTask(const std::string &modelName) const
     return false;
 }
 
+void ModelDownloadManager::ApplyNetworkPolicy(const std::string &modelName, NetworkType network)
+{
+    if (auto mock = ModelDownloadManagerMock::GetMock()) {
+        mock->ApplyNetworkPolicy(modelName, network);
+    }
+}
+
 int32_t ModelDownloadManager::GetUpdateInfo(
     const ModelConfig &modelConfig, ModelDownloadInfo &info)
 {
