@@ -1275,10 +1275,10 @@ int32_t ModelFileManager::DownloadModelWithAuth(const ModelDownloadInfo &info, D
         static_cast<int32_t>(currentStatus));
     // skipAuth: this path is itself the result of an authorization dialog (the
     // MMS dialog or the integrating business's own one), so the config-driven
-    // auth dialog must never be triggered here, and the caller identity passed
-    // below is never read.
-    return PrepareDownloadAndStart(info, romConfig, currentStatus, true, IPCSkeleton::GetCallingPid(),
-        IPCSkeleton::GetCallingTokenID());
+    // auth dialog must never be triggered here. The caller identity is only
+    // read when that dialog is requested, so the IPC caller values are
+    // deliberately not passed.
+    return PrepareDownloadAndStart(info, romConfig, currentStatus, true, 0, 0);
 }
 
 int32_t ModelFileManager::DownloadModelInner(const ModelDownloadInfo &info, bool skipAuth, int32_t callerPid,

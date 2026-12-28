@@ -61,8 +61,9 @@ int32_t ModelAuthManager::HandleAuthResult(const std::string &reqKey, int32_t au
 bool ModelAuthManager::GrantAuthorization(const std::string &modelName, int32_t userId)
 {
     (void)modelName;
-    (void)userId;
-    return true;
+    // Same contract as the standard implementation: there is nothing to
+    // authorize without a valid user.
+    return userId >= 0;
 }
 
 int32_t ModelAuthManager::HandleDialogDisconnected(const std::string &reqKey)

@@ -36,6 +36,8 @@ using namespace testing::ext;
 using ::testing::Return;
 using ::testing::DoAll;
 using ::testing::SetArgReferee;
+using ::testing::StrEq;
+using ::testing::Invoke;
 using ::testing::_;
 
 const std::string TEST_MODEL = "test_cloud_rom_model";
@@ -308,6 +310,35 @@ public:
     }
 };
 
+// Records every notification the manager sends to the business.
+class RecordingModelStatusCallback : public IModelStatusCallback {
+public:
+    int32_t OnModelStatusChanged(int32_t error, const ModelDownloadInfo &info) override
+    {
+        errors.push_back(error);
+        names.push_back(info.GetName());
+        return static_cast<int32_t>(MMSError::E_OK);
+    }
+    sptr<IRemoteObject> AsObject() override
+    {
+        return nullptr;
+    }
+
+    std::vector<int32_t> errors;
+    std::vector<std::string> names;
+};
+
+// NotifyDownloadStatusToBusiness hands the notification to the timer. Runs that
+// task right away so the notification can be asserted in the test.
+void RunStatusChangeTimerOnce()
+{
+    EXPECT_CALL(*MMSTimerMock::GetInstance(), StartTimer(StrEq("ModelStatusChange"), _, _))
+        .WillOnce(Invoke([](const std::string &, int32_t, TimerCallback task) {
+            task("");
+            return static_cast<int32_t>(MMSError::E_OK);
+        }));
+}
+
 ModelConfig CreatePluginConfig(const std::string &modelName = TEST_MODEL)
 {
     ModelConfig config;
@@ -445,11 +476,20 @@ HWTEST_F(ModelFileManagerMockTest, DownloadByAuth_Denied_NotifiesOnly_001, TestS
 {
     EXPECT_CALL(*dlMock_, Download(_)).Times(0);
     EXPECT_CALL(*dlMock_, Resume(_)).Times(0);
+    RunStatusChangeTimerOnce();
+    sptr<RecordingModelStatusCallback> callback = sptr<RecordingModelStatusCallback>::MakeSptr();
+    manager_->callbacks_[TEST_MODEL] = callback;
 
     ModelDownloadInfo info(TEST_MODEL);
     EXPECT_EQ(manager_->DownloadByAuth(info, DownloadAuthResult::DENIED), static_cast<int32_t>(MMSError::E_OK));
     EXPECT_EQ(MmsAuthStub::Get().grantCalls, 0u);
     EXPECT_EQ(MmsAuthStub::Get().removeAuthCalls, 1u);
+    // The business is told about the denial once, and about nothing else.
+    ASSERT_EQ(callback->errors.size(), 1u);
+    EXPECT_EQ(callback->errors[0], static_cast<int32_t>(MMSError::MANAGE_E_USER_DENIED));
+    ASSERT_EQ(callback->names.size(), 1u);
+    EXPECT_EQ(callback->names[0], TEST_MODEL);
+    manager_->callbacks_.erase(TEST_MODEL);
 }
 
 /**
@@ -461,11 +501,17 @@ HWTEST_F(ModelFileManagerMockTest, DownloadByAuth_Denied_RemoveFailed_StillNotif
 {
     EXPECT_CALL(*dlMock_, Download(_)).Times(0);
     EXPECT_CALL(*dlMock_, Resume(_)).Times(0);
+    RunStatusChangeTimerOnce();
+    sptr<RecordingModelStatusCallback> callback = sptr<RecordingModelStatusCallback>::MakeSptr();
+    manager_->callbacks_[TEST_MODEL] = callback;
     MmsAuthStub::Get().removeAuthRet = static_cast<int32_t>(MMSError::MANAGE_E_FILE_OPEN_FAILED);
 
     ModelDownloadInfo info(TEST_MODEL);
     EXPECT_EQ(manager_->DownloadByAuth(info, DownloadAuthResult::DENIED), static_cast<int32_t>(MMSError::E_OK));
     EXPECT_EQ(MmsAuthStub::Get().removeAuthCalls, 1u);
+    ASSERT_EQ(callback->errors.size(), 1u);
+    EXPECT_EQ(callback->errors[0], static_cast<int32_t>(MMSError::MANAGE_E_USER_DENIED));
+    manager_->callbacks_.erase(TEST_MODEL);
 }
 
 /**
@@ -553,12 +599,19 @@ HWTEST_F(ModelFileManagerMockTest, DownloadByAuth_InvalidValue_HandledAsDenied_0
 {
     EXPECT_CALL(*dlMock_, Download(_)).Times(0);
     EXPECT_CALL(*dlMock_, Resume(_)).Times(0);
+    RunStatusChangeTimerOnce();
+    sptr<RecordingModelStatusCallback> callback = sptr<RecordingModelStatusCallback>::MakeSptr();
+    manager_->callbacks_[TEST_MODEL] = callback;
 
     ModelDownloadInfo info(TEST_MODEL);
     auto invalid = static_cast<DownloadAuthResult>(5);
     EXPECT_EQ(manager_->DownloadByAuth(info, invalid), static_cast<int32_t>(MMSError::E_OK));
     EXPECT_EQ(MmsAuthStub::Get().grantCalls, 0u);
     EXPECT_EQ(MmsAuthStub::Get().removeAuthCalls, 1u);
+    // Reported to the business as a plain denial, not as an invalid parameter.
+    ASSERT_EQ(callback->errors.size(), 1u);
+    EXPECT_EQ(callback->errors[0], static_cast<int32_t>(MMSError::MANAGE_E_USER_DENIED));
+    manager_->callbacks_.erase(TEST_MODEL);
 }
 
 /**
