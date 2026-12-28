@@ -590,8 +590,22 @@ bool ModelDownloadManager::DispatchUpgradeStatus(ModelUpgradeStatus status, Mode
 void ModelDownloadManager::ProcessNoUpdateStatus(const std::string &modelName)
 {
     // Cloud descriptor reported no newer version; nothing was transferred.
-    // Release the download slot without failing.
+    // The task entered DOWNLOADING in LaunchDownloadTask, so the status is
+    // put back here as ProcessDownloadCancel does: READY for an installed
+    // model, UNDOWNLOADED otherwise. Left in DOWNLOADING, the model answered
+    // every later request with "no need download" until the next start.
     MMS_LOGI("Model %{public}s already up to date", modelName.c_str());
+    ModelStatus restoreStatus = ModelStatus::READY;
+    ModelConfig modelConfig;
+    int32_t ret = ModelConfigManager::GetInstance().GetInstallModelConfig(modelName, modelConfig);
+    if (ret != static_cast<int32_t>(MMSError::E_OK)) {
+        restoreStatus = ModelStatus::UNDOWNLOADED;
+    }
+    ret = ModelStatusManager::GetInstance().SetModelStatus(modelName, restoreStatus);
+    if (ret != static_cast<int32_t>(MMSError::E_OK)) {
+        // No transfer owns the model any more, so the slot is released anyway.
+        MMS_LOGW("No update: restore the status of %{public}s failed, ret %{public}d", modelName.c_str(), ret);
+    }
     ReleaseActiveDownload(modelName);
     auto noUpdateTask = [](const std::string &) {
         ModelDownloadManager::GetInstance().ExecuteNextDownload();

@@ -821,6 +821,62 @@ HWTEST_F(ModelDownloadManagerMockTest, ProcessDownloadCancel_NotFoundInConfig, T
     EXPECT_TRUE(manager_->activeDownloads_.empty());
 }
 
+// A task whose version query ends with NO_UPDATE entered DOWNLOADING in
+// LaunchDownloadTask; the status is put back (READY for an installed model,
+// UNDOWNLOADED otherwise) and the slot is released. A failed status store
+// must not keep the slot, since no transfer owns the model any more.
+HWTEST_F(ModelDownloadManagerMockTest, ProcessNoUpdateStatus_InstalledModelRestoredToReady, TestSize.Level1)
+{
+    ModelConfig config = CreateTestConfig();
+    manager_->activeDownloads_[config.modelName] = config;
+
+    ModelStatus restoredStatus = ModelStatus::UNKNOWN;
+    EXPECT_CALL(*modelConfigMock_, GetInstallModelConfig(_, _))
+        .WillOnce(DoAll(SetArgReferee<1>(config), Return(static_cast<int32_t>(MMSError::E_OK))));
+    EXPECT_CALL(*modelStatusMock_, SetModelStatus(TEST_MODEL_NAME, _))
+        .WillOnce(DoAll(SaveArg<1>(&restoredStatus), Return(static_cast<int32_t>(MMSError::E_OK))));
+    EXPECT_CALL(*timerMock_, StartTimer(_, _, _))
+        .WillRepeatedly(Return(static_cast<int32_t>(MMSError::E_OK)));
+
+    manager_->ProcessNoUpdateStatus(TEST_MODEL_NAME);
+    EXPECT_EQ(restoredStatus, ModelStatus::READY);
+    EXPECT_TRUE(manager_->activeDownloads_.empty());
+}
+
+HWTEST_F(ModelDownloadManagerMockTest, ProcessNoUpdateStatus_NotInstalledRestoredToUndownloaded, TestSize.Level1)
+{
+    ModelConfig config = CreateTestConfig();
+    manager_->activeDownloads_[config.modelName] = config;
+
+    ModelStatus restoredStatus = ModelStatus::UNKNOWN;
+    EXPECT_CALL(*modelConfigMock_, GetInstallModelConfig(_, _))
+        .WillOnce(Return(static_cast<int32_t>(MMSError::MANAGE_E_MODEL_TYPE_NOT_FOUND)));
+    EXPECT_CALL(*modelStatusMock_, SetModelStatus(TEST_MODEL_NAME, _))
+        .WillOnce(DoAll(SaveArg<1>(&restoredStatus), Return(static_cast<int32_t>(MMSError::E_OK))));
+    EXPECT_CALL(*timerMock_, StartTimer(_, _, _))
+        .WillRepeatedly(Return(static_cast<int32_t>(MMSError::E_OK)));
+
+    manager_->ProcessNoUpdateStatus(TEST_MODEL_NAME);
+    EXPECT_EQ(restoredStatus, ModelStatus::UNDOWNLOADED);
+    EXPECT_TRUE(manager_->activeDownloads_.empty());
+}
+
+HWTEST_F(ModelDownloadManagerMockTest, ProcessNoUpdateStatus_SetStatusFailedReleasesSlot, TestSize.Level1)
+{
+    ModelConfig config = CreateTestConfig();
+    manager_->activeDownloads_[config.modelName] = config;
+
+    EXPECT_CALL(*modelConfigMock_, GetInstallModelConfig(_, _))
+        .WillOnce(DoAll(SetArgReferee<1>(config), Return(static_cast<int32_t>(MMSError::E_OK))));
+    EXPECT_CALL(*modelStatusMock_, SetModelStatus(_, _))
+        .WillOnce(Return(static_cast<int32_t>(MMSError::MANAGE_E_MODEL_SET_STATUS_FAILED)));
+    EXPECT_CALL(*timerMock_, StartTimer(_, _, _))
+        .WillRepeatedly(Return(static_cast<int32_t>(MMSError::E_OK)));
+
+    manager_->ProcessNoUpdateStatus(TEST_MODEL_NAME);
+    EXPECT_TRUE(manager_->activeDownloads_.empty());
+}
+
 HWTEST_F(ModelDownloadManagerMockTest, ProcessWifiConnected_FlushPending, TestSize.Level1)
 {
     ModelConfig config = CreateTestConfig();

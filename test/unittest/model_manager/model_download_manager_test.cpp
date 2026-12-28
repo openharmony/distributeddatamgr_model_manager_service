@@ -1832,6 +1832,38 @@ HWTEST_F(ModelDownloadManagerTest, ProcessDownloadCancel_WithInstallConfig_001, 
     EXPECT_NO_FATAL_FAILURE(manager.ProcessDownloadCancel(info));
 }
 
+/**
+ * @tc.name: ProcessNoUpdateStatus_RestoresStatus_001
+ * @tc.desc: A task that finds no newer version puts the status back and releases the slot.
+ * @tc.type: FUNC
+ * @tc.require: LaunchDownloadTask enters DOWNLOADING before the version query. When the
+ *   cloud reports NO_UPDATE nothing was transferred, so the status is put back as
+ *   ProcessDownloadCancel does: UNDOWNLOADED for a model without an install config
+ *   (the READY branch needs an install config and is covered by the mock tests).
+ *   Before the fix the model stayed DOWNLOADING and every later request was
+ *   answered with "no need download".
+ */
+HWTEST_F(ModelDownloadManagerTest, ProcessNoUpdateStatus_RestoresStatus_001, TestSize.Level1)
+{
+    PreferenceStoreGuard store;
+    ASSERT_TRUE(store.opened_);
+    const std::string modelName = "no_update_not_installed";
+    ModelDownloadManager& manager = ModelDownloadManager::GetInstance();
+    ModelStatusManager& statusManager = ModelStatusManager::GetInstance();
+    ASSERT_EQ(statusManager.SetModelStatus(modelName, ModelStatus::UNDOWNLOADED),
+        static_cast<int32_t>(MMSError::E_OK));
+    ASSERT_EQ(statusManager.SetModelStatus(modelName, ModelStatus::DOWNLOADING),
+        static_cast<int32_t>(MMSError::E_OK));
+    ModelConfig activeConfig;
+    activeConfig.modelName = modelName;
+    manager.activeDownloads_[modelName] = activeConfig;
+
+    EXPECT_NO_FATAL_FAILURE(manager.ProcessNoUpdateStatus(modelName));
+
+    EXPECT_EQ(statusManager.GetModelStatus(modelName), ModelStatus::UNDOWNLOADED);
+    EXPECT_EQ(manager.activeDownloads_.count(modelName), 0);
+}
+
 HWTEST_F(ModelDownloadManagerTest, IsModelVersionCompatible_ParseIntFail_001, TestSize.Level1)
 {
     ModelDownloadManager& manager = ModelDownloadManager::GetInstance();
