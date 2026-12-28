@@ -1220,13 +1220,13 @@ int32_t ModelFileManager::DownloadByAuth(const ModelDownloadInfo &info, Download
             MMS_LOGE("DownloadByAuth failed: model not supported, model: %{public}s", info.GetName().c_str());
             return static_cast<int32_t>(MMSError::E_MODEL_NOT_SUPPORT);
         }
-        // Record the consent before any download check: the consent stands even
-        // when the download cannot start right now. Inside GrantAuthorization
-        // the in-memory consent is written first and persisting the auth file
-        // is best effort, so a failed write never blocks the download. It only
-        // fails when there is no valid user, and then the download must not
-        // start: without a user the cellular auth check of the running task
-        // cannot be answered and the task would end up suspended.
+        // Record the consent before any download check: the consent stands
+        // while the SA lives, even when the download cannot start right now.
+        // GrantAuthorization keeps the consent in memory only, so nothing is
+        // written to disk and no write can block the download. It fails only
+        // when there is no valid user, and then the download must not start:
+        // without a user the cellular auth check of the running task cannot
+        // be answered and the task would end up suspended.
         int32_t userId = MmsCommonEventManager::GetInstance().GetActiveUserId();
         if (!ModelAuthManager::GetInstance().GrantAuthorization(info.GetName(), userId)) {
             MMS_LOGE("Record authorization failed, model: %{public}s, userId: %{public}d", info.GetName().c_str(),

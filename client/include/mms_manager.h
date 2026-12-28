@@ -37,6 +37,11 @@ struct ClientModelInfo {
     int32_t userId = ERROR_USERID;
     uint8_t resumeCount;
     ModelDownloadInfo modelInfo;
+    // Set when the download was started by DownloadByAuth. Such a download is
+    // never resumed by the SDK: its consent lives in the service memory only,
+    // so re-triggering it through Download after a service restart would start
+    // a different, config-driven download.
+    bool isAuthDownload = false;
 };
 class MMSManager {
 public:
@@ -48,6 +53,9 @@ public:
     void OnRemoteSvrDied(const wptr<IRemoteObject> &remote);
     void SetDeathCallback(const OnServerDeathCallback &callback);
     void SetModelIsTriggerDownload(const ModelDownloadInfo &info, bool triggerDownload);
+    // Marks or unmarks the model as downloaded through DownloadByAuth. While
+    // marked, the model is not flagged for the SDK auto-resume.
+    void SetModelIsAuthDownload(const ModelDownloadInfo &info, bool isAuthDownload);
     void ProcessSwitched();
     void ClearDeathCallback();
     bool IsDestroying() const;

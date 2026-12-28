@@ -241,6 +241,37 @@ HWTEST_F(MMSManagerTest, MMSManager_ResumeDownloadingTask_NoDownload, TestSize.L
     EXPECT_NE(it, manager.downloadInfo_.end());
 }
 
+/**
+ * @tc.name: MMSManager_AuthDownload_NotResumed
+ * @tc.desc: a download started by DownloadByAuth is never flagged for the SDK resume and is
+ *           skipped by both resume paths.
+ * @tc.type: FUNC
+ */
+HWTEST_F(MMSManagerTest, MMSManager_AuthDownload_NotResumed, TestSize.Level1)
+{
+    MMSManager& manager = MMSManager::GetInstance();
+    manager.mmsProxy_ = nullptr;
+    manager.downloadInfo_.clear();
+    ModelDownloadInfo modelInfo = CreateModelDownloadInfo("test_model_auth_download");
+    manager.SetModelIsAuthDownload(modelInfo, true);
+
+    // A DOWNLOADING notification would raise the recover flag for any other download.
+    manager.SetModelIsTriggerDownload(modelInfo, true);
+    manager.ResumeDownloadingTask();
+    manager.ResumeTriggerDownloads("test");
+
+    auto it = manager.downloadInfo_.find("test_model_auth_download");
+    ASSERT_NE(it, manager.downloadInfo_.end());
+    EXPECT_TRUE(it->second.isAuthDownload);
+    EXPECT_FALSE(it->second.isTriggerDownload);
+    EXPECT_EQ(it->second.resumeCount, 0);
+
+    // A later config-driven download takes the model over again.
+    manager.SetModelIsAuthDownload(modelInfo, false);
+    EXPECT_FALSE(it->second.isAuthDownload);
+    manager.downloadInfo_.clear();
+}
+
 HWTEST_F(MMSManagerTest, MMSManager_ResumeDownloadingTask_OverMaxResumeCount, TestSize.Level1)
 {
     MMSManager& manager = MMSManager::GetInstance();

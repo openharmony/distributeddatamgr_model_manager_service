@@ -145,6 +145,11 @@ void MMSManager::SetModelIsTriggerDownload(const ModelDownloadInfo &info, bool t
     std::lock_guard<std::mutex> lock(proxyMutex_);
     auto it = downloadInfo_.find(info.GetName());
     if (it != downloadInfo_.end()) {
+        if (it->second.isAuthDownload && triggerDownload) {
+            MMS_LOGI("Not marked for SDK resume, download started by DownloadByAuth: %{public}s",
+                info.GetName().c_str());
+            return;
+        }
         it->second.isTriggerDownload = triggerDownload;
         if (it->second.userId == ERROR_USERID) {
             it->second.userId = MmsCommonEventManager::GetInstance().GetActiveUserId();
@@ -157,6 +162,30 @@ void MMSManager::SetModelIsTriggerDownload(const ModelDownloadInfo &info, bool t
         .userId = userId,
         .resumeCount = 0,
         .modelInfo = info
+    };
+    downloadInfo_[info.GetName()] = clientInfo;
+}
+
+void MMSManager::SetModelIsAuthDownload(const ModelDownloadInfo &info, bool isAuthDownload)
+{
+    std::lock_guard<std::mutex> lock(proxyMutex_);
+    auto it = downloadInfo_.find(info.GetName());
+    if (it != downloadInfo_.end()) {
+        it->second.isAuthDownload = isAuthDownload;
+        if (isAuthDownload) {
+            it->second.isTriggerDownload = false;
+            it->second.resumeCount = 0;
+        }
+        return;
+    }
+    // The user id is not resolved here: an entry marked for DownloadByAuth is
+    // never resumed, so it does not need one.
+    ClientModelInfo clientInfo = {
+        .isTriggerDownload = false,
+        .userId = ERROR_USERID,
+        .resumeCount = 0,
+        .modelInfo = info,
+        .isAuthDownload = isAuthDownload
     };
     downloadInfo_[info.GetName()] = clientInfo;
 }

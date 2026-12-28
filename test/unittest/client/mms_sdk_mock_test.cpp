@@ -955,8 +955,17 @@ HWTEST_F(MmsSdkMockTest, MMSClient_DownloadByAuth_Success, TestSize.Level1)
     ModelDownloadInfo info(MSDP_BERT_NAME);
 
     stub->downloadByAuthRet_ = static_cast<int32_t>(MMSError::E_OK);
+    manager.downloadInfo_.erase(MSDP_BERT_NAME);
     EXPECT_EQ(client.DownloadByAuth(info, DownloadAuthResult::AUTHORIZED),
         static_cast<int32_t>(MMSError::E_OK));
+
+    // The model is recorded as downloaded through DownloadByAuth and is not
+    // flagged for the SDK auto-resume.
+    auto it = manager.downloadInfo_.find(MSDP_BERT_NAME);
+    ASSERT_NE(it, manager.downloadInfo_.end());
+    EXPECT_TRUE(it->second.isAuthDownload);
+    EXPECT_FALSE(it->second.isTriggerDownload);
+    manager.downloadInfo_.erase(MSDP_BERT_NAME);
 
     manager.mmsProxy_ = nullptr;
 }

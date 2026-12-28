@@ -426,6 +426,29 @@ HWTEST_F(ModelAuthManagerBranchTest, ModelAuthManager_CreateAuthFileLocked_Creat
 }
 
 /**
+ * @tc.name: ModelAuthManager_GrantAuthorization_MemoryOnly_001
+ * @tc.desc: a consent reported by the integrating business (DownloadByAuth) is held in the cache
+ *           only: no auth file is created, and there is nothing to authorize without a valid user.
+ * @tc.type: FUNC
+ */
+HWTEST_F(ModelAuthManagerBranchTest, ModelAuthManager_GrantAuthorization_MemoryOnly_001, TestSize.Level1)
+{
+    ModelAuthManager &mgr = ModelAuthManager::GetInstance();
+    const std::string model = "auth_memory_only";
+    const int32_t userId = 500;
+
+    EXPECT_FALSE(mgr.GrantAuthorization(model, -1));
+    EXPECT_EQ(mgr.authCache_.count(ModelAuthManager::MakeAuthKey(model, -1)), static_cast<size_t>(0));
+
+    EXPECT_TRUE(mgr.GrantAuthorization(model, userId));
+    EXPECT_TRUE(mgr.authCache_[ModelAuthManager::MakeAuthKey(model, userId)]);
+    EXPECT_TRUE(mgr.IsAuthorized(model, userId));
+    std::string path = mgr.GetAuthFilePath(model, userId);
+    ASSERT_FALSE(path.empty());
+    EXPECT_FALSE(FileUtils::IsExistPath(path));
+}
+
+/**
  * @tc.name: ModelAuthManager_HasPendingAuthRequest_001
  * @tc.desc: HasPendingAuthRequest reflects pendingRequests_ emptiness.
  * @tc.type: FUNC

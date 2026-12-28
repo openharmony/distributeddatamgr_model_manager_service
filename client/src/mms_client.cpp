@@ -157,6 +157,7 @@ int32_t MMSClient::Download(const ModelDownloadInfo &info)
     ret = proxy->Download(info);
     MMS_CHECK_RETURN_LOGE(ret == static_cast<int32_t>(MMSError::E_OK), ret,
         "Download failed, ret=%{public}d", ret);
+    MMSManager::GetInstance().SetModelIsAuthDownload(info, false);
     MMSManager::GetInstance().SetModelIsTriggerDownload(info, true);
     return static_cast<int32_t>(MMSError::E_OK);
 }
@@ -177,6 +178,7 @@ int32_t MMSClient::DownloadByCaller(const ModelDownloadInfo &info, int32_t calle
     ret = proxy->DownloadByCaller(info, callerPid, callerTokenId);
     MMS_CHECK_RETURN_LOGE(ret == static_cast<int32_t>(MMSError::E_OK), ret,
         "DownloadByCaller failed, ret=%{public}d", ret);
+    MMSManager::GetInstance().SetModelIsAuthDownload(info, false);
     MMSManager::GetInstance().SetModelIsTriggerDownload(info, true);
     return static_cast<int32_t>(MMSError::E_OK);
 }
@@ -232,8 +234,12 @@ int32_t MMSClient::DownloadByAuth(const ModelDownloadInfo &info, DownloadAuthRes
     ret = proxy->DownloadByAuth(info, static_cast<int32_t>(authResult));
     MMS_CHECK_RETURN_LOGE(ret == static_cast<int32_t>(MMSError::E_OK), ret,
         "DownloadByAuth failed, ret=%{public}d", ret);
-    // The download was already triggered by the business that showed its own
-    // auth dialog, so the trigger flag is left as it is.
+    // The download was authorized by the business that showed its own auth
+    // dialog, and that consent is kept in the service memory only. So the
+    // model is not flagged for the SDK auto-resume: re-triggering it through
+    // Download after a service restart would be a different, config-driven
+    // download.
+    MMSManager::GetInstance().SetModelIsAuthDownload(info, true);
     return static_cast<int32_t>(MMSError::E_OK);
 }
 
@@ -268,6 +274,7 @@ int32_t MMSClient::Resume(const ModelDownloadInfo &info)
     ret = proxy->Resume(info);
     MMS_CHECK_RETURN_LOGE(ret == static_cast<int32_t>(MMSError::E_OK), ret,
         "Resume failed, ret=%{public}d", ret);
+    MMSManager::GetInstance().SetModelIsAuthDownload(info, false);
     MMSManager::GetInstance().SetModelIsTriggerDownload(info, true);
     return static_cast<int32_t>(MMSError::E_OK);
 }

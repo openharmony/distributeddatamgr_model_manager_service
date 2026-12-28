@@ -326,7 +326,18 @@ int32_t ModelAuthManager::HandleAuthResult(const std::string &reqKey, int32_t au
 bool ModelAuthManager::GrantAuthorization(const std::string &modelName, int32_t userId)
 {
     std::lock_guard<std::mutex> lock(requestMutex_);
-    return CreateAuthFileLocked(userId, modelName);
+    if (userId < 0) {
+        MMS_LOGW("Invalid userId for authorization, modelName=%{public}s, userId=%{public}d", modelName.c_str(),
+            userId);
+        return false;
+    }
+    // Kept in memory only. A consent reported by the integrating business is
+    // not persisted, so it is gone after an SA restart and the business asks
+    // the user again through its own dialog. The download just authorized is
+    // covered, because the in-flight auth check (IsAuthorized) reads this
+    // cache first.
+    UpdateAuthCache(MakeAuthKey(modelName, userId), true);
+    return true;
 }
 
 bool ModelAuthManager::CreateAuthFileLocked(int32_t userId, const std::string &modelName)

@@ -279,6 +279,35 @@ HWTEST_F(MmsModelStatusCallbackTest, MmsModelStatusCallback_OnModelStatusChanged
 }
 
 /**
+ * @tc.name: MmsModelStatusCallback_OnModelStatusChanged_AuthDownloadNotResumed
+ * @tc.desc: OnModelStatusChanged does not raise the SDK recover flag for a DOWNLOADING
+ *           notification when the model was downloaded through DownloadByAuth.
+ * @tc.type: FUNC
+ */
+HWTEST_F(MmsModelStatusCallbackTest, MmsModelStatusCallback_OnModelStatusChanged_AuthDownloadNotResumed,
+    TestSize.Level1)
+{
+    MMSManager &manager = MMSManager::GetInstance();
+    manager.downloadInfo_.erase("test_model");
+    ModelDownloadInfo info("test_model");
+    info.SetStatus(ModelStatus::DOWNLOADING);
+    manager.SetModelIsAuthDownload(info, true);
+    MmsModelStatusCallback callback;
+    sptr<MockModelStatusCallback> mockCallback = new MockModelStatusCallback();
+    EXPECT_CALL(*mockCallback, OnModelStatusChanged).WillOnce(testing::Return(ERR_OK));
+    callback.RegisterCallback("test_model", mockCallback);
+
+    int32_t ret = callback.OnModelStatusChanged(static_cast<int32_t>(MMSError::E_OK), info);
+    EXPECT_EQ(ret, static_cast<int32_t>(MMSError::E_OK));
+
+    auto it = manager.downloadInfo_.find("test_model");
+    ASSERT_NE(it, manager.downloadInfo_.end());
+    EXPECT_TRUE(it->second.isAuthDownload);
+    EXPECT_FALSE(it->second.isTriggerDownload);
+    manager.downloadInfo_.erase("test_model");
+}
+
+/**
  * @tc.name: MmsModelStatusCallback_OnModelStatusChanged_UserSwitchPaused
  * @tc.desc: When error is MANAGE_E_USER_SWITCH_PAUSED and the status is not DOWNLOADING, neither the
  *           recover-flag-clear branch nor the trigger-download branch fires: the trigger flag is kept
