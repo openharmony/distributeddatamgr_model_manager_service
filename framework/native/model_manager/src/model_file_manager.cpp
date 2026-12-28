@@ -1174,6 +1174,16 @@ int32_t ModelFileManager::DownloadByCaller(const ModelDownloadInfo &info, int32_
 
 int32_t ModelFileManager::DownloadByAuth(const ModelDownloadInfo &info, DownloadAuthResult authResult)
 {
+    // Validate the model name before branching so both a denial and an
+    // authorization reject the same invalid input with E_INVALID_PARAM: an empty
+    // name would otherwise reach RemoveAuthFile as "//.auth", and a name
+    // containing '/' or '\0' would make RemoveAuthFile fail and have its error
+    // swallowed as a denial.
+    if (info.GetName().empty() || info.GetName().find('/') != std::string::npos ||
+        info.GetName().find('\0') != std::string::npos) {
+        MMS_LOGE("DownloadByAuth failed: invalid model name");
+        return static_cast<int32_t>(MMSError::E_INVALID_PARAM);
+    }
     // The result comes from the integrating business's own dialog, so there is
     // no pending request in ModelAuthManager and nothing is reported back for
     // an agreement: the business already knows the result it passed in.
@@ -1199,17 +1209,12 @@ int32_t ModelFileManager::DownloadByAuth(const ModelDownloadInfo &info, Download
     }
 
     if (authResult == DownloadAuthResult::AUTHORIZED) {
-        // Never persist a consent for a model the service cannot serve: an empty
-        // or unregistered name would leave an auth file and a cache entry
-        // behind, and a model registered under that name later would find the
-        // stale consent and skip the authorization dialog. The state, version,
-        // network and disk checks still run after the consent is recorded, so a
-        // consent for a supported model survives a download that cannot start
-        // right now.
-        if (info.GetName().empty()) {
-            MMS_LOGE("DownloadByAuth failed: modelName is empty");
-            return static_cast<int32_t>(MMSError::E_INVALID_PARAM);
-        }
+        // Never persist a consent for a model the service cannot serve: an
+        // unregistered name would leave an auth file and a cache entry behind,
+        // and a model registered under that name later would find the stale
+        // consent and skip the authorization dialog. The state, version, network
+        // and disk checks still run after the consent is recorded, so a consent
+        // for a supported model survives a download that cannot start right now.
         ModelConfig romConfig;
         if (!ModelConfigManager::GetInstance().IsModelSupported(info.GetName(), romConfig)) {
             MMS_LOGE("DownloadByAuth failed: model not supported, model: %{public}s", info.GetName().c_str());
@@ -1237,6 +1242,14 @@ int32_t ModelFileManager::DownloadByAuth(const ModelDownloadInfo &info, Download
 
 int32_t ModelFileManager::DownloadModelWithAuth(const ModelDownloadInfo &info, DownloadAuthResult authResult)
 {
+    // Only AUTHORIZED and AUTHORIZED_WLAN are valid here; any other value must
+    // not fall through to the WLAN-only branch below and start a download on a
+    // denial.
+    if (authResult != DownloadAuthResult::AUTHORIZED && authResult != DownloadAuthResult::AUTHORIZED_WLAN) {
+        MMS_LOGE("DownloadModelWithAuth failed: invalid authResult=%{public}d, model: %{public}s",
+            static_cast<int32_t>(authResult), info.GetName().c_str());
+        return static_cast<int32_t>(MMSError::E_INVALID_PARAM);
+    }
     std::lock_guard<std::recursive_mutex> lock(mutex_);
     ModelStatus currentStatus;
     ModelConfig romConfig;

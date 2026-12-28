@@ -36,9 +36,6 @@ public:
     int32_t Init();
     void Deinit();
     int32_t CheckModelNeedUpdate(ModelDownloadInfo &info, bool &needUpdate);
-    // Shared body of CheckModelNeedUpdate. Caller must hold mutex_. The network
-    // gate follows romConfig.network.
-    int32_t CheckModelNeedUpdateWithConfig(ModelConfig &romConfig, ModelDownloadInfo &info, bool &needUpdate);
     // Checks the model state, version, network and disk space synchronously and
     // returns the error code; only the download task itself is asynchronous.
     int32_t DownloadModel(const ModelDownloadInfo &info);
@@ -156,6 +153,9 @@ private:
     // Caller must hold mutex_; romConfig.network decides the download network.
     int32_t StartDownloadOrResume(const ModelDownloadInfo &info, ModelConfig &romConfig,
                                   ModelStatus currentStatus, bool skipAuth);
+    // Shared body of CheckModelNeedUpdate. Caller must hold mutex_. The network
+    // gate follows romConfig.network.
+    int32_t CheckModelNeedUpdateWithConfig(ModelConfig &romConfig, ModelDownloadInfo &info, bool &needUpdate);
     // Shared tail of DownloadModelInner / DownloadModelWithAuth: resolves the
     // target version and paths from romConfig, checks the disk space, then
     // starts or resumes.

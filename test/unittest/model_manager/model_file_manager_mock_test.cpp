@@ -630,6 +630,59 @@ HWTEST_F(ModelFileManagerMockTest, DownloadByAuth_Authorized_EmptyName_NoGrant_0
 }
 
 /**
+ * @tc.name: DownloadByAuth_Denied_EmptyName_InvalidParam_001
+ * @tc.desc: DENIED with an empty model name is rejected with E_INVALID_PARAM and never reaches
+ *           RemoveAuthFile
+ * @tc.type: FUNC
+ */
+HWTEST_F(ModelFileManagerMockTest, DownloadByAuth_Denied_EmptyName_InvalidParam_001, TestSize.Level1)
+{
+    EXPECT_CALL(*dlMock_, Download(_)).Times(0);
+    EXPECT_CALL(*dlMock_, Resume(_)).Times(0);
+
+    ModelDownloadInfo info("");
+    EXPECT_EQ(manager_->DownloadByAuth(info, DownloadAuthResult::DENIED),
+        static_cast<int32_t>(MMSError::E_INVALID_PARAM));
+    EXPECT_EQ(MmsAuthStub::Get().removeAuthCalls, 0u);
+}
+
+/**
+ * @tc.name: DownloadByAuth_Denied_IllegalName_InvalidParam_001
+ * @tc.desc: DENIED with a model name containing '/' is rejected with E_INVALID_PARAM instead of
+ *           swallowing the RemoveAuthFile path error
+ * @tc.type: FUNC
+ */
+HWTEST_F(ModelFileManagerMockTest, DownloadByAuth_Denied_IllegalName_InvalidParam_001, TestSize.Level1)
+{
+    EXPECT_CALL(*dlMock_, Download(_)).Times(0);
+    EXPECT_CALL(*dlMock_, Resume(_)).Times(0);
+
+    ModelDownloadInfo info("bad/name");
+    EXPECT_EQ(manager_->DownloadByAuth(info, DownloadAuthResult::DENIED),
+        static_cast<int32_t>(MMSError::E_INVALID_PARAM));
+    EXPECT_EQ(MmsAuthStub::Get().removeAuthCalls, 0u);
+}
+
+/**
+ * @tc.name: DownloadModelWithAuth_InvalidAuthResult_InvalidParam_001
+ * @tc.desc: DownloadModelWithAuth rejects DENIED and values outside the enum with E_INVALID_PARAM
+ *           before touching any download state
+ * @tc.type: FUNC
+ */
+HWTEST_F(ModelFileManagerMockTest, DownloadModelWithAuth_InvalidAuthResult_InvalidParam_001, TestSize.Level1)
+{
+    EXPECT_CALL(*CommonUtilsMock::GetInstance(), CheckNetworkState(_)).Times(0);
+    EXPECT_CALL(*dlMock_, Download(_)).Times(0);
+    EXPECT_CALL(*dlMock_, Resume(_)).Times(0);
+
+    ModelDownloadInfo info(TEST_MODEL);
+    EXPECT_EQ(manager_->DownloadModelWithAuth(info, DownloadAuthResult::DENIED),
+        static_cast<int32_t>(MMSError::E_INVALID_PARAM));
+    EXPECT_EQ(manager_->DownloadModelWithAuth(info, static_cast<DownloadAuthResult>(5)),
+        static_cast<int32_t>(MMSError::E_INVALID_PARAM));
+}
+
+/**
  * @tc.name: DownloadByAuth_AuthorizedWlan_InFlightTask_AppliesPolicy_001
  * @tc.desc: a model that is already downloading keeps running, and the network policy of the
  *           registered task is updated to the one the new consent carries
