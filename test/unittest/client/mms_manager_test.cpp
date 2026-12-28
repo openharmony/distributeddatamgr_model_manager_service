@@ -18,6 +18,8 @@
 #include <memory>
 #include <vector>
 #include <atomic>
+#include <chrono>
+#include <thread>
 #include "mms_manager.h"
 #include "mms_error_code.h"
 #include "mms_logger.h"
@@ -242,20 +244,20 @@ HWTEST_F(MMSManagerTest, MMSManager_ResumeDownloadingTask_NoDownload, TestSize.L
 }
 
 /**
- * @tc.name: MMSManager_AuthDownload_NotResumed
- * @tc.desc: a download started by DownloadByAuth is never flagged for the SDK resume and is
- *           skipped by both resume paths.
+ * @tc.name: MMSManager_AuthDownload_ResumedWithCachedAuthResult
+ * @tc.desc: a download started by DownloadByAuth takes part in the SDK resume like any other
+ *           download, keeps its cached auth result and stops after MAX_RESUME_COUNT attempts.
  * @tc.type: FUNC
  */
-HWTEST_F(MMSManagerTest, MMSManager_AuthDownload_NotResumed, TestSize.Level1)
+HWTEST_F(MMSManagerTest, MMSManager_AuthDownload_ResumedWithCachedAuthResult, TestSize.Level1)
 {
     MMSManager& manager = MMSManager::GetInstance();
     manager.mmsProxy_ = nullptr;
     manager.downloadInfo_.clear();
     ModelDownloadInfo modelInfo = CreateModelDownloadInfo("test_model_auth_download");
-    manager.SetModelIsAuthDownload(modelInfo, true);
+    manager.SetModelIsAuthDownload(modelInfo, true, DownloadAuthResult::AUTHORIZED_WLAN);
 
-    // A DOWNLOADING notification would raise the recover flag for any other download.
+    // A DOWNLOADING notification raises the recover flag for the auth download as well.
     manager.SetModelIsTriggerDownload(modelInfo, true);
     manager.ResumeDownloadingTask();
     manager.ResumeTriggerDownloads("test");
@@ -263,12 +265,52 @@ HWTEST_F(MMSManagerTest, MMSManager_AuthDownload_NotResumed, TestSize.Level1)
     auto it = manager.downloadInfo_.find("test_model_auth_download");
     ASSERT_NE(it, manager.downloadInfo_.end());
     EXPECT_TRUE(it->second.isAuthDownload);
-    EXPECT_FALSE(it->second.isTriggerDownload);
-    EXPECT_EQ(it->second.resumeCount, 0);
+    EXPECT_EQ(it->second.authResult, DownloadAuthResult::AUTHORIZED_WLAN);
+    EXPECT_TRUE(it->second.isTriggerDownload);
+    EXPECT_EQ(it->second.resumeCount, 1);
+
+    // The service-restart resume counts like the one of a config-driven download and stops at 3.
+    manager.ResumeDownloadingTask();
+    manager.ResumeDownloadingTask();
+    manager.ResumeDownloadingTask();
+    EXPECT_EQ(it->second.resumeCount, 3);
 
     // A later config-driven download takes the model over again.
     manager.SetModelIsAuthDownload(modelInfo, false);
     EXPECT_FALSE(it->second.isAuthDownload);
+    EXPECT_EQ(it->second.authResult, DownloadAuthResult::DENIED);
+    manager.downloadInfo_.clear();
+}
+
+/**
+ * @tc.name: MMSManager_StoppedByBusiness_NotResumed
+ * @tc.desc: a download the business paused or cancelled is skipped by both resume paths, and a
+ *           status notification does not flag it for the resume again.
+ * @tc.type: FUNC
+ */
+HWTEST_F(MMSManagerTest, MMSManager_StoppedByBusiness_NotResumed, TestSize.Level1)
+{
+    MMSManager& manager = MMSManager::GetInstance();
+    manager.mmsProxy_ = nullptr;
+    manager.downloadInfo_.clear();
+    ModelDownloadInfo modelInfo = CreateModelDownloadInfo("test_model_stopped");
+    manager.SetModelIsTriggerDownload(modelInfo, true);
+    manager.SetModelIsStoppedByBusiness(modelInfo, true);
+
+    // A late DOWNLOADING notification.
+    manager.SetModelIsTriggerDownload(modelInfo, true);
+    manager.ResumeDownloadingTask();
+    manager.ResumeTriggerDownloads("test");
+
+    auto it = manager.downloadInfo_.find("test_model_stopped");
+    ASSERT_NE(it, manager.downloadInfo_.end());
+    EXPECT_TRUE(it->second.isStoppedByBusiness);
+    EXPECT_FALSE(it->second.isTriggerDownload);
+    EXPECT_EQ(it->second.resumeCount, 0);
+
+    // A new download started by the business clears the mark.
+    manager.SetModelIsAuthDownload(modelInfo, false);
+    EXPECT_FALSE(it->second.isStoppedByBusiness);
     manager.downloadInfo_.clear();
 }
 
@@ -442,7 +484,9 @@ public:
     }
     ErrCode Download(const ModelDownloadInfo &modelInfo) override
     {
-        (void)modelInfo;
+        if (modelInfo.GetName() == trackedName_) {
+            trackedDownloadCalls_++;
+        }
         return 0;
     }
     ErrCode DownloadByCaller(const ModelDownloadInfo &modelInfo, int32_t callerPid,
@@ -470,8 +514,10 @@ public:
     }
     ErrCode DownloadByAuth(const ModelDownloadInfo &modelInfo, int32_t authResult) override
     {
-        (void)modelInfo;
-        (void)authResult;
+        if (modelInfo.GetName() == trackedName_) {
+            trackedAuthCalls_++;
+            trackedAuthResult_ = authResult;
+        }
         return 0;
     }
     ErrCode ReportModelUsage(const std::string &modelName) override
@@ -511,6 +557,21 @@ public:
 
 private:
     sptr<IRemoteObject> object_;
+
+public:
+    // Counts only the calls for trackedName_: resume tasks started by other
+    // tests may reach this proxy later and must not be counted.
+    void Track(const std::string &name)
+    {
+        trackedName_ = name;
+    }
+
+    std::atomic<uint32_t> trackedDownloadCalls_ { 0 };
+    std::atomic<uint32_t> trackedAuthCalls_ { 0 };
+    std::atomic<int32_t> trackedAuthResult_ { -1 };
+
+private:
+    std::string trackedName_;
 };
 
 sptr<IRemoteObject> MakeTestRemoteObject()
@@ -518,6 +579,66 @@ sptr<IRemoteObject> MakeTestRemoteObject()
     return sptr<IPCObjectStub>::MakeSptr(u"mms_manager_test_stub");
 }
 } // namespace
+
+/**
+ * @tc.name: MMSManager_ResumeDownloadingTask_AuthDownloadRoute
+ * @tc.desc: the service-restart resume re-triggers a DownloadByAuth download through DownloadByAuth
+ *           with the cached auth result, not through Download.
+ * @tc.type: FUNC
+ */
+HWTEST_F(MMSManagerTest, MMSManager_ResumeDownloadingTask_AuthDownloadRoute, TestSize.Level1)
+{
+    MMSManager& manager = MMSManager::GetInstance();
+    manager.downloadInfo_.clear();
+    sptr<IRemoteObject> obj = MakeTestRemoteObject();
+    sptr<TestMmsProxy> proxy = new TestMmsProxy(obj);
+    const std::string modelName = "test_model_auth_route";
+    proxy->Track(modelName);
+    manager.mmsProxy_ = proxy;
+    ModelDownloadInfo modelInfo = CreateModelDownloadInfo(modelName);
+    manager.SetModelIsAuthDownload(modelInfo, true, DownloadAuthResult::AUTHORIZED);
+    manager.SetModelIsTriggerDownload(modelInfo, true);
+
+    manager.ResumeDownloadingTask();
+    // The resume request is sent from a short timer task.
+    for (int32_t i = 0; i < 200 && proxy->trackedAuthCalls_.load() == 0; i++) {
+        std::this_thread::sleep_for(std::chrono::milliseconds(10));
+    }
+
+    EXPECT_EQ(proxy->trackedAuthCalls_.load(), 1u);
+    EXPECT_EQ(proxy->trackedDownloadCalls_.load(), 0u);
+    EXPECT_EQ(proxy->trackedAuthResult_.load(), static_cast<int32_t>(DownloadAuthResult::AUTHORIZED));
+    manager.mmsProxy_ = nullptr;
+    manager.downloadInfo_.clear();
+}
+
+/**
+ * @tc.name: MMSManager_ResumeDownloadingTask_NonAuthDownloadRoute
+ * @tc.desc: the service-restart resume re-triggers a config-driven download through Download.
+ * @tc.type: FUNC
+ */
+HWTEST_F(MMSManagerTest, MMSManager_ResumeDownloadingTask_NonAuthDownloadRoute, TestSize.Level1)
+{
+    MMSManager& manager = MMSManager::GetInstance();
+    manager.downloadInfo_.clear();
+    sptr<IRemoteObject> obj = MakeTestRemoteObject();
+    sptr<TestMmsProxy> proxy = new TestMmsProxy(obj);
+    const std::string modelName = "test_model_plain_route";
+    proxy->Track(modelName);
+    manager.mmsProxy_ = proxy;
+    ModelDownloadInfo modelInfo = CreateModelDownloadInfo(modelName);
+    manager.SetModelIsTriggerDownload(modelInfo, true);
+
+    manager.ResumeDownloadingTask();
+    for (int32_t i = 0; i < 200 && proxy->trackedDownloadCalls_.load() == 0; i++) {
+        std::this_thread::sleep_for(std::chrono::milliseconds(10));
+    }
+
+    EXPECT_EQ(proxy->trackedDownloadCalls_.load(), 1u);
+    EXPECT_EQ(proxy->trackedAuthCalls_.load(), 0u);
+    manager.mmsProxy_ = nullptr;
+    manager.downloadInfo_.clear();
+}
 
 /**
  * @tc.name: MMSManager_ResetMmsProxy_MatchWithCallback

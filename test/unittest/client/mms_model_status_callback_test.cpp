@@ -279,19 +279,19 @@ HWTEST_F(MmsModelStatusCallbackTest, MmsModelStatusCallback_OnModelStatusChanged
 }
 
 /**
- * @tc.name: MmsModelStatusCallback_OnModelStatusChanged_AuthDownloadNotResumed
- * @tc.desc: OnModelStatusChanged does not raise the SDK recover flag for a DOWNLOADING
- *           notification when the model was downloaded through DownloadByAuth.
+ * @tc.name: MmsModelStatusCallback_OnModelStatusChanged_AuthDownloadFlaggedForResume
+ * @tc.desc: OnModelStatusChanged raises the SDK recover flag for a DOWNLOADING notification of a
+ *           model downloaded through DownloadByAuth; the cached auth result is kept.
  * @tc.type: FUNC
  */
-HWTEST_F(MmsModelStatusCallbackTest, MmsModelStatusCallback_OnModelStatusChanged_AuthDownloadNotResumed,
+HWTEST_F(MmsModelStatusCallbackTest, MmsModelStatusCallback_OnModelStatusChanged_AuthDownloadFlaggedForResume,
     TestSize.Level1)
 {
     MMSManager &manager = MMSManager::GetInstance();
     manager.downloadInfo_.erase("test_model");
     ModelDownloadInfo info("test_model");
     info.SetStatus(ModelStatus::DOWNLOADING);
-    manager.SetModelIsAuthDownload(info, true);
+    manager.SetModelIsAuthDownload(info, true, DownloadAuthResult::AUTHORIZED_WLAN);
     MmsModelStatusCallback callback;
     sptr<MockModelStatusCallback> mockCallback = new MockModelStatusCallback();
     EXPECT_CALL(*mockCallback, OnModelStatusChanged).WillOnce(testing::Return(ERR_OK));
@@ -303,6 +303,36 @@ HWTEST_F(MmsModelStatusCallbackTest, MmsModelStatusCallback_OnModelStatusChanged
     auto it = manager.downloadInfo_.find("test_model");
     ASSERT_NE(it, manager.downloadInfo_.end());
     EXPECT_TRUE(it->second.isAuthDownload);
+    EXPECT_EQ(it->second.authResult, DownloadAuthResult::AUTHORIZED_WLAN);
+    EXPECT_TRUE(it->second.isTriggerDownload);
+    manager.downloadInfo_.erase("test_model");
+}
+
+/**
+ * @tc.name: MmsModelStatusCallback_OnModelStatusChanged_StoppedByBusinessNotFlagged
+ * @tc.desc: OnModelStatusChanged does not raise the SDK recover flag for a DOWNLOADING
+ *           notification when the business paused or cancelled the download.
+ * @tc.type: FUNC
+ */
+HWTEST_F(MmsModelStatusCallbackTest, MmsModelStatusCallback_OnModelStatusChanged_StoppedByBusinessNotFlagged,
+    TestSize.Level1)
+{
+    MMSManager &manager = MMSManager::GetInstance();
+    manager.downloadInfo_.erase("test_model");
+    ModelDownloadInfo info("test_model");
+    info.SetStatus(ModelStatus::DOWNLOADING);
+    manager.SetModelIsStoppedByBusiness(info, true);
+    MmsModelStatusCallback callback;
+    sptr<MockModelStatusCallback> mockCallback = new MockModelStatusCallback();
+    EXPECT_CALL(*mockCallback, OnModelStatusChanged).WillOnce(testing::Return(ERR_OK));
+    callback.RegisterCallback("test_model", mockCallback);
+
+    int32_t ret = callback.OnModelStatusChanged(static_cast<int32_t>(MMSError::E_OK), info);
+    EXPECT_EQ(ret, static_cast<int32_t>(MMSError::E_OK));
+
+    auto it = manager.downloadInfo_.find("test_model");
+    ASSERT_NE(it, manager.downloadInfo_.end());
+    EXPECT_TRUE(it->second.isStoppedByBusiness);
     EXPECT_FALSE(it->second.isTriggerDownload);
     manager.downloadInfo_.erase("test_model");
 }

@@ -37,11 +37,16 @@ struct ClientModelInfo {
     int32_t userId = ERROR_USERID;
     uint8_t resumeCount;
     ModelDownloadInfo modelInfo;
-    // Set when the download was started by DownloadByAuth. Such a download is
-    // never resumed by the SDK: its consent lives in the service memory only,
-    // so re-triggering it through Download after a service restart would start
-    // a different, config-driven download.
+    // Set when the download was started by DownloadByAuth. The SDK resume
+    // then re-sends the cached auth result through DownloadByAuth instead of
+    // starting a config-driven download: the consent lives in the service
+    // memory only and is gone after a service restart.
     bool isAuthDownload = false;
+    DownloadAuthResult authResult = DownloadAuthResult::DENIED;
+    // Set when the business paused or cancelled the download. Such a download
+    // is never resumed by the SDK, even if a status notification that arrives
+    // later would raise the recover flag again.
+    bool isStoppedByBusiness = false;
 };
 class MMSManager {
 public:
@@ -53,9 +58,14 @@ public:
     void OnRemoteSvrDied(const wptr<IRemoteObject> &remote);
     void SetDeathCallback(const OnServerDeathCallback &callback);
     void SetModelIsTriggerDownload(const ModelDownloadInfo &info, bool triggerDownload);
-    // Marks or unmarks the model as downloaded through DownloadByAuth. While
-    // marked, the model is not flagged for the SDK auto-resume.
-    void SetModelIsAuthDownload(const ModelDownloadInfo &info, bool isAuthDownload);
+    // Marks the model as downloaded through DownloadByAuth and caches the auth
+    // result, so that the SDK resume re-sends it. Passing false drops the mark
+    // (the download is now config-driven). Either call clears the stopped mark.
+    void SetModelIsAuthDownload(const ModelDownloadInfo &info, bool isAuthDownload,
+                                DownloadAuthResult authResult = DownloadAuthResult::DENIED);
+    // Records that the business paused or cancelled the download. While it is
+    // set the model is not flagged for the SDK resume.
+    void SetModelIsStoppedByBusiness(const ModelDownloadInfo &info, bool isStopped);
     void ProcessSwitched();
     void ClearDeathCallback();
     bool IsDestroying() const;
@@ -74,6 +84,11 @@ private:
     void CommEventCallback(const MmsCommonEvent &event);
     void ResumeTriggerDownloads(const std::string &reason);
     void ProcessNetworkConnected();
+    // Re-triggers one download for the SDK resume: through DownloadByAuth with
+    // the cached auth result when the download was started that way, through
+    // Download otherwise.
+    static int32_t ResumeDownload(const ModelDownloadInfo &modelInfo, bool isAuthDownload,
+                                  DownloadAuthResult authResult);
 
     class MMSRecipient : public IRemoteObject::DeathRecipient {
     public:

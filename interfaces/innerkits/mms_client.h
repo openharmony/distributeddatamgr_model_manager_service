@@ -20,6 +20,7 @@
 #include <map>
 #include <mutex>
 #include <thread>
+#include <unordered_set>
 
 #include "mms_model_status_callback.h"
 #include "imodel_manager_service.h"
@@ -61,9 +62,17 @@ private:
     MMSClient(MMSClient &&) = delete;
     MMSClient &operator=(MMSClient &&) = delete;
     int32_t RegisterSdkCallback(const ModelDownloadInfo &info, sptr<IModelManagerService> proxy);
+    // Checks every registered model for updates and restarts the 12-hour timer.
+    void RunUpdateChecker();
+    // Records the model as registered and starts the 12-hour update check
+    // timer when it is not running.
+    void StartAutoCheckUpdate(const std::string &modelName);
 
     std::mutex mutex_;
     sptr<MmsModelStatusCallback> mmsModelCallback_;
+    // Models with a registered status callback; the auto check covers them.
+    std::unordered_set<std::string> registeredModels_;
+    bool isAutoCheckRunning_ = false;
 };
 }  // namespace ModelManagerService
 }  // namespace OHOS
