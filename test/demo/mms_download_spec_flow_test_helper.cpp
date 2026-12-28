@@ -137,6 +137,23 @@ std::string PartPath(const std::string &model)
     return std::string(SERVICE_BOX_PATH) + "/models/" + model + ".zip.part";
 }
 
+int StoredStatus(const std::string &model)
+{
+    const std::string text =
+        ReadTextFile(std::string(SERVICE_BOX_PATH) + "/preference_xml/" + STATUS_FILE_NAME);
+    const std::string open = "<int key=\"" + model + "\" value=\"";
+    const size_t at = text.find(open);
+    if (at == std::string::npos) {
+        return -1;
+    }
+    const size_t begin = at + open.size();
+    const size_t end = text.find('"', begin);
+    if (end == std::string::npos || end == begin) {
+        return -1;
+    }
+    return atoi(text.substr(begin, end - begin).c_str());
+}
+
 std::string ZipPath(const std::string &model)
 {
     return std::string(SERVICE_BOX_PATH) + "/models/" + model + ".zip";

@@ -629,12 +629,103 @@ HWTEST_F(MmsDownloadSpecFlowTest, A_ParkedTask_ResumedByRepeatedDownloadAfterWif
     RunParkedTaskExplicitRequest("Download");
 }
 
+// A AC-1.1 (admission): every model is DOWNLOADING at the same time before
+// any of them settles. The service records DOWNLOADING when it starts a
+// task, before the adapter sets up the connection, so three started tasks
+// are seen whatever the size of the packages. A task that had to wait for
+// a free slot keeps its previous status until a running task settles; that
+// is what this check reports.
+void CheckAllInFlight(const std::vector<std::string> &models)
+{
+    std::string line;
+    std::string printed;
+    const auto deadline = std::chrono::steady_clock::now() + std::chrono::milliseconds(IN_FLIGHT_SEEN_WAIT_MS);
+    while (std::chrono::steady_clock::now() < deadline) {
+        std::vector<int> statuses;
+        line.clear();
+        for (const std::string &model : models) {
+            statuses.push_back(StoredStatus(model));
+            line += " " + model + "=" + std::to_string(statuses.back());
+        }
+        if (line != printed) {
+            printf("[flow-spec] stored status after the requests:%s\n", line.c_str());
+            printed = line;
+        }
+        size_t downloading = 0;
+        for (const int status : statuses) {
+            // A model without a started task: no record, or a status from
+            // before the request.
+            const bool notStarted = status == -1 || status == static_cast<int>(ModelStatus::UNKNOWN) ||
+                status == static_cast<int>(ModelStatus::UNDOWNLOADED) ||
+                status == static_cast<int>(ModelStatus::NEED_UPDATE);
+            if (status == static_cast<int>(ModelStatus::DOWNLOADING)) {
+                ++downloading;
+            } else if (!notStarted) {
+                FAIL() << "a model left status " << status << " before every task was in flight"
+                       << line << ": a task waited for a free slot";
+            }
+        }
+        if (downloading == models.size()) {
+            return;
+        }
+        std::this_thread::sleep_for(std::chrono::milliseconds(IN_FLIGHT_POLL_MS));
+    }
+    FAIL() << "not every task was in flight within " << IN_FLIGHT_SEEN_WAIT_MS << " ms" << line
+           << ": a task waited for a free slot";
+}
+
+// A AC-1.1 (transfer): the transfers are not run one after another. The
+// adapter sets up the connections of concurrent requests one after another
+// (DNS, TCP, TLS; see mms_curl_setup_guard.h), so a transfer begins about
+// one connection setup after the transfer before it, and a package smaller
+// than that setup is completely transferred before the next one begins.
+// An overlap is therefore demanded only of a transfer that lasted longer
+// than the first transfer took to start: that start lies two connection
+// setups (version query, package) after the requests, so a longer transfer
+// is still running when the next connection is set up.
+void CheckTransfersOverlap(const std::vector<std::string> &models, const FlightObservation &observation)
+{
+    for (size_t i = 0; i < models.size(); ++i) {
+        if (observation.firstGrowthMs[i] < 0 || observation.finishedMs[i] < 0) {
+            return;  // reported by the caller
+        }
+    }
+    std::vector<size_t> order(models.size());
+    for (size_t i = 0; i < order.size(); ++i) {
+        order[i] = i;
+    }
+    std::sort(order.begin(), order.end(), [&observation](size_t a, size_t b) {
+        return observation.firstGrowthMs[a] < observation.firstGrowthMs[b];
+    });
+    for (size_t k = 1; k < order.size(); ++k) {
+        const size_t before = order[k - 1];
+        const size_t after = order[k];
+        if (observation.firstGrowthMs[after] < observation.finishedMs[before]) {
+            printf("[flow-spec] %s and %s transferred at the same time\n", models[before].c_str(),
+                models[after].c_str());
+            return;
+        }
+    }
+    const long long firstStartMs = observation.firstGrowthMs[order[0]];
+    for (size_t k = 1; k < order.size(); ++k) {
+        const size_t before = order[k - 1];
+        const long long durationMs = observation.finishedMs[before] - observation.firstGrowthMs[before];
+        if (durationMs > firstStartMs + PART_SAMPLE_MS) {
+            FAIL() << models[before] << " transferred for " << durationMs <<
+                " ms without any other model transferring at the same time: the transfers ran one after another";
+        }
+    }
+    printf("[flow-spec] no two models transferred at the same time; every package was transferred within the"
+        " time of one connection setup, so the overlap of the transfers cannot be observed with these"
+        " packages\n");
+}
+
 // A AC-1.1 (state and network side): three models submitted while idle are
-// in flight at the same time: their part files grow in the same sampling
-// window and each of them starts before any of them finishes. The service
-// sets the DOWNLOADING state when it launches a task (service log "Starting
-// download for model"); whether that state is also pushed to the callbacks
-// before the end of a fresh download is the subject of
+// in flight at the same time: every model is DOWNLOADING before any of them
+// settles (read from the status file of the service right after the
+// requests, see CheckAllInFlight), and the transfers are not run one after
+// another (see CheckTransfersOverlap). Whether DOWNLOADING is also pushed
+// to the callbacks before the end of a fresh download is the subject of
 // A_Concurrency_DownloadingObservableByCallbacks. Needs three distinct cloud
 // models.
 HWTEST_F(MmsDownloadSpecFlowTest, A_Concurrency_ThreeModelsInFlight, TestSize.Level1)
@@ -659,6 +750,7 @@ HWTEST_F(MmsDownloadSpecFlowTest, A_Concurrency_ThreeModelsInFlight, TestSize.Le
     for (const std::string &model : models) {
         ASSERT_EQ(ErrorOf("Download " + model, MMSClient::GetInstance().Download(MakeInfo(model))), E_OK_VALUE);
     }
+    CheckAllInFlight(models);
     SpecEvent readyEvent;
     const ReadyEnd readyEnd = WaitAllReady(guard, models, readyEvent);
     if (readyEnd == ReadyEnd::CLOUD_REFUSED) {
@@ -674,11 +766,7 @@ HWTEST_F(MmsDownloadSpecFlowTest, A_Concurrency_ThreeModelsInFlight, TestSize.Le
         EXPECT_GE(observation.finishedMs[i], 0) << models[i] << " did not finish";
     }
     ASSERT_GE(observation.firstFinishedMs, 0);
-    EXPECT_EQ(observation.maxInFlight, IN_FLIGHT_LIMIT) << "the models did not all transfer at the same time";
-    for (size_t i = 0; i < models.size(); ++i) {
-        EXPECT_LT(observation.firstGrowthMs[i], observation.firstFinishedMs) << models[i] <<
-            " started only after another model finished";
-    }
+    CheckTransfersOverlap(models, observation);
     for (const std::string &model : models) {
         ASSERT_EQ(ErrorOf("GetInstallInfo", MMSClient::GetInstance().GetInstallInfo(model, info)), E_OK_VALUE);
         EXPECT_EQ(info.GetStatus(), ModelStatus::READY) << model;

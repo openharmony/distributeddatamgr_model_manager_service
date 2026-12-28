@@ -72,6 +72,11 @@ constexpr int32_t DOWNLOAD_TIMEOUT_SECONDS = 180;
 constexpr int32_t SHARED_LINK_TIMEOUT_SECONDS = 360;
 // At most this many transfers run at the same time (change A, BR-1).
 constexpr size_t IN_FLIGHT_LIMIT = 3;
+// A AC-1.1: how often, and for how long, the stored status of the three
+// models is read after their download requests, until all three are
+// DOWNLOADING.
+constexpr int32_t IN_FLIGHT_POLL_MS = 50;
+constexpr int32_t IN_FLIGHT_SEEN_WAIT_MS = 5000;
 // The five-model cases (three in flight, two waiting): number of models and
 // positions of the two waiting tasks.
 constexpr size_t FIVE_TASK_MODEL_COUNT = IN_FLIGHT_LIMIT + 2;
@@ -315,6 +320,12 @@ long long FileSize(const std::string &path);
 std::string InstallListPath();
 
 std::string PartPath(const std::string &model);
+
+// Status of the model as the service keeps it in its status file (-1 when
+// the model has no record there): the value of its <int key="<model>"
+// value="n"/> element. The service writes the file before it answers the
+// request that changed the status.
+int StoredStatus(const std::string &model);
 
 std::string ZipPath(const std::string &model);
 
