@@ -661,8 +661,8 @@ void CheckAllInFlight(const std::vector<std::string> &models)
             if (status == static_cast<int>(ModelStatus::DOWNLOADING)) {
                 ++downloading;
             } else if (!notStarted) {
-                FAIL() << "a model left status " << status << " before every task was in flight"
-                       << line << ": a task waited for a free slot";
+                FAIL() << "a model left status " << status << " before every task was in flight" <<
+                    line << ": a task waited for a free slot";
             }
         }
         if (downloading == models.size()) {
@@ -670,8 +670,8 @@ void CheckAllInFlight(const std::vector<std::string> &models)
         }
         std::this_thread::sleep_for(std::chrono::milliseconds(IN_FLIGHT_POLL_MS));
     }
-    FAIL() << "not every task was in flight within " << IN_FLIGHT_SEEN_WAIT_MS << " ms" << line
-           << ": a task waited for a free slot";
+    FAIL() << "not every task was in flight within " << IN_FLIGHT_SEEN_WAIT_MS << " ms" << line <<
+        ": a task waited for a free slot";
 }
 
 // A AC-1.1 (transfer): the transfers are not run one after another. The

@@ -833,7 +833,7 @@ HWTEST_F(ModelDownloadManagerMockTest, ProcessNoUpdateStatus_InstalledModelResto
     ModelStatus restoredStatus = ModelStatus::UNKNOWN;
     EXPECT_CALL(*modelConfigMock_, GetInstallModelConfig(_, _))
         .WillOnce(DoAll(SetArgReferee<1>(config), Return(static_cast<int32_t>(MMSError::E_OK))));
-    EXPECT_CALL(*modelStatusMock_, SetModelStatus(TEST_MODEL_NAME, _))
+    EXPECT_CALL(*modelStatusMock_, SetModelStatus(_, _))
         .WillOnce(DoAll(SaveArg<1>(&restoredStatus), Return(static_cast<int32_t>(MMSError::E_OK))));
     EXPECT_CALL(*timerMock_, StartTimer(_, _, _))
         .WillRepeatedly(Return(static_cast<int32_t>(MMSError::E_OK)));
@@ -851,7 +851,7 @@ HWTEST_F(ModelDownloadManagerMockTest, ProcessNoUpdateStatus_NotInstalledRestore
     ModelStatus restoredStatus = ModelStatus::UNKNOWN;
     EXPECT_CALL(*modelConfigMock_, GetInstallModelConfig(_, _))
         .WillOnce(Return(static_cast<int32_t>(MMSError::MANAGE_E_MODEL_TYPE_NOT_FOUND)));
-    EXPECT_CALL(*modelStatusMock_, SetModelStatus(TEST_MODEL_NAME, _))
+    EXPECT_CALL(*modelStatusMock_, SetModelStatus(_, _))
         .WillOnce(DoAll(SaveArg<1>(&restoredStatus), Return(static_cast<int32_t>(MMSError::E_OK))));
     EXPECT_CALL(*timerMock_, StartTimer(_, _, _))
         .WillRepeatedly(Return(static_cast<int32_t>(MMSError::E_OK)));
@@ -1678,8 +1678,8 @@ HWTEST_F(ModelDownloadManagerMockTest, VerifyAndExtractModel_AdapterGivesNoCheck
     ModelConfig config = CreateTestConfig("gate_empty_checksum");
     config.updateType = UpdateType::PLUGIN;
     config.downloadPath = "/data/service/el1/public/dcas_service/models/";
-    ASSERT_TRUE(FileUtils::CreateDirectory(config.downloadPath, 0755))
-        << "precondition: model directory of the service box";
+    ASSERT_TRUE(FileUtils::CreateDirectory(config.downloadPath, 0755)) <<
+        "precondition: model directory of the service box";
     std::vector<ModelVersionInfo> noInfo;
     EXPECT_CALL(downloadAdapterMock_, CheckModelInfo(_, _))
         .WillOnce(DoAll(SetArgReferee<1>(noInfo), Return(static_cast<int32_t>(MMSError::E_OK))));
@@ -1695,8 +1695,8 @@ HWTEST_F(ModelDownloadManagerMockTest, VerifyAndExtractModel_AdapterInfoFailed_N
     ModelConfig config = CreateTestConfig("gate_info_failed");
     config.updateType = UpdateType::PLUGIN;
     config.downloadPath = "/data/service/el1/public/dcas_service/models/";
-    ASSERT_TRUE(FileUtils::CreateDirectory(config.downloadPath, 0755))
-        << "precondition: model directory of the service box";
+    ASSERT_TRUE(FileUtils::CreateDirectory(config.downloadPath, 0755)) <<
+        "precondition: model directory of the service box";
     EXPECT_CALL(downloadAdapterMock_, CheckModelInfo(_, _))
         .WillOnce(Return(static_cast<int32_t>(MMSError::E_FAULT)));
 

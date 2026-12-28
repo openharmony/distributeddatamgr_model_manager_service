@@ -853,16 +853,16 @@ HWTEST_F(CloudConfigSeedBaselineTest, SeedBaselineInitSeedsFromBuiltInList001, T
     ASSERT_EQ(cloud.size(), builtIn.size());
     for (const auto &local : builtIn) {
         ModelConfig seeded;
-        ASSERT_EQ(CloudConfigManager::GetInstance().GetModelConfig(local.modelName, seeded), SEED_OK)
-            << local.modelName;
+        ASSERT_EQ(CloudConfigManager::GetInstance().GetModelConfig(local.modelName, seeded), SEED_OK) <<
+            local.modelName;
         EXPECT_EQ(seeded.updateType, local.updateType) << local.modelName;
         ModelConfig installed;
         bool isInstalled = LocalModelConfigManager::GetInstance().GetInstallModelConfig(
             local.modelName, installed) == SEED_OK;
         if (isInstalled) {
             EXPECT_EQ(seeded.modelVersionCode, installed.modelVersionCode) << local.modelName;
-            EXPECT_EQ(CloudConfigManager::GetInstance().GetInstallModelConfig(local.modelName, seeded), SEED_OK)
-                << local.modelName;
+            EXPECT_EQ(CloudConfigManager::GetInstance().GetInstallModelConfig(local.modelName, seeded), SEED_OK) <<
+                local.modelName;
         } else {
             EXPECT_EQ(seeded.modelVersionCode, MMS_MODEL_VERSION_UNINSTALLED) << local.modelName;
             EXPECT_EQ(CloudConfigManager::GetInstance().GetInstallModelConfig(local.modelName, seeded),
