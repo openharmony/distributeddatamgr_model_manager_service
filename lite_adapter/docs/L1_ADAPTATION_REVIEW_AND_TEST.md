@@ -141,7 +141,7 @@ L2 已有完整的 gtest 套件，被测的业务源码与 liteos_a 共用同一
 
 # client SDK 单测
 ./build.sh --product-name wukong100 -ccache \
-  --build-target MmsSdkMockTest MMSManagerTest MmsModelStatusCallbackTest MmsSdkTest
+  --build-target MmsSdkMockTest MMSManagerTest MmsModelStatusCallbackTest
 ```
 
 或直接用部件的测试聚合 target（构建系统按 `bundle.json` 的 `test` 段生成
