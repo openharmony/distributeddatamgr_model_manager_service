@@ -48,15 +48,18 @@ std::string MmsSha256FileHasher::ToHexString(const std::vector<unsigned char> &b
 
 int32_t MmsSha256FileHasher::Calculate(const std::string &filePath, std::string &hashOut)
 {
-    if (!FileUtils::IsExistPath(filePath)) {
-        MMS_LOGE("File not found: %{public}s", filePath.c_str());
-        return static_cast<int32_t>(MMSError::E_MODEL_NOT_FOUND);
+    hashOut.clear();
+    // Same checks and error codes as the standard-system implementation (mms_sha256_hasher.cpp).
+    std::string realPath = FileUtils::ValidRealPath(filePath);
+    if (realPath.empty()) {
+        MMS_LOGE("FilePath is not valid");
+        return static_cast<int32_t>(MMSError::MANAGE_E_INVALID_FILE_PATH);
     }
 
-    std::ifstream file(filePath, std::ios::binary);
+    std::ifstream file(realPath, std::ios::binary);
     if (!file.is_open()) {
-        MMS_LOGE("Open file failed: %{public}s", filePath.c_str());
-        return static_cast<int32_t>(MMSError::E_FAULT);
+        MMS_LOGE("Failed to open file");
+        return static_cast<int32_t>(MMSError::MANAGE_E_FILE_NOT_FOUND);
     }
 
     mbedtls_sha256_context ctx;
@@ -78,6 +81,11 @@ int32_t MmsSha256FileHasher::Calculate(const std::string &filePath, std::string 
             mbedtls_sha256_free(&ctx);
             return static_cast<int32_t>(MMSError::MANAGE_E_SHA256_UPDATE_FAILED);
         }
+    }
+    if (file.bad()) {
+        MMS_LOGE("File stream error");
+        mbedtls_sha256_free(&ctx);
+        return static_cast<int32_t>(MMSError::MANAGE_E_FILE_READ_FAILED);
     }
 
     std::vector<unsigned char> hash(SHA256_DIGEST_LEN);

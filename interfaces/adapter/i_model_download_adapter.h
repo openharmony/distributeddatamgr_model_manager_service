@@ -26,8 +26,9 @@ namespace ModelManagerService {
 // Pure download/install lifecycle boundary. It is intentionally independent
 // of configuration management: configuration and downloading are two separate
 // selection dimensions (config backend by cloud server descriptor, download
-// backend by the adapter SO). A concrete adapter implements this interface and
-// is exposed through the factory symbols in the adapter component.
+// backend by the adapter set through MmsExtendLoader). A concrete adapter
+// implements this interface and is exposed through the factory symbols
+// CreateModelDownloadAdapter / DestroyModelDownloadAdapter.
 class IModelDownloadAdapter {
 public:
     virtual ~IModelDownloadAdapter() = default;

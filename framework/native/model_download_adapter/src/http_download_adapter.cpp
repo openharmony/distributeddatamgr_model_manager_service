@@ -31,6 +31,7 @@
 #include "model_version_utils.h"
 #include "common.h"
 #include "file_utils.h"
+#include "mms_curl_setup_guard.h"
 #include "mms_error_code.h"
 #include "mms_logger.h"
 #include "mms_sha256_hasher.h"
@@ -49,8 +50,12 @@ constexpr int32_t LOW_SPEED_LIMIT_BPS = 1;
 constexpr int32_t LOW_SPEED_TIME_SECONDS = 30;
 constexpr long HTTP_OK = 200;
 constexpr long HTTP_PARTIAL_CONTENT = 206;
+constexpr long HTTP_REQUESTED_RANGE_NOT_SATISFIABLE = 416;
 constexpr int32_t DOWNLOAD_FINISH_PROGRESS = 100;
 constexpr const char *PART_SUFFIX = ".part";
+// A transfer runs at most twice: the second attempt is the from-zero restart
+// used when the server rejected the stored resume offset.
+constexpr int32_t MAX_TRANSFER_ATTEMPTS = 2;
 
 constexpr const char *KEY_VERSION_CODE = "versionCode";
 constexpr const char *KEY_CHECKSUM = "checksum";
@@ -91,9 +96,15 @@ void ConfigureCommonRequest(CURL *handle)
     curl_easy_setopt(handle, CURLOPT_MAXREDIRS, 5L);
     curl_easy_setopt(handle, CURLOPT_CONNECTTIMEOUT, static_cast<long>(CONNECT_TIMEOUT_SECONDS));
     curl_easy_setopt(handle, CURLOPT_FAILONERROR, 1L);
+    std::string caBundlePath = HttpDownloadAdapter::GetCaBundlePath();
+    if (!caBundlePath.empty()) {
+        curl_easy_setopt(handle, CURLOPT_CAINFO, caBundlePath.c_str());
+    }
 }
 
-// Per-transfer context shared with libcurl callbacks.
+// Per-transfer context shared with libcurl callbacks. It holds no pointer
+// into activeTransfers_: a newer transfer of the same model may erase the
+// shared entry at any time, so the callbacks ask the owner instead.
 struct TransferContext {
     const ModelConfig *config = nullptr;
     ModelDownloadCallback callback;
@@ -102,15 +113,34 @@ struct TransferContext {
     bool resume = false;
     long responseCode = 0;
     int lastProgress = -1;
-    const std::atomic<bool> *paused = nullptr;
-    const std::atomic<bool> *canceled = nullptr;
+    // Set for package transfers (not for the version query) so the callbacks
+    // can notice pause/cancel and that a newer transfer took the model over.
+    HttpDownloadAdapter *owner = nullptr;
+    uint64_t generation = 0;
+    // Set only while curl_easy_perform() sets up the connection: the write
+    // callback ends the serialized connection setup when the body starts
+    // (see CurlSetupGuard). It points to an object on the stack of the
+    // transfer and is cleared before that frame ends.
+    CurlSetupGuard *setupGuard = nullptr;
 };
 
 size_t WriteCallback(char *data, size_t size, size_t nmemb, void *userData)
 {
     auto *ctx = static_cast<TransferContext *>(userData);
+    // The first bytes of the body have arrived: this request is connected
+    // and the next one may set up its connection.
+    if (ctx->setupGuard != nullptr) {
+        ctx->setupGuard->Release();
+        ctx->setupGuard = nullptr;
+    }
     if (ctx->file == nullptr) {
         return 0;
+    }
+    // Nothing is written once the transfer is paused, canceled or superseded:
+    // the part file has to stay an exact prefix of the package, also for the
+    // newer transfer that resumes from (or truncates) it.
+    if (ctx->owner->IsTransferAborted(ctx->config->modelName, ctx->generation)) {
+        return 0;  // makes curl stop with CURLE_WRITE_ERROR
     }
     size_t written = fwrite(data, size, nmemb, ctx->file);
     return written * size;
@@ -134,11 +164,8 @@ int ProgressCallback(void *userData, curl_off_t downloadTotal, curl_off_t downlo
     curl_off_t uploadTotal, curl_off_t uploadNow)
 {
     auto *ctx = static_cast<TransferContext *>(userData);
-    if (ctx->canceled != nullptr && ctx->canceled->load()) {
-        return 1;  // abort, caller discards the partial file
-    }
-    if (ctx->paused != nullptr && ctx->paused->load()) {
-        return 1;  // abort cooperatively, partial file kept for resume
+    if (ctx->owner->IsTransferAborted(ctx->config->modelName, ctx->generation)) {
+        return 1;  // paused/canceled: abort cooperatively; superseded: step aside
     }
     if (downloadTotal > 0 && ctx->callback != nullptr) {
         int progress = static_cast<int>(downloadNow * DOWNLOAD_FINISH_PROGRESS / downloadTotal);
@@ -200,10 +227,30 @@ bool FillVersionInfo(const ModelConfig &config, const cJSON *root, ModelVersionI
     return true;
 }
 
-// Opens the part file for write ("wb") or resume ("ab").
+// Fills the fields that every package transfer has in common: the model and
+// its callback, the generation that tells the callbacks which transfer they
+// belong to, and the adapter that owns the transfer. The libcurl handle, the
+// resume flag and the part file are set by the caller.
+void InitTransferContext(TransferContext &ctx, const ModelConfig &config, const ModelDownloadCallback &callback,
+    uint64_t generation, HttpDownloadAdapter *owner)
+{
+    ctx.config = &config;
+    ctx.callback = callback;
+    ctx.owner = owner;
+    ctx.generation = generation;
+}
+
+// Opens the part file for write ("wb") or resume ("ab"). Writes are unbuffered
+// so that the file length is always exactly what was received: a newer
+// transfer that supersedes this one reads the length as its resume offset and
+// must never see bytes of the old transfer arrive afterwards.
 FILE *OpenPartFile(const TransferContext &ctx, const std::string &partPath)
 {
-    return fopen(partPath.c_str(), ctx.resume ? "ab" : "wb");
+    FILE *file = fopen(partPath.c_str(), ctx.resume ? "ab" : "wb");
+    if (file != nullptr) {
+        setvbuf(file, nullptr, _IONBF, 0);
+    }
+    return file;
 }
 
 void ConfigureTransferRequest(CURL *handle, const ModelConfig &config, TransferContext &ctx,
@@ -229,9 +276,9 @@ void ConfigureTransferRequest(CURL *handle, const ModelConfig &config, TransferC
 int32_t EvaluateTransferResult(CURLcode code, const TransferContext &ctx)
 {
     if (code != CURLE_OK) {
-        bool aborted = (ctx.paused != nullptr && ctx.paused->load()) ||
-            (ctx.canceled != nullptr && ctx.canceled->load());
-        if (aborted) {
+        // Stopped by pause/cancel (the caller decides the terminal status) or
+        // superseded by a newer transfer (the caller reports nothing).
+        if (ctx.owner->IsTransferAborted(ctx.config->modelName, ctx.generation)) {
             return static_cast<int32_t>(MMSError::E_OK);
         }
         MMS_LOGE("curl perform failed, code: %{public}d, msg: %{public}s",
@@ -242,8 +289,9 @@ int32_t EvaluateTransferResult(CURLcode code, const TransferContext &ctx)
         MMS_LOGE("Unexpected HTTP status: %{public}ld", ctx.responseCode);
         return static_cast<int32_t>(MMSError::MANAGE_E_MODEL_DOWNLOAD_FAILED);
     }
-    // Full content appended to stale bytes after a Range request: fail so the
-    // next attempt re-downloads cleanly.
+    // Resume request answered with full content: the stored offset was not
+    // honoured. Whether this ends the download or restarts it from zero is
+    // decided by the caller (see IsResumeOffsetRejected).
     if (ctx.resume && ctx.responseCode == HTTP_OK) {
         return static_cast<int32_t>(MMSError::MANAGE_E_MODEL_DOWNLOAD_FAILED);
     }
@@ -260,17 +308,41 @@ curl_off_t GetResumeOffset(const std::string &partPath)
     return 0;
 }
 
-// Closes, chmods and (when full content was wrongly appended) drops the part.
-void FinalizePartFile(const TransferContext &ctx, const std::string &partPath, CURL *handle)
+// True when the server did not continue the transfer at the stored offset.
+// libcurl reports every answer without a usable Content-Range to a resume
+// request as CURLE_RANGE_ERROR (Range ignored: full content with 200; or the
+// offset refused with 416). The remaining cases are the two ways curl can
+// still hand back control without having continued the part file. Such a
+// part file cannot be completed as it is; the caller restarts it from zero
+// (design D-3, layer 1). Transfer errors that say nothing about the offset
+// (connection loss, timeouts, aborts) are deliberately not rejected: the
+// partial file stays usable for a later resume.
+bool IsResumeOffsetRejected(CURLcode code, const TransferContext &ctx)
+{
+    if (!ctx.resume) {
+        return false;
+    }
+    if (code == CURLE_RANGE_ERROR) {
+        return true;
+    }
+    if (code == CURLE_OK) {
+        return ctx.responseCode != HTTP_PARTIAL_CONTENT;
+    }
+    return code == CURLE_HTTP_RETURNED_ERROR && ctx.responseCode == HTTP_REQUESTED_RANGE_NOT_SATISFIABLE;
+}
+
+// Closes and chmods the part file and releases the handle. A part file whose
+// offset was rejected is dropped, so nothing unusable is left behind; the
+// from-zero restart that follows creates it again.
+void FinalizePartFile(const TransferContext &ctx, const std::string &partPath, CURL *handle, bool dropPart)
 {
     if (fclose(ctx.file) != 0) {
         MMS_LOGW("Close part file failed");
     }
-    if (!FileUtils::ChmodFileOrDir(partPath.c_str(), MODEL_FILE_PERMISSION)) {
-        MMS_LOGW("Chmod part file failed");
-    }
-    if (ctx.resume && ctx.responseCode == HTTP_OK) {
+    if (dropPart) {
         FileUtils::DeleteFile(partPath);
+    } else if (!FileUtils::ChmodFileOrDir(partPath.c_str(), MODEL_FILE_PERMISSION)) {
+        MMS_LOGW("Chmod part file failed");
     }
     curl_easy_cleanup(handle);
 }
@@ -327,7 +399,12 @@ int32_t HttpDownloadAdapter::QueryVersion(const ModelConfig &config, ModelVersio
     curl_easy_setopt(handle, CURLOPT_WRITEDATA, &body);
     ConfigureCommonRequest(handle);
 
-    CURLcode code = curl_easy_perform(handle);
+    CURLcode code;
+    {
+        // The response is small; the guard ends with the request.
+        CurlSetupGuard setupGuard;
+        code = curl_easy_perform(handle);
+    }
     curl_easy_getinfo(handle, CURLINFO_RESPONSE_CODE, &responseCode);
     curl_easy_cleanup(handle);
     if (code != CURLE_OK || responseCode != HTTP_OK || body.empty()) {
@@ -384,8 +461,9 @@ bool HttpDownloadAdapter::ApplyResolvedVersion(ModelConfig &config, const ModelV
     }
 
     // No descriptor resolved (version.json fetch failed): keep the locally
-    // derived target (already a valid version + default URL, no checksum) and
-    // proceed.
+    // derived target (already a valid version + default URL, no checksum).
+    // Whether the package may be requested without a checksum is decided by
+    // the caller (RunResolveAndDownload).
     if (latest.pluginVersionCode.empty()) {
         return true;
     }
@@ -466,6 +544,13 @@ void HttpDownloadAdapter::RunResolveAndDownload(ModelConfig config, ModelDownloa
         return;
     }
 
+    // A newer transfer may have taken the model over while the version query
+    // (up to the connect timeout) was in flight: step aside without
+    // reporting anything.
+    if (!OwnsTransfer(config.modelName, generation)) {
+        return;
+    }
+
     if (!ApplyResolvedVersion(config, hasDescriptor ? latest : ModelVersionInfo{})) {
         // NO_UPDATE: no transfer owns the model anymore, release the entry.
         ReleaseActiveTransfer(config.modelName, generation);
@@ -473,10 +558,46 @@ void HttpDownloadAdapter::RunResolveAndDownload(ModelConfig config, ModelDownloa
         return;
     }
 
+    // Integrity gate: a package is installed only after its SHA-256 matched a
+    // checksum, and for a cloud model the checksum comes from its version
+    // descriptor. Without a checksum the package would be installed
+    // unverified, so nothing is requested. A part file that exists is left as
+    // it is: a later request that knows the checksum resumes and verifies it.
+    // - The descriptor was not obtained (no descriptor URL, network error,
+    //   throttling, not found): the download stage failed before any package
+    //   request and is reported like every other failed download.
+    // - The descriptor was obtained but carries no checksum: a failure of the
+    //   install chain, reported like a checksum mismatch (EB-5).
+    if (config.downloadChecksum.empty()) {
+        MMS_LOGE("No checksum for model %{public}s (%{public}s): package not requested", config.modelName.c_str(),
+            hasDescriptor ? "descriptor without checksum" : "descriptor not obtained");
+        ReleaseActiveTransfer(config.modelName, generation);
+        EmitStatus(config, callback,
+            hasDescriptor ? ModelUpgradeStatus::INSTALL_FAILED : ModelUpgradeStatus::DOWNLOAD_FAIL, 0);
+        return;
+    }
+
     RunDownload(config, callback, generation);
     // RunDownload covers the success/fail/pause/cancel terminals; release the
     // active-task entry here so every path leaves a consistent state.
     ReleaseActiveTransfer(config.modelName, generation);
+}
+
+bool HttpDownloadAdapter::OwnsTransfer(const std::string &modelName, uint64_t generation)
+{
+    std::lock_guard<std::mutex> guard(transferMutex_);
+    auto it = activeTransfers_.find(modelName);
+    return it != activeTransfers_.end() && it->second.generation == generation;
+}
+
+bool HttpDownloadAdapter::IsTransferAborted(const std::string &modelName, uint64_t generation)
+{
+    std::lock_guard<std::mutex> guard(transferMutex_);
+    auto it = activeTransfers_.find(modelName);
+    if (it == activeTransfers_.end() || it->second.generation != generation) {
+        return true;  // superseded by a newer transfer of the same model
+    }
+    return it->second.paused.load() || it->second.canceled.load();
 }
 
 bool HttpDownloadAdapter::IsTransferFlagSet(const std::string &modelName, uint64_t generation, bool paused)
@@ -571,49 +692,74 @@ int32_t HttpDownloadAdapter::RegisterDownloadCallback(const ModelConfig &config,
 
 void HttpDownloadAdapter::RunDownload(ModelConfig config, ModelDownloadCallback callback, uint64_t generation)
 {
-    std::string partPath = GetPartPath(config);
-    int32_t ret = PerformTransfer(config, callback, generation);
+    const std::string partPath = GetPartPath(config);
+    const std::string zipPath = GetZipPath(config);
+    // A part file that exists before the transfer makes this a resumed
+    // download. Its bytes were never verified (EB-4): when the assembled
+    // package fails the checksum, the package is downloaded once more from
+    // offset 0 in the same download (design D-3, layer 2).
+    bool resumed = GetResumeOffset(partPath) > 0;
+    while (true) {
+        int32_t ret = PerformTransfer(config, callback, generation);
 
-    // The active-task entry is released by RunResolveAndDownload after this
-    // method returns, covering every terminal path in one place.
-    std::string zipPath = GetZipPath(config);
+        // The active-task entry is released by RunResolveAndDownload after this
+        // method returns, covering every terminal path in one place.
 
-    if (IsTransferFlagSet(config.modelName, generation, false)) {
-        FileUtils::DeleteFile(partPath);
-        EmitStatus(config, callback, ModelUpgradeStatus::DOWNLOAD_CANCEL, 0);
-        return;
-    }
-    if (IsTransferFlagSet(config.modelName, generation, true)) {
-        EmitStatus(config, callback, ModelUpgradeStatus::DOWNLOAD_PAUSE, 0);
-        return;
-    }
-    if (ret != static_cast<int32_t>(MMSError::E_OK)) {
-        EmitStatus(config, callback, ModelUpgradeStatus::DOWNLOAD_FAIL, 0);
-        return;
-    }
+        // Superseded while transferring: the newer transfer owns the part file
+        // and the callback stream now, so nothing is published or reported
+        // here (invariant I-3: no callback of an old generation lands after
+        // its abort).
+        if (!OwnsTransfer(config.modelName, generation)) {
+            return;
+        }
+        if (IsTransferFlagSet(config.modelName, generation, false)) {
+            FileUtils::DeleteFile(partPath);
+            EmitStatus(config, callback, ModelUpgradeStatus::DOWNLOAD_CANCEL, 0);
+            return;
+        }
+        if (IsTransferFlagSet(config.modelName, generation, true)) {
+            EmitStatus(config, callback, ModelUpgradeStatus::DOWNLOAD_PAUSE, 0);
+            return;
+        }
+        if (ret != static_cast<int32_t>(MMSError::E_OK)) {
+            EmitStatus(config, callback, ModelUpgradeStatus::DOWNLOAD_FAIL, 0);
+            return;
+        }
 
-    // Publish the completed package atomically for the install pipeline.
-    if (FileUtils::IsExistPath(zipPath) && !FileUtils::DeleteFile(zipPath)) {
-        MMS_LOGE("Failed to remove stale zip before publish");
-        EmitStatus(config, callback, ModelUpgradeStatus::DOWNLOAD_FAIL, 0);
-        return;
-    }
-    if (rename(partPath.c_str(), zipPath.c_str()) != 0) {
-        MMS_LOGE("Publish zip failed, errno: %{public}d", errno);
-        EmitStatus(config, callback, ModelUpgradeStatus::DOWNLOAD_FAIL, 0);
-        return;
-    }
+        // Publish the completed package atomically for the install pipeline.
+        if (FileUtils::IsExistPath(zipPath) && !FileUtils::DeleteFile(zipPath)) {
+            MMS_LOGE("Failed to remove stale zip before publish");
+            EmitStatus(config, callback, ModelUpgradeStatus::DOWNLOAD_FAIL, 0);
+            return;
+        }
+        if (rename(partPath.c_str(), zipPath.c_str()) != 0) {
+            MMS_LOGE("Publish zip failed, errno: %{public}d", errno);
+            EmitStatus(config, callback, ModelUpgradeStatus::DOWNLOAD_FAIL, 0);
+            return;
+        }
 
-    // Verify the resolved checksum here on the worker (it is known only inside
-    // this built-in adapter), so the manager never needs to learn the resolved checksum.
-    if (!config.downloadChecksum.empty() &&
-        VerifyFileHash(zipPath, config.downloadChecksum) != static_cast<int32_t>(MMSError::E_OK)) {
+        // Verify the resolved checksum here on the worker (it is known only
+        // inside this built-in adapter), so the manager never needs to learn
+        // the resolved checksum. RunResolveAndDownload starts a transfer only
+        // with a checksum, so an empty one never passes here.
+        if (VerifyFileHash(zipPath, config.downloadChecksum) == static_cast<int32_t>(MMSError::E_OK)) {
+            EmitStatus(config, callback, ModelUpgradeStatus::DOWNLOAD_SUCCESS, DOWNLOAD_FINISH_PROGRESS);
+            return;
+        }
         FileUtils::DeleteFile(zipPath);
-        EmitStatus(config, callback, ModelUpgradeStatus::DOWNLOAD_FAIL, 0);
+        if (resumed) {
+            MMS_LOGW("Resumed package of %{public}s failed the checksum, downloading the whole package again",
+                config.modelName.c_str());
+            resumed = false;
+            continue;
+        }
+        // A whole package that does not match the cloud checksum is a failed
+        // verification of the install chain (EB-5): reported as INSTALL_FAILED,
+        // which the manager maps to MANAGE_E_MODEL_INSTALL_FAILED.
+        MMS_LOGE("Checksum verification failed for model: %{public}s", config.modelName.c_str());
+        EmitStatus(config, callback, ModelUpgradeStatus::INSTALL_FAILED, 0);
         return;
     }
-
-    EmitStatus(config, callback, ModelUpgradeStatus::DOWNLOAD_SUCCESS, DOWNLOAD_FINISH_PROGRESS);
 }
 
 int32_t HttpDownloadAdapter::PerformTransfer(const ModelConfig &config,
@@ -626,44 +772,59 @@ int32_t HttpDownloadAdapter::PerformTransfer(const ModelConfig &config,
 
     std::string partPath = GetPartPath(config);
     curl_off_t resumeFrom = GetResumeOffset(partPath);
-
-    CURL *handle = curl_easy_init();
-    if (handle == nullptr) {
-        MMS_LOGE("curl_easy_init failed");
-        return static_cast<int32_t>(MMSError::MANAGE_E_MODEL_DOWNLOAD_FAILED);
+    if (resumeFrom > 0) {
+        MMS_LOGI("Resume download of %{public}s from offset %{public}lld", config.modelName.c_str(),
+            static_cast<long long>(resumeFrom));
     }
-
-    TransferContext ctx;
-    ctx.config = &config;
-    ctx.callback = callback;
-    ctx.resume = resumeFrom > 0;
-    {
-        // The entry outlives this transfer: it is erased only by this same
-        // worker on its terminal path, so the injected pointers stay valid.
-        std::lock_guard<std::mutex> guard(transferMutex_);
-        auto it = activeTransfers_.find(config.modelName);
-        if (it != activeTransfers_.end() && it->second.generation == generation) {
-            ctx.paused = &it->second.paused;
-            ctx.canceled = &it->second.canceled;
+    int32_t result = static_cast<int32_t>(MMSError::MANAGE_E_MODEL_DOWNLOAD_FAILED);
+    for (int32_t attempt = 0; attempt < MAX_TRANSFER_ATTEMPTS; ++attempt) {
+        CURL *handle = curl_easy_init();
+        if (handle == nullptr) {
+            MMS_LOGE("curl_easy_init failed");
+            return static_cast<int32_t>(MMSError::MANAGE_E_MODEL_DOWNLOAD_FAILED);
         }
-    }
-    ctx.easyHandle = handle;
 
-    ctx.file = OpenPartFile(ctx, partPath);
-    if (ctx.file == nullptr) {
-        MMS_LOGE("Open part file failed, errno: %{public}d", errno);
-        curl_easy_cleanup(handle);
-        return static_cast<int32_t>(MMSError::MANAGE_E_FILE_OPEN_FAILED);
-    }
+        TransferContext ctx;
+        ctx.easyHandle = handle;
+        ctx.resume = resumeFrom > 0;
+        InitTransferContext(ctx, config, callback, generation, this);
 
-    ConfigureCommonRequest(handle);
-    ConfigureTransferRequest(handle, config, ctx, resumeFrom);
-    CURLcode code = curl_easy_perform(handle);
-    if (ctx.resume && ctx.responseCode == HTTP_OK) {
-        MMS_LOGW("Server ignored Range and returned full content, restarting download");
+        // "ab" continues the part file at the resume offset; "wb" truncates
+        // it, which is exactly the from-zero restart used as fallback.
+        ctx.file = OpenPartFile(ctx, partPath);
+        if (ctx.file == nullptr) {
+            MMS_LOGE("Open part file failed, errno: %{public}d", errno);
+            curl_easy_cleanup(handle);
+            return static_cast<int32_t>(MMSError::MANAGE_E_FILE_OPEN_FAILED);
+        }
+
+        ConfigureCommonRequest(handle);
+        ConfigureTransferRequest(handle, config, ctx, resumeFrom);
+        CURLcode code;
+        {
+            // Name resolution of the lite libcurl is not thread-safe, so the
+            // connection setups of concurrent requests run one after the
+            // other; the write callback releases the guard once the body of
+            // the final response starts (see CurlSetupGuard).
+            CurlSetupGuard setupGuard;
+            ctx.setupGuard = &setupGuard;
+            code = curl_easy_perform(handle);
+            ctx.setupGuard = nullptr;
+        }
+        bool offsetRejected = IsResumeOffsetRejected(code, ctx);
+        result = EvaluateTransferResult(code, ctx);
+        FinalizePartFile(ctx, partPath, handle, offsetRejected);
+        // E_OK belongs to a completed transfer or to one aborted by
+        // pause/cancel, which the caller handles. Only a rejected offset that
+        // was not aborted is retried, and only while this transfer still owns
+        // the model.
+        if (!offsetRejected || result == static_cast<int32_t>(MMSError::E_OK) ||
+            attempt + 1 >= MAX_TRANSFER_ATTEMPTS || !OwnsTransfer(config.modelName, generation)) {
+            break;
+        }
+        MMS_LOGW("Server rejected the resume offset, restarting the download from zero");
+        resumeFrom = 0;
     }
-    int32_t result = EvaluateTransferResult(code, ctx);
-    FinalizePartFile(ctx, partPath, handle);
     return result;
 }
 

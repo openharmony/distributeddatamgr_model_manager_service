@@ -89,11 +89,17 @@ public:
     }
 
     MOCK_METHOD(int32_t, CheckWlanState, (), (const));
+    MOCK_METHOD(bool, IsWifiConnected, (), (const));
 
     static CommonUtilsMock *GetMock() { return GetInstance(); }
 
 private:
-    CommonUtilsMock() = default;
+    // CommonUtils::IsWifiConnected answered true before it was forwarded to
+    // this mock; a test that does not say otherwise keeps that answer.
+    CommonUtilsMock()
+    {
+        ON_CALL(*this, IsWifiConnected).WillByDefault(testing::Return(true));
+    }
     ~CommonUtilsMock() = default;
     CommonUtilsMock(const CommonUtilsMock &) = delete;
     CommonUtilsMock &operator=(const CommonUtilsMock &) = delete;

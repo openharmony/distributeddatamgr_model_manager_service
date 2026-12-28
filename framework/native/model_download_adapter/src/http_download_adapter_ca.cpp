@@ -13,27 +13,23 @@
  * limitations under the License.
  */
 
-#include "mms_base_rdb_helper.h"
-#include <memory>
+// CA bundle query of the default download adapter on the standard system.
+// It is a file of its own because the small system replaces it with
+// lite_adapter/port/http_download_adapter_lite.cpp.
 
-namespace OHOS::ModelManagerService {
+#include <string>
 
-MmsBaseRdbHelper &MmsBaseRdbHelper::GetInstance()
+#include "http_download_adapter.h"
+
+namespace OHOS {
+namespace ModelManagerService {
+
+// The libcurl of the standard system verifies the server against the
+// certificate store built into it, so no bundle is named there.
+std::string HttpDownloadAdapter::GetCaBundlePath()
 {
-    static MmsBaseRdbHelper instance;
-    return instance;
+    return "";
 }
 
-bool MmsBaseRdbHelper::IsWlanAutoSwitchOn()
-{
-    return false;
-}
-
-std::shared_ptr<DataShare::DataShareHelper> MmsBaseRdbHelper::CreateDataShareHelper(const std::string &uri)
-{
-    return nullptr;
-}
-
-void MmsBaseRdbHelper::LoadDataValue()
-{}
-}  // namespace OHOS::ModelManagerService
+}  // namespace ModelManagerService
+}  // namespace OHOS

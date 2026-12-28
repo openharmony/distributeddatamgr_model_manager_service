@@ -606,5 +606,36 @@ HWTEST_F(FileUtilTest, IsValidPath003, TestSize.Level1)
     MMS_LOGI("IsValidPath003 end");
 }
 
+#ifndef OHOS_ARCH_LITE
+/**
+ * @tc.name: GetRequiredDiskSpace002
+ * @tc.desc: Test GetRequiredDiskSpace keeps the fixed rule of the standard system
+ * @tc.type: FUNC
+ */
+HWTEST_F(FileUtilTest, GetRequiredDiskSpace002, TestSize.Level1)
+{
+    MMS_LOGI("GetRequiredDiskSpace002 begin");
+    // The rule of the standard system does not depend on the content of the
+    // package: twice the model size limit plus a reserve of 500 MB, minus the
+    // part of the package that is already on disk. (The small system derives
+    // the need from the content instead, see mms_zip_extractor_test.cpp.)
+    ASSERT_TRUE(FileUtils::CreateDirectory(TEST_ROOT, 0750)) << "precondition: test directory";
+    const std::string testFile = TEST_ROOT + "required_disk_space_002.zip";
+    const uint64_t fileSize = 100;
+    CreateTestFile(testFile, std::string(fileSize, 'a'));
+    const uint64_t reserve = 500ULL * 1024 * 1024;
+    const uint64_t modelSize = 1024;
+    EXPECT_EQ(FileUtils::GetRequiredDiskSpace(testFile, modelSize), 2 * modelSize + reserve - fileSize);
+    EXPECT_EQ(FileUtils::GetRequiredDiskSpace(TEST_ROOT + "missing_002.zip", modelSize), 2 * modelSize + reserve);
+    // The largest model size the rule accepts, and one above it: the need of
+    // the latter cannot be computed without overflow, so it is refused.
+    EXPECT_EQ(FileUtils::GetRequiredDiskSpace(TEST_ROOT + "missing_002.zip", reserve), 3 * reserve);
+    EXPECT_EQ(FileUtils::GetRequiredDiskSpace(testFile, reserve + 1), 0u);
+    FileUtils::DeleteFile(testFile);
+    FileUtils::DeleteDir(TEST_ROOT);
+    MMS_LOGI("GetRequiredDiskSpace002 end");
+}
+#endif  // !OHOS_ARCH_LITE
+
 }  // namespace ModelManagerService
 }  // namespace OHOS

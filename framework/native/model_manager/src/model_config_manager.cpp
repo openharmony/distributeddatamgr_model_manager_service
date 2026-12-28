@@ -30,6 +30,48 @@
 namespace OHOS {
 namespace ModelManagerService {
 
+#ifdef MMS_USE_CLOUD_CONFIG
+namespace {
+// Before the first support-list fetch the cloud install table is empty. Fill
+// it from the built-in ROM/OTA list so that queries can be answered in that
+// window. A seeded entry carries the built-in installed version, or the "not
+// installed" marker when the built-in list does not have the model installed.
+// After a restart the fetched table is loaded from install_models.json, which
+// carries no descriptor fields: the carried-over built-in entries take their
+// descriptor back from the built-in list.
+void SeedCloudBaselineFromLocal()
+{
+    std::vector<ModelConfig> cloudConfigs;
+    CloudConfigManager::GetInstance().GetAllModelConfig(cloudConfigs);
+    bool tableEmpty = cloudConfigs.empty();
+    if (!tableEmpty && !CloudConfigManager::GetInstance().HasBuiltInEntries()) {
+        // Every entry is an HTTPS cloud entry: nothing to take from the list.
+        return;
+    }
+    // The local backend is initialised here for the snapshot only (that runs
+    // its normal start-up handling of the OTA list file). It is best effort:
+    // a product without a built-in list simply has nothing to seed.
+    if (LocalModelConfigManager::GetInstance().InitModelConfig() != static_cast<int32_t>(MMSError::E_OK)) {
+        MMS_LOGW("Built-in model list unavailable, skip baseline seed");
+        return;
+    }
+    std::vector<ModelConfig> builtInConfigs;
+    LocalModelConfigManager::GetInstance().GetAllModelConfig(builtInConfigs);
+    if (!tableEmpty) {
+        CloudConfigManager::GetInstance().ReattachBuiltInDescriptors(builtInConfigs);
+        return;
+    }
+    for (auto &config : builtInConfigs) {
+        ModelConfig installed;
+        bool isInstalled = LocalModelConfigManager::GetInstance().GetInstallModelConfig(
+            config.modelName, installed) == static_cast<int32_t>(MMSError::E_OK);
+        config.modelVersionCode = isInstalled ? installed.modelVersionCode : MMS_MODEL_VERSION_UNINSTALLED;
+    }
+    CloudConfigManager::GetInstance().SeedBaseline(builtInConfigs);
+}
+}  // namespace
+#endif
+
 ModelConfigManager &ModelConfigManager::GetInstance()
 {
     static ModelConfigManager instance;
@@ -64,9 +106,14 @@ int32_t ModelConfigManager::InitModelConfig()
     }
 #ifdef MMS_USE_CLOUD_CONFIG
     if (useCloud) {
+        // Before the first support-list fetch the cloud table only holds the
+        // baseline seeded from the built-in list; after a restart it holds the
+        // fetched list, whose built-in entries get their descriptor back.
+        SeedCloudBaselineFromLocal();
         // Trigger the initial background support-list fetch. Force it when
         // the local install list is missing/empty; later fetches are gated to
-        // once per 24h.
+        // once per 24h. After a seed the list is no longer empty, and the
+        // first fetch still runs because no refresh timestamp exists yet.
         std::vector<ModelConfig> currentConfigs;
         CloudConfigManager::GetInstance().GetAllModelConfig(currentConfigs);
         bool localMissing = currentConfigs.empty();

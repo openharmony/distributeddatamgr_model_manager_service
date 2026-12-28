@@ -16,17 +16,17 @@
   - **文件管理**
     - **配置管理**：管理模型支持的配置信息，可选择不同配置模式（本地配置或云端配置）。
     - **权限管理**：校验调用方 token 是否持有模型管理接口访问权限。
-    - **老化清理**：清理过期/冗余的模型版本文件。
+    - **版本清理**：更新完成后删除同一主版本内低于已安装版本的版本目录；服务启动时删除所属模型不在模型清单中的模型目录。
     - **状态管理**：维护各模型的状态。
   - **下载管理**
     - **任务调度**：对模型下载任务调度。
     - **进度上报**：通过回调向调用方上报下载进度、安装等模型状态。
     - **解压安装**：对下载完成的包执行校验、解压与安装。
   - **下载接口抽象层**：定义统一的模型下载能力接口，屏蔽不同下载实现差异。
-  - **下载适配层**：下载适配的能力具体实现不在模型管理内，而位于独立部件 `model_download_adapter`（产物 `libmms_download_adapter.z.so`），由模型管理服务在运行时加载。
+  - **下载适配层**：下载适配的具体实现（HTTPS 下载、断点续传）源码位于本仓 `framework/native/model_download_adapter/`，随本仓的 `mms_utils` 目标一起编译进 `libmms_utils.z.so`，运行时不加载独立的适配器 SO。
   - **DFX**：日志、异常与可维护性相关能力。
 
-该 SA 运行在名为 `dcas_service` 的独立进程中：随系统开机启动，若连续 60s 无业务交互则自动退出，待有请求时再按需拉起。
+该 SA 运行在名为 `dcas_service` 的独立进程中：系统开机完成后按需拉起，连续 60 秒没有请求时自动退出（下载、安装或授权请求进行中时不退出），有新的请求到达时再次按需拉起。
 
 ## 场景说明（使用场景）
 
@@ -34,7 +34,7 @@
 
 - **按需下载模型**：系统镜像不预置 AI 模型，业务按需通过模型管理触发模型的云端下载，以减小系统镜像体积。
 - **模型更新**：已安装的模型，无需进行系统版本升级，实时从云端更新最新版本。
-- **老化删除**：对于已安装但长期不使用的模型，业务按需主动清理，或者定期进行自动清理。
+- **版本清理**：服务启动时删除所属模型不在模型清单中的模型目录；更新完成后删除同一主版本内低于已安装版本的版本目录。没有基于使用情况的老化删除，也没有供客户端删除已安装模型的接口。
 
 ## 目录
 
@@ -48,18 +48,26 @@
 ├── figures                    # 架构图
 ├── framework                  # 框架层：下载、文件、配置等管理模块
 │   ├── common                 # 公共事件订阅
-│   └── native                 # 模型管理
+│   └── native
+│       ├── model_manager          # 下载、文件、配置与状态管理
+│       ├── model_auth_manager     # 下载授权
+│       ├── model_download_adapter # 内置 HTTPS 下载适配器
+│       └── model_utils            # 版本工具、偏好设置、XML 解析
 ├── interfaces                 # 对外接口
 │   ├── adapter                # 下载适配接口
-│   └── innerkits             # 原生客户端接口（MMSClient）
+│   └── innerkits              # 原生客户端接口（MMSClient）
 ├── client                     # 模型管理客户端实现
 ├── services                   # 模型管理 SA 服务实现与 IPC 接口
-├── lite_adapter                # 小系统（liteos_a）构建与适配层
+├── lite_adapter               # 小系统（liteos_a）构建与适配层
 ├── test                       # 单元测试、模糊测试与下载示例
 │   ├── demo                   # 下载调用示例
 │   ├── unittest               # 单元测试
 │   └── fuzztest               # 模糊测试
-└── utils                      # 工具模块：解压、文件、定时器、加密等
+├── utils                      # 工具模块：解压、文件、定时器、加密等
+├── patches                    # 本组件依赖的其它仓库的补丁（patches.json）
+├── model_manager_service.gni  # 组件路径与编译开关
+├── bundle.json                # 部件声明（子组件与测试清单）
+└── BUILD.gn                   # 部件编译入口
 ```
 
 ## Inner Kit接口说明
@@ -68,8 +76,9 @@
 
 | 接口名 | 必填字段 | 返回值 / 出参语义 |
 |---|---|---|
-| `CheckUpdate(ModelDownloadInfo &modelInfo, bool &isUpdateAvailable)` | `modelInfo.name` | 入参只需 `name`。检查过程中服务端会回填 `modelInfo`（候选版本 `version`、状态 `status`、包大小 `modelSize` 等）。`isUpdateAvailable` 为出参：`true` 表示同主版本内有更新的版本。 |
+| `CheckUpdate(ModelDownloadInfo &modelInfo, bool &isUpdateAvailable)` | `modelInfo.name` | 入参只需 `name`。有更新时，服务端根据支持清单和已安装版本回填 `modelInfo` 的候选版本 `version`、路径 `path`，并把状态 `status` 置为 `NEED_UPDATE`；无更新时，`version` 为已安装版本，服务端不改写 `path` 与 `status`。HTTPS 模型不回填 `modelSize`。`isUpdateAvailable` 为出参：`true` 表示同主版本内有更新的版本；从未下载过的模型按最新版本报告为有更新。 |
 | `Download(const ModelDownloadInfo &info)` | `info.name` | **异步**：返回 `E_OK` 仅代表下载任务已入队，不代表下载完成；下载进度与最终结果通过 `RegisterStatusCallback` 注册的回调上报。 |
+| `DownloadByCaller(const ModelDownloadInfo &info, int32_t callerPid, uint32_t callerTokenId)` | `info.name`、`callerPid`、`callerTokenId` | 与 `Download` 走同一套下载流程。两个 ID 只在需要用户授权时使用（模型同时允许蜂窝网络且尚未获得授权）：授权弹窗针对 `callerPid`、`callerTokenId` 所标识的应用弹出，即替其请求下载的那个应用。`Download` 此时使用 IPC 调用方，`DownloadByCaller` 则使用传入的参数。 |
 | `DownloadByAuth(const ModelDownloadInfo &info, DownloadAuthResult authResult)` | `info.name`、`authResult` | 基于授权结果下载：在用户选择后调用，`authResult` 取 `AUTHORIZED`（同意，继续下载）或 `DENIED`（拒绝）。 |
 | `Pause(const ModelDownloadInfo &info)` | `info.name` | 暂停指定模型的下载，目标版本由服务端按已存清单解析，调用方无需提供 `version`。 |
 | `Resume(const ModelDownloadInfo &info)` | `info.name` | 恢复已暂停的下载，同样只需 `name`。 |
@@ -110,8 +119,11 @@
 | `COPY_FAILED` | 拷贝失败。 |
 | `INSTALLING` | 安装中。 |
 | `INSTALL_FAILED` | 安装失败。 |
+| `WAITING_AUTH` | 等待用户授权下载。仅声明该值：下载服务从不设置此状态。授权弹窗显示期间，下载请求返回 `MANAGE_E_WAITING_AUTH`（28193023），用户的授权结果通过回调的错误码上报（`MANAGE_USER_AGREE` 或 `MANAGE_E_USER_DENIED`）。 |
+| `COMPILING` | 模型编译中。仅声明该值；本仓没有代码设置此状态。 |
+| `COMPILE_FAILED` | 模型编译失败。仅声明该值；本仓没有代码设置此状态。 |
 
-> 上述枚举定义见 `model_download_info.h`。
+> 上述枚举定义见 `model_download_info.h`。经 IPC 接收 `ModelDownloadInfo` 时不接受 `WAITING_AUTH` 及其之后的取值（`ReadFromParcel` 会拒绝）。
 
 ### 常见错误码
 
@@ -126,13 +138,16 @@
 | 28180483 | `E_INIT_FAILED` | 初始化失败。 |
 | 28180484 | `E_NOT_INIT` | 服务尚未初始化。 |
 | 28180490 | `E_MODEL_NOT_SUPPORT` | 模型不被支持。 |
-| 28180496 | `E_MODEL_NOT_FOUND` | 模型未找到（未安装时 `GetInstallInfo` 返回此类“未安装”语义）。 |
-| 28180499 | `E_WLAN_UNAVAILABLE` | WLAN 不可用。 |
-| 28180502 | `E_NO_PERMISSION` | 无调用权限。 |
-| 28180508 | `E_HASH_MISMATCH` | SHA-256 校验不匹配。 |
+| 28180496 | `E_MODEL_NOT_FOUND` | 模型文件或目录未找到（文件操作返回）。 |
+| 28180498 | `E_WLAN_UNAVAILABLE` | WLAN 不可用。 |
+| 28180501 | `E_NO_PERMISSION` | 无调用权限。 |
+| 28180507 | `E_HASH_MISMATCH` | SHA-256 校验不匹配。 |
+| 28180508 | `E_NO_MORE_TASKS` | 在途任务已满（下载中 3 个加等待 2 个），本次请求未入队，可稍后重试。 |
 | 28192768 | `MANAGE_E_INVALID_MODEL_TYPE` | 模型类型无效。 |
 | 28192770 | `MANAGE_E_MODEL_CONFIG_EMPTY` | 模型配置为空。 |
-| 28192883 | `MANAGE_E_MODEL_INSTALL_FAILED` | 模型安装失败。 |
+| 28192771 | `MANAGE_E_MODEL_TYPE_NOT_FOUND` | 模型不在配置清单中（`GetInstallInfo` 返回）。 |
+| 28192773 | `MANAGE_E_MODEL_NOT_PRE_INSTALL` | 模型在清单中但尚未安装（安装版本为 `v0.0.0`）；`GetInstallInfo` 对这类模型返回此码。启用云端配置后，清单中尚未下载的模型属于这种情况。 |
+| 28192801 | `MANAGE_E_MODEL_INSTALL_FAILED` | 模型安装失败。 |
 
 > 完整列表见 `common/include/mms_error_code.h`。此外，调用 IPC 传输失败时还可能返回底层 IPC 错误码，例如 `5`（`ERR_INVALID_DATA`，数据/序列化异常）。
 
@@ -154,12 +169,15 @@ import { modelManager } from '@kit.ModelManagerSystemKit';
 
 ### 接口与权限
 
-模型下载、查询、暂停、取消等相关接口受系统权限保护，服务端在执行前会校验调用方 token 是否持有对应权限，是否是系统应用或系统服务：
+相关接口受系统权限保护，服务端在执行前校验调用方 token 是否持有对应接口要求的权限（`AccessTokenKit::VerifyAccessToken`，见 `services/src/model_manager_service.cpp`）：
 
-| 权限 | 关联接口 |
-|---|---|
-| `ohos.permission.AUTH_MODEL_DOWNLOAD` | `downloadModel`、`checkModelUpdate`、`pauseDownload`、`resumeDownload`、`cancelDownload`、`getInstallModelInfo`、`onModelStatusChange`、`offModelStatusChange`、`reportModelUsage`、`downloadWithAuthorization` |
+| 权限 | ArkTS 接口（`@ohos.data.modelManager`） | `MMSClient` 方法 |
+|---|---|---|
+| `ohos.permission.DCAS_OTA_PERMISSION` | `checkModelUpdate`、`getInstallModelInfo`、`downloadModel`、`pauseDownload`、`resumeDownload`、`cancelDownload`、`onModelStatusChange`、`offModelStatusChange` | `CheckUpdate`、`GetInstallInfo`、`Download`、`Pause`、`Resume`、`Cancel`、`RegisterStatusCallback`、`UnregisterStatusCallback` |
+| `ohos.permission.AUTH_MODEL_DOWNLOAD` | `downloadWithAuthorization` | `DownloadByCaller`、`DownloadByAuth` |
+| `ohos.permission.DCAS_RUN_MODEL` | （无） | （无；服务接口 `LoadModel`、`RunModel`、`UnloadModel` 校验该权限，但 `MMSClient` 未对外暴露这些方法） |
 
+> ArkTS 一列列出公开接口文档中标注了该权限的接口；`MMSClient` 一列列出本仓服务端实现中校验该权限的方法。
 
 ### 示例
 
@@ -222,7 +240,6 @@ async function updateFlow(): Promise<void> {
     modelManager.offModelStatusChange(MODEL_NAME, statusCallback);
   }
 }
-
 ```
 
 > 原生 C++ 客户端的完整调用示例见 `test/demo/mms_download_demo.cpp`。
@@ -239,21 +256,19 @@ async function updateFlow(): Promise<void> {
 ./build.sh --product-name wukong100 -ccache --build-target model_manager_service
 ```
 
-编译用例（单元测试 + 模糊测试）：
+编译测试与示例程序（`bundle.json` 的 `test` 清单：模型管理、下载适配器与客户端的单元测试，模糊测试和示例程序）：
 
 ```bash
 ./build.sh --product-name wukong100 -ccache --build-target model_manager_service_test
 ```
 
-> `wukong100` 是本仓默认使用的 OpenHarmony 标准系统产品名，并非强制只能在该产品上编译。在其他标准系统产品（如 `rk3568`）上编译时，把 `--product-name` 替换为对应产品名即可。
+> `wukong100` 是本文示例使用的 OpenHarmony 标准系统产品名，并非强制只能在该产品上编译。在别的标准系统产品（如 `rk3568`）上编译时，把 `--product-name` 替换为对应产品名即可。
 
-具体下载适配实现由独立部件 `model_download_adapter`提供，产出运行时加载的 `libmms_download_adapter.z.so`：
+下载适配层随本仓一起编译：源码在 `framework/native/model_download_adapter/`，编入 `mms_utils` 目标（产物 `libmms_utils.z.so`），不需要单独构建下载适配器。只构建该库时：
 
 ```bash
-./build.sh --product-name wukong100 -ccache --build-target model_download_adapter
+./build.sh --product-name wukong100 -ccache --build-target mms_utils
 ```
-
-默认产品镜像会同时包含两个部件。
 
 ### 云端模型仓与部署配置
 
@@ -273,11 +288,11 @@ async function updateFlow(): Promise<void> {
 
 可裁剪 / 可替换的改动范围：
 
-- **下载适配部件**：默认实现为 `model_download_adapter` 部件（`libmms_download_adapter.z.so`，置于系统库目录，如 /system/lib64/），经工厂符号 `CreateModelDownloadAdapter` / `DestroyModelDownloadAdapter` 导出，实现 `interfaces/adapter/i_model_download_adapter.h` 定义的统一下载接口（跨边界数据类型见 `interfaces/adapter/model_download_types.h`）。如需使用私有协议/私有通道，可由另一个部件产出同名固定 SO名称、相同工厂 ABI 的 SO 接管，服务无需改动。是否启用仅取决于该 SO 是否存在（存在即加载）。
-- **能力裁剪**：不需要模型下载的产品可不提供适配 SO；SO 缺失时服务仍可启动，仅打印告警，但无具体下载后端可用，下载类操作返回错误。
-- **扩展模型配置**：可在 `interfaces/adapter/` 的统一接口面新增配置来源；`modelType` 等枚举可按需扩展，但须同步保持 ABI 契约（工厂符号串、目录结构、`mms_adapter_interface` target）不变。
+- **下载适配目录**：默认实现位于本仓 `framework/native/model_download_adapter/`，编译进 `libmms_utils.z.so`（`mms_utils` 目标的产物），运行时不加载独立的 `libmms_download_adapter.z.so`。服务经 `MmsExtendLoader` 直接调用工厂符号 `CreateModelDownloadAdapter` / `DestroyModelDownloadAdapter` 获取适配器实例，适配器实现 `interfaces/adapter/i_model_download_adapter.h` 定义的统一下载接口（跨边界数据类型见 `interfaces/adapter/model_download_types.h`）。如需使用私有协议/私有通道，替换该目录下的实现并保持工厂符号名与接口契约不变，服务其余部分无需改动。
+- **能力裁剪**：下载适配器没有单独的编译开关，适配器及其工厂一并编入 `mms_utils`，服务通过直接调用工厂获取适配器。替换后的工厂返回空指针时，服务仍可启动并打印告警，但没有可用的下载后端，下载类操作返回错误。
+- **扩展模型配置**：可在 `interfaces/adapter/` 的统一接口面新增配置来源；`modelType` 等枚举可按需扩展，但须同步保持接口契约（工厂符号串、目录结构、`mms_adapter_interface` target）不变。
 
-> 注意：模型管理服务不内置下载后端。当未提供 `libmms_download_adapter.z.so` 适配部件时（无论 `use_cloud_config` 取值如何），设备均无联网下载能力，只能使用预装模型。
+> 注意：模型管理服务的联网下载能力由上述适配层提供，适配层随 `libmms_utils.z.so` 一起部署。服务启动时若没有可用的下载适配器，服务仍可启动，已安装的模型仍可查询，但下载类操作返回错误。
 
 ## 约束与限制
 
@@ -285,9 +300,12 @@ async function updateFlow(): Promise<void> {
 
 | 领域 | 约束 |
 |---|---|
-| 失败重试 | 传输失败即终止于 `DOWNLOAD_FAILED`，无带退避的自动重试；恢复需客户端显式 `Resume`，或等系统事件（Wi-Fi 重连）重新触发挂起任务。 |
-| 模型包完整性 | 仅做模型包 ZIP SHA-256 校验，无包签名/证书验证；校验值与模型包来自同一云端仓，只能防传输损坏，不能防源被篡改。 |
-| 并发 | 并发下载上限为编译期常量（`MAX_CONCURRENT_DOWNLOADS = 3`），不支持运行时配置。 |
+| 失败重试 | 传输失败即终止于 `DOWNLOAD_FAILED`，无带退避的自动重试；恢复需客户端显式 `Resume`/`Download`，或由系统事件（Wi-Fi 重连）重新触发挂起任务。传输过程中网络接口被关闭（如关闭 Wi-Fi 开关）时按传输失败处理：任务以 `DOWNLOAD_FAILED`（28192803）结束，已下载的部分文件保留，业务再次请求（HTTPS 模型需 Wi-Fi 已连接）时从断点继续。 |
+| 模型包完整性 | 仅做模型包 ZIP SHA-256 校验，无包签名/证书验证；校验值与模型包来自同一云端仓，只能防传输损坏，不能防源被篡改。没有校验值时不安装模型包：云端模型的校验值取自其版本描述（`version.json`）的 `checksum` 字段。取不到版本描述时不请求模型包，按下载失败上报 `DOWNLOAD_FAILED`（28192803）；取到版本描述但其中没有 `checksum` 时同样不请求模型包，按安装失败上报 `INSTALL_FAILED`（28192801）。非 HTTPS 类型（由服务侧校验）的模型在适配层提供不了校验值时同样拒绝安装（`INSTALL_FAILED`）。 |
+| 并发 | 同时在下载的任务数上限与等待队列容量均为编译期常量：在下载 3 个（`MAX_CONCURRENT_DOWNLOADS`）、等待 2 个（`MAX_WAITING_DOWNLOADS`），合计在途 5 个，不支持运行时配置。在途已满（3 + 2）时再提交新的不同模型，`Download` 同步返回 `E_NO_MORE_TASKS`（28180508），该请求不入队、不发起网络连接，既有任务计数不变。对已在下载或已在等待队列中的模型重复调用 `Download` 返回 `E_OK`（幂等受理）：不新增等待占位，不重启或打断既有任务。因网络中断而挂起（`DOWNLOAD_PAUSED`）的任务同样如此受理：重复请求到达时网络条件已满足（HTTPS 模型需 Wi-Fi 已连接）则重新排入下载队列，有空闲下载位时按受理顺序从断点续传（有空位时立即开始）；未满足则保持挂起，请求返回 `E_OK`。等待任务按受理顺序补位：一路下载结束后，最早受理的等待任务自动开始下载。以上幂等受理与过载同步拒绝由编译开关 `mms_use_concurrent_download_queue` 控制（默认开启）；关闭时仍为 3 路并发下载，但不做过载同步拒绝，等待任务数量不设上限。该开关仅作用于标准系统，小型系统（lite）始终开启。在途已满时，对处于暂停或失败状态的模型调用 `Resume` 同样返回 `E_NO_MORE_TASKS`（28180508）；SDK 自动重新提交的触发下载同样受在途上限约束，被拒绝的模型需要应用重新调用 `Download`。 |
+| 云端配置管理 | 云端支持清单（`support_models.json`）仅在 Wi-Fi 连接时拉取。服务自身不做周期性定时刷新，只在两类场景触发：服务启动（本地配置缺失时立即拉取，否则受 24 小时最小间隔约束）、业务调用 `CheckUpdate`（同样受 24 小时最小间隔约束，期间不重复拉取）。这类调用的一个来源是客户端 SDK：业务进程存活期间，`MMSClient` 每 12 小时对每个已注册状态回调的模型调用一次 `CheckUpdate`，发现有更新时通过该回调告知业务。非 Wi-Fi 时跳过本次刷新且不发起网络请求。配置源只有一个 `serverBaseUrl`（`mms_cloud_server.json`），不支持多配置源。清单整体非法（非 JSON、缺少 `modellist` 数组）时拒绝本次结果并保留既有配置；单个条目非法（缺少必需字段或类型不支持）时只忽略该条目。第一次拉取成功之前，以本地内置配置提供查询基线。拉取或解析失败不自动重试，等待下一次刷新触发。沙箱内的 `install_models.json` 按"备份—写入—恢复—清理"原子化更新，写入中断后下次初始化自动恢复为上一份完整内容。 |
+| 断点续传 | 恢复分两档：传输中断后保留已下载的部分文件（`<模型>.zip.part`），服务存活期间网络恢复（Wi-Fi 重连）时自动续传，挂起的下载也可由业务再次请求（`Download`/`Resume`，HTTPS 模型需 Wi-Fi 已连接）后继续；服务重启后服务自身不自动续传，业务再次触发（`Download`/`Resume`）时从断点继续。客户端 SDK 另有一层补充行为：业务进程存活且该下载未被业务暂停或取消时，服务异常退出后 SDK 会在约 10 秒后自动重新提交该下载（同一模型最多 3 次），服务被按需拉起后从断点继续。服务器不接受断点偏移（忽略 Range 请求或返回 416）时，丢弃部分文件并在同一次下载内自动从 0 完整重新下载。HTTPS 下载仅在 Wi-Fi 连接时进行，无 Wi-Fi 时不建立网络连接：对仅限 Wi-Fi 的模型，请求被受理（返回 `E_OK`）并挂起，Wi-Fi 恢复后自动开始；对允许蜂窝网络的模型，`Download` 同步返回 `E_WLAN_UNAVAILABLE`（28180498）。整包 SHA-256 校验是下载完成的唯一校验：续传拼接后的包校验失配时，在本次下载内从 0 完整重下一次；完整包仍失配则上报 `INSTALL_FAILED`（不置 `READY`）并删除包文件。模型配置与校验值的内容合法性由厂商保证，服务不做签名校验。`IModelDownloadAdapter` 的 `CheckModelInfo`、`RegisterAutoUpgrade` 两个接口在 HTTPS 适配层中不支持（保留接口，无对应能力）。 |
+| 网络条件 | 没有“WLAN 自动下载”开关，服务也不读取任何相关设置：Wi-Fi 连接后，下载请求直接执行（见“断点续传”）。错误码 `E_WLAN_SWITCH_CLOSE`（28180499）作为保留值存在，不会再返回。 |
 | 云端服务器 | `mms_cloud_server.json` 仅含单一 `serverBaseUrl`：支持清单、版本描述与模型包均从该单一地址获取。 |
 | 可观察性 | `GetInstallInfo` 仅对已安装模型返回信息；中间态（`DOWNLOADING`、`DOWNLOAD_PAUSED`）只能通过状态回调观察；取消成功与无更新的 `Download` 不推送回调事件。 |
 
@@ -303,7 +321,7 @@ hilog | grep model_manager_service
 
 **分布式数据管理子系统**
 
-- [model_download_adapter](https://gitcode.com/openharmony-sig/distributeddatamgr_model_download_adapter)
+- [model_download_adapter](https://gitcode.com/openharmony-sig/distributeddatamgr_model_download_adapter)（下载适配器仓库，仅供参考；本组件使用的下载适配器已内置在本仓 `framework/native/model_download_adapter/` 下）
 
 **模型仓库**
 

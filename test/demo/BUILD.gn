@@ -21,98 +21,106 @@ if (defined(ohos_lite)) {
   group("demo") {
   }
 } else {
+  import("//build/test.gni")
+  import("../../model_manager_service.gni")
 
-import("//build/test.gni")
-import("../../model_manager_service.gni")
+  # Built like the TDD unit tests and deployed under the same test directory
+  # (tests/unittest/model_manager_service/deployment). They link the real
+  # mms_client and exercise the download control flow against the running
+  # service on a device.
+  #  - mms_download_demo: CheckUpdate -> RegisterStatusCallback -> Download
+  #    -> GetInstallInfo, then loads the downloaded model with MindSpore Lite
+  #    to verify load/infer/unload.
+  #  - mms_download_flow_test: combined download/update/pause/resume/cancel
+  #    lifecycle (race-tolerant, no inference). The acceptance flows of the
+  #    task-admission, cloud-config and breakpoint-resume changes live in the
+  #    same executable (mms_download_spec_flow_test.cpp).
+  module_output_path = "model_manager_service/deployment"
 
-# Built like the TDD unit tests and deployed under the same test directory
-# (tests/unittest/model_manager_service/deployment). They link the real
-# mms_client and exercise the download control flow against the running
-# service on a device.
-#  - mms_download_demo: CheckUpdate -> RegisterStatusCallback -> Download
-#    -> GetInstallInfo, then loads the downloaded model with MindSpore Lite
-#    to verify load/infer/unload.
-#  - mms_download_flow_test: combined download/update/pause/resume/cancel
-#    lifecycle (race-tolerant, no inference).
-module_output_path = "model_manager_service/deployment"
+  ohos_unittest("mms_download_demo") {
+    module_out_path = module_output_path
+    resource_config_file = "resource/ohos_test.xml"
+    sanitize = {
+      ubsan = true
+      boundary_sanitize = true
+      cfi = true
+      cfi_cross_dso = true
+      debug = false
+    }
 
-ohos_unittest("mms_download_demo") {
-  module_out_path = module_output_path
-  resource_config_file = "resource/ohos_test.xml"
-  sanitize = {
-    ubsan = true
-    boundary_sanitize = true
-    cfi = true
-    cfi_cross_dso = true
-    debug = false
+    sources = [ "mms_download_demo.cpp" ]
+
+    include_dirs = [
+      "${mms_common_path}/include",
+      "${mms_interfaces_path}/innerkits",
+      "${mms_client_path}/include",
+      "${mms_framework_path}/common/include",
+      "${mms_utils_path}/include",
+    ]
+
+    public_configs = [ "${mms_service_path}:mms_idl_config" ]
+
+    deps = [ "${mms_client_path}:mms_client" ]
+
+    external_deps = [
+      "access_token:libaccesstoken_sdk",
+      "access_token:libtoken_setproc",
+      "c_utils:utils",
+      "hilog:libhilog",
+      "ipc:ipc_core",
+      "mindspore:mindspore_ndk",
+    ]
   }
 
-  sources = [ "mms_download_demo.cpp" ]
+  ohos_unittest("mms_download_flow_test") {
+    module_out_path = module_output_path
+    sanitize = {
+      ubsan = true
+      boundary_sanitize = true
+      cfi = true
+      cfi_cross_dso = true
+      debug = false
+    }
 
-  include_dirs = [
-    "${mms_common_path}/include",
-    "${mms_interfaces_path}/innerkits",
-    "${mms_client_path}/include",
-    "${mms_framework_path}/common/include",
-    "${mms_utils_path}/include",
-  ]
+    sources = [
+      "mms_download_flow_test.cpp",
+      "mms_download_spec_flow_test.cpp",
+      "mms_download_spec_flow_test_helper.cpp",
+    ]
 
-  public_configs = [ "${mms_service_path}:mms_idl_config" ]
+    include_dirs = [
+      "${mms_common_path}/include",
+      "${mms_interfaces_path}/innerkits",
+      "${mms_client_path}/include",
+      "${mms_framework_path}/common/include",
+      "${mms_utils_path}/include",
+    ]
 
-  deps = [
-    "${mms_client_path}:mms_client",
-  ]
+    public_configs = [ "${mms_service_path}:mms_idl_config" ]
 
-  external_deps = [
-    "hilog:libhilog",
-    "ipc:ipc_core",
-    "c_utils:utils",
-    "mindspore:mindspore_ndk",
-    "access_token:libaccesstoken_sdk",
-    "access_token:libtoken_setproc",
-  ]
-}
+    deps = [ "${mms_client_path}:mms_client" ]
 
-ohos_unittest("mms_download_flow_test") {
-  module_out_path = module_output_path
-  sanitize = {
-    ubsan = true
-    boundary_sanitize = true
-    cfi = true
-    cfi_cross_dso = true
-    debug = false
+    external_deps = [
+      "access_token:libaccesstoken_sdk",
+      "access_token:libtoken_setproc",
+
+      # memcpy_s (securec.h) of the unprivileged reader.
+      "bounds_checking_function:libsec_static",
+      "c_utils:utils",
+
+      # The acceptance flows publish the Wi-Fi connection-state common event
+      # (system common event; the borrowed native token may publish it).
+      "common_event_service:cesfwk_innerkits",
+      "hilog:libhilog",
+      "ipc:ipc_core",
+    ]
   }
 
-  sources = [ "mms_download_flow_test.cpp" ]
-
-  include_dirs = [
-    "${mms_common_path}/include",
-    "${mms_interfaces_path}/innerkits",
-    "${mms_client_path}/include",
-    "${mms_framework_path}/common/include",
-    "${mms_utils_path}/include",
-  ]
-
-  public_configs = [ "${mms_service_path}:mms_idl_config" ]
-
-  deps = [
-    "${mms_client_path}:mms_client",
-  ]
-
-  external_deps = [
-    "hilog:libhilog",
-    "ipc:ipc_core",
-    "c_utils:utils",
-    "access_token:libaccesstoken_sdk",
-    "access_token:libtoken_setproc",
-  ]
-}
-
-group("demo") {
-  testonly = true
-  deps = [
-    ":mms_download_demo",
-    ":mms_download_flow_test",
-  ]
-}
+  group("demo") {
+    testonly = true
+    deps = [
+      ":mms_download_demo",
+      ":mms_download_flow_test",
+    ]
+  }
 }  # if (defined(ohos_lite))

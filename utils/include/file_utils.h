@@ -36,6 +36,10 @@ public:
     static bool IsDirectory(const std::string& path);
     static bool ChownFileOrDir(const std::string& path, const uid_t newUid, const gid_t newGid);
 
+    // Free space a package needs before it is extracted; 0 means the need cannot be computed and
+    // the package is refused. The rule is defined per platform: the standard system keeps its
+    // fixed rule (utils/src/file_utils_disk_space.cpp), the small system derives the need from
+    // the content of the package (lite_adapter/port/file_utils_disk_space_lite.cpp).
     static uint64_t GetRequiredDiskSpace(const std::string &downloadPath, uint64_t modelSize);
     static int32_t CheckAvailDiskSpace(const std::string &path, uint64_t requiredSize);
     static std::string GetParentPath(const std::string &path);

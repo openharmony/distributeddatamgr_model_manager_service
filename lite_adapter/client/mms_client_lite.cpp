@@ -23,6 +23,8 @@
 #include <iproxy_client.h>
 #include <samgr_lite.h>
 #include <ipc_skeleton.h>
+#include <securec.h>
+#include <serializer.h>
 
 #include "mms_client.h"
 #include "mms_codec.h"
@@ -35,7 +37,9 @@ namespace OHOS {
 namespace ModelManagerService {
 
 namespace {
-constexpr size_t MMS_CLIENT_BUF_SIZE = 16 * 1024;
+// liteipc (serializer.h) accepts buffers of at most MAX_IO_SIZE bytes: IpcIoInit() leaves a
+// larger buffer uninitialized and every following write fails.
+constexpr size_t MMS_CLIENT_BUF_SIZE = MAX_IO_SIZE;
 constexpr size_t MMS_CLIENT_OBJ_NUM = 8;
 constexpr int32_t WAIT_SERVER_RETRY = 50;
 constexpr int32_t WAIT_SERVER_INTERVAL_SEC = 1;
@@ -97,30 +101,46 @@ IClientProxy *GetServerProxy()
     return nullptr;
 }
 
-// Synchronous Invoke context: the ipc_single notify callback stores the
-// reply IpcIo and signals completion.
+// Synchronous Invoke context: the notify callback copies the reply into the
+// caller-owned buffer and signals completion. The framework releases its reply
+// buffer as soon as the callback returns, so the reply must be captured inside
+// the callback.
 struct SyncContext {
     std::mutex mutex;
     std::condition_variable cond;
     bool done = false;
+    bool replyCopied = false;
     int32_t result = 0;
-    IpcIo *reply = nullptr;
+    IpcIo *reply = nullptr;      // caller-owned IpcIo, rebuilt over replyBuf
+    uint8_t *replyBuf = nullptr; // caller-owned storage for the reply data
+    size_t replyBufSize = 0;
 };
 
 int32_t OnSyncReply(void *owner, int32_t code, IpcIo *reply)
 {
-    (void)code;
     auto *ctx = static_cast<SyncContext *>(owner);
     std::lock_guard<std::mutex> lock(ctx->mutex);
-    ctx->reply = reply;
     ctx->result = code;
+    // A received reply is a read-only view of framework memory: the data starts
+    // at bufferCur and bufferLeft is its length. Replies of this service carry
+    // plain values and length-prefixed strings only (no object handles).
+    if (code == EC_SUCCESS && reply != nullptr && reply->bufferLeft > 0 &&
+        reply->bufferLeft <= ctx->replyBufSize) {
+        if (memcpy_s(ctx->replyBuf, ctx->replyBufSize, reply->bufferCur, reply->bufferLeft) != EOK) {
+            MMS_LOGE("Lite client failed to copy the service reply");
+        } else {
+            IpcIoInit(ctx->reply, ctx->replyBuf, reply->bufferLeft, 0);
+            ctx->replyCopied = true;
+        }
+    }
     ctx->done = true;
     ctx->cond.notify_all();
     return EC_SUCCESS;
 }
 
-// Performs a synchronous Invoke and returns the reply IpcIo (valid until the
-// next call on this thread). buildReq fills the request buffer.
+// Performs a synchronous Invoke and returns the reply IpcIo (a private copy of
+// the service reply, valid until the next call on this thread). buildReq fills
+// the request buffer.
 IpcIo *SyncInvoke(uint32_t code, const std::function<void(IpcIo *)> &buildReq, int32_t &retOut)
 {
     retOut = static_cast<int32_t>(MMSError::E_OK);
@@ -140,10 +160,11 @@ IpcIo *SyncInvoke(uint32_t code, const std::function<void(IpcIo *)> &buildReq, i
 
     static thread_local uint8_t replyBuf[MMS_CLIENT_BUF_SIZE];
     static thread_local IpcIo reply;
-    IpcIoInit(&reply, replyBuf, sizeof(replyBuf), MMS_CLIENT_OBJ_NUM);
 
     SyncContext ctx;
     ctx.reply = &reply;
+    ctx.replyBuf = replyBuf;
+    ctx.replyBufSize = sizeof(replyBuf);
     int32_t rc = proxy->Invoke(proxy, code, &req, &ctx, OnSyncReply);
     if (rc != EC_SUCCESS) {
         retOut = static_cast<int32_t>(MMSError::SERVICE_E_IPC_WRITE_FAILED);
@@ -155,7 +176,30 @@ IpcIo *SyncInvoke(uint32_t code, const std::function<void(IpcIo *)> &buildReq, i
         retOut = static_cast<int32_t>(MMSError::E_TIMEOUT_OVERFLOW);
         return nullptr;
     }
+    if (!ctx.replyCopied) {
+        MMS_LOGE("Lite client failed to capture the service reply");
+        retOut = static_cast<int32_t>(MMSError::SERVICE_E_IPC_READ_FAILED);
+        return nullptr;
+    }
     return &reply;
+}
+
+// Invokes a request whose reply carries only the service result (download /
+// pause / resume / cancel) and returns that result. The IPC status is kept
+// when the request fails or the reply cannot be decoded.
+int32_t SyncInvokeForResult(uint32_t code, const ModelDownloadInfo &info)
+{
+    int32_t rc = 0;
+    IpcIo *reply = SyncInvoke(code, [&info](IpcIo *io) { MmsWriteInfo(io, info); }, rc);
+    if (reply == nullptr) {
+        return rc;
+    }
+    int32_t ret = 0;
+    if (!ReadInt32(reply, &ret)) {
+        MMS_LOGE("Lite client failed to decode the service result");
+        return static_cast<int32_t>(MMSError::SERVICE_E_IPC_READ_FAILED);
+    }
+    return ret;
 }
 } // namespace
 
@@ -229,30 +273,22 @@ int32_t MMSClient::GetInstallInfo(const std::string &modelName, ModelDownloadInf
 
 int32_t MMSClient::Download(const ModelDownloadInfo &info)
 {
-    int32_t rc = 0;
-    (void)SyncInvoke(MMS_IPC_DOWNLOAD, [&info](IpcIo *io) { MmsWriteInfo(io, info); }, rc);
-    return rc;
+    return SyncInvokeForResult(MMS_IPC_DOWNLOAD, info);
 }
 
 int32_t MMSClient::Cancel(const ModelDownloadInfo &info)
 {
-    int32_t rc = 0;
-    (void)SyncInvoke(MMS_IPC_CANCEL, [&info](IpcIo *io) { MmsWriteInfo(io, info); }, rc);
-    return rc;
+    return SyncInvokeForResult(MMS_IPC_CANCEL, info);
 }
 
 int32_t MMSClient::Pause(const ModelDownloadInfo &info)
 {
-    int32_t rc = 0;
-    (void)SyncInvoke(MMS_IPC_PAUSE, [&info](IpcIo *io) { MmsWriteInfo(io, info); }, rc);
-    return rc;
+    return SyncInvokeForResult(MMS_IPC_PAUSE, info);
 }
 
 int32_t MMSClient::Resume(const ModelDownloadInfo &info)
 {
-    int32_t rc = 0;
-    (void)SyncInvoke(MMS_IPC_RESUME, [&info](IpcIo *io) { MmsWriteInfo(io, info); }, rc);
-    return rc;
+    return SyncInvokeForResult(MMS_IPC_RESUME, info);
 }
 
 // Caller-token based download is an L2 standard-system feature (it relies on

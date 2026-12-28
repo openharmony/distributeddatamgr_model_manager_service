@@ -30,7 +30,7 @@ namespace ModelManagerService {
 // LocalModelConfigManager. Whether this descriptor is preinstalled is
 // controlled at build time by the component feature
 // model_manager_service_enable_cloud_config. Download routing is independent
-// (by whether the download adapter SO is loaded).
+// (by whether a download adapter is set).
 
 enum class ConfigFileStatus {
     NOEXIST = 0,
@@ -63,7 +63,7 @@ public:
 //   * descriptor absent  -> LocalModelConfigManager (ROM/OTA preinstalled).
 // Preinstall of the descriptor is gated by the component feature
 // model_manager_service_enable_cloud_config. Download is routed independently
-// by whether libmms_download_adapter.z.so is loaded.
+// by whether a download adapter is set in ModelDownloadManager.
 class ModelConfigManager {
 public:
     static ModelConfigManager &GetInstance();

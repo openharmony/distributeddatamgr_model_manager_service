@@ -146,16 +146,10 @@ int32_t CommonUtils::CheckWlanState()
 
 bool CommonUtils::IsWifiConnected()
 {
+    if (auto mock = CommonUtilsMock::GetMock()) {
+        return mock->IsWifiConnected();
+    }
     return true;
-}
-
-bool CommonUtils::IsWlanAutoSwitchOn()
-{
-    return true;
-}
-
-void CommonUtils::InitDataValue()
-{
 }
 
 MMSTimer &MMSTimer::GetInstance()

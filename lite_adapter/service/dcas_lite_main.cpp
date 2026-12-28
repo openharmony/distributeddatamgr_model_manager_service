@@ -100,7 +100,9 @@ void InitService()
     sleep(MMS_SAMGR_WARMUP_SEC);
     SAMGR_GetInstance()->RegisterService(reinterpret_cast<Service *>(&g_mmsService));
     SAMGR_GetInstance()->RegisterDefaultFeatureApi(MMS_LITE_SERVICE_NAME, GET_IUNKNOWN(g_mmsService));
-    MmsLiteInitCore();
+    // The model manager core is not initialized here on purpose: this
+    // function runs from .init_array, before the global objects of the core
+    // (its std::string paths and path white lists) are constructed. See main().
 }
 SYSEX_SERVICE_INIT(InitService);
 } // namespace
@@ -136,6 +138,10 @@ int main(int argc, char **argv)
     (void)argc;
     (void)argv;
     InstallExitSignalHandlers();
+    // Initialize the core once every static initializer of the process has
+    // run, and before samgr starts dispatching requests, so that no request
+    // can reach a core that is not initialized.
+    MmsLiteInitCore();
     HOS_SystemInit();
     // Keep the service process alive; requests are handled by the samgr task.
     while (g_keepRunning) {

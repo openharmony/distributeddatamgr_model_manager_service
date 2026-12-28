@@ -163,18 +163,21 @@ public:
     {
         std::lock_guard<std::mutex> lock(mutex_);
         data_.erase(key);
-        return Flush() ? E_OK : E_ERROR;
+        // The mutex is held here, so the file is written through StoreLocked(): Flush() would lock
+        // the same mutex a second time and never return.
+        return StoreLocked() ? E_OK : E_ERROR;
     }
 
-    bool FlushSync()
+    // Same contract as the platform API: an error code, E_OK on success.
+    int FlushSync()
     {
         std::lock_guard<std::mutex> lock(mutex_);
-        return StoreLocked();
+        return StoreLocked() ? E_OK : E_ERROR;
     }
 
     int Flush()
     {
-        return FlushSync() ? E_OK : E_ERROR;
+        return FlushSync();
     }
 
 private:

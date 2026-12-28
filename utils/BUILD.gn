@@ -61,6 +61,7 @@ if (defined(ohos_lite)) {
     sources = [
       "${mms_frameworks_native_path}/model_utils/src/preference_manager.cpp",
       "${mms_utils_path}/src/file_utils.cpp",
+      "${mms_utils_path}/src/file_utils_disk_space.cpp",
       "${mms_utils_path}/src/mms_ffrt.cpp",
       "${mms_utils_path}/src/samgr_utils.cpp",
     ]
@@ -121,9 +122,9 @@ if (defined(ohos_lite)) {
       "${mms_framework_path}/common/src/mms_event_subscriber.cpp",
       "${mms_frameworks_native_path}/model_download_adapter/src/adapter_factory.cpp",
       "${mms_frameworks_native_path}/model_download_adapter/src/http_download_adapter.cpp",
+      "${mms_frameworks_native_path}/model_download_adapter/src/http_download_adapter_ca.cpp",
       "${mms_frameworks_native_path}/model_utils/src/model_version_utils.cpp",
       "${mms_utils_path}/src/common_utils.cpp",
-      "${mms_utils_path}/src/mms_base_rdb_helper.cpp",
       "${mms_utils_path}/src/mms_extend_loader.cpp",
       "${mms_utils_path}/src/mms_scheduled_timer.cpp",
       "${mms_utils_path}/src/mms_sha256_hasher.cpp",
@@ -141,7 +142,6 @@ if (defined(ohos_lite)) {
       "c_utils:utils",
       "common_event_service:cesfwk_innerkits",
       "curl:curl_shared",
-      "data_share:datashare_consumer",
       "ffrt:libffrt",
       "hilog:libhilog",
       "ipc:ipc_core",

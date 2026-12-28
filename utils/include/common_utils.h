@@ -25,16 +25,14 @@ namespace OHOS {
 namespace ModelManagerService {
 class CommonUtils {
 public:
+    // Returns E_OK when Wi-Fi is connected, otherwise E_WLAN_UNAVAILABLE.
     static int32_t CheckWlanState();
-    static void InitDataValue();
-    // True only when Wi-Fi is actually connected, regardless of the
-    // user-facing "auto download on Wi-Fi" switch.
+    // True only when Wi-Fi is actually connected.
     static bool IsWifiConnected();
 
 private:
     CommonUtils() = delete;
     ~CommonUtils() = delete;
-    static bool IsWlanAutoSwitchOn();
 };
 }  // namespace ModelManagerService
 }  // namespace OHOS

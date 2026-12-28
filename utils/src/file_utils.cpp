@@ -26,7 +26,6 @@
 #include "mms_logger.h"
 #include "mms_error_code.h"
 
-constexpr int64_t MODEL_SIZE_BUFFER_FACTOR = 2; // downloaded size must not exceed 2x model size + reserved buffer
 
 namespace OHOS {
 namespace ModelManagerService {
@@ -319,27 +318,6 @@ std::string FileUtils::ForceCanonical(const std::string &path)
         return "";
     }
     return normalizedPath;
-}
-
-uint64_t FileUtils::GetRequiredDiskSpace(const std::string &downloadPath, uint64_t modelSize)
-{
-    uint64_t downloadedSize;
-    uint64_t reservedSize = 500 * ONE_MB_SIZE;  // 500M
-    if (CheckModelDownloadFile(downloadPath, downloadedSize) != static_cast<int32_t>(MMSError::E_OK)) {
-        downloadedSize = 0;
-    }
-    // Check for overflow before multiplication
-    if (modelSize > reservedSize) {
-        MMS_LOGE("Model size too large, overflow risk");
-        return 0;
-    }
-    // Zip file + unzip file size
-    if (downloadedSize > modelSize * MODEL_SIZE_BUFFER_FACTOR + reservedSize) {
-        MMS_LOGE("Downloaded size is larger than required space.");
-        return 0;
-    }
-
-    return modelSize * MODEL_SIZE_BUFFER_FACTOR + reservedSize - downloadedSize;
 }
 
 int32_t FileUtils::CheckModelDownloadFile(const std::string &downloadPath, uint64_t &size)

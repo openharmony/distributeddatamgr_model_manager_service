@@ -32,7 +32,6 @@
         "cJSON",
         "c_utils",
         "curl",
-        "data_share",
         "ffrt",
         "hilog",
         "init",
@@ -151,6 +150,7 @@
       ],
       "test": [
         "//foundation/distributeddatamgr/model_manager_service/test/unittest/model_manager:unittest",
+        "//foundation/distributeddatamgr/model_manager_service/test/unittest/model_download_adapter:unittest",
         "//foundation/distributeddatamgr/model_manager_service/test/unittest/client:unittest",
         "//foundation/distributeddatamgr/model_manager_service/test/fuzztest:fuzztest",
         "//foundation/distributeddatamgr/model_manager_service/test/demo:demo"

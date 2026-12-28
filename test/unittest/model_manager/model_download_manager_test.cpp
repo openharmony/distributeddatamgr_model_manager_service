@@ -32,6 +32,8 @@
 #include "i_model_download_adapter.h"
 #include "parameters.h"
 #include "mms_sha256_hasher.h"
+#include "common_utils.h"
+#include "preference_manager.h"
 
 using namespace testing::ext;
 using namespace std::filesystem;
@@ -562,6 +564,111 @@ HWTEST_F(ModelDownloadManagerTest, DownloadCallback_DownloadFail_001, TestSize.L
     EXPECT_NO_FATAL_FAILURE(manager.DownloadCallback(info));
 }
 
+HWTEST_F(ModelDownloadManagerTest, DownloadCallback_InstallFail_001, TestSize.Level1)
+{
+    // An install-chain failure reported by an adapter (the HTTPS adapter
+    // reports a package that fails its SHA-256 this way, spec EB-5) reaches
+    // the business callback as INSTALL_FAILED with the unified install error
+    // code, not with the E_OK of the config lookup.
+    ModelDownloadManager& manager = ModelDownloadManager::GetInstance();
+    ModelUpdateCallbackInfo info;
+    info.pluginName = "test_model";
+    info.status = ModelUpgradeStatus::INSTALL_FAILED;
+    info.progress = 0;
+    info.currentPluginVersion = "1110000001";
+
+    int32_t reportedError = 0;
+    ModelStatus reportedStatus = ModelStatus::UNDOWNLOADED;
+    auto callback = [&reportedError, &reportedStatus](int32_t ret, ModelDownloadInfo& info) {
+        reportedError = ret;
+        reportedStatus = info.GetStatus();
+        return static_cast<int32_t>(MMSError::E_OK);
+    };
+    manager.RegisterDownloadCallback(callback);
+    ModelConfig activeConfig;
+    activeConfig.modelName = info.pluginName;
+    manager.activeDownloads_[info.pluginName] = activeConfig;
+    EXPECT_NO_FATAL_FAILURE(manager.DownloadCallback(info));
+    EXPECT_EQ(reportedError, static_cast<int32_t>(MMSError::MANAGE_E_MODEL_INSTALL_FAILED));
+    EXPECT_EQ(reportedStatus, ModelStatus::INSTALL_FAILED);
+}
+
+// What the service callback received for one report of the download manager.
+struct InstallFailReport {
+    int32_t error = 0;
+    int32_t storeResult = static_cast<int32_t>(MMSError::E_OK);
+    ModelStatus status = ModelStatus::UNKNOWN;
+};
+
+// Opens the preference store for one test and restores the previous state
+// afterwards; the other tests of this suite run without an open store.
+class PreferenceStoreGuard {
+public:
+    PreferenceStoreGuard()
+    {
+        wasOpen_ = PreferenceManager::GetInstance().preference_ != nullptr;
+        opened_ = PreferenceManager::GetInstance().InitPreference();
+    }
+
+    ~PreferenceStoreGuard()
+    {
+        if (opened_ && !wasOpen_) {
+            PreferenceManager::GetInstance().ClosePreferences();
+        }
+    }
+
+    bool opened_ = false;
+    bool wasOpen_ = false;
+};
+
+/**
+ * @tc.name: DownloadCallback_InstallFailWhileDownloading_001
+ * @tc.desc: An install-chain failure reported while the model is DOWNLOADING is stored as INSTALL_FAILED.
+ * @tc.type: FUNC
+ * @tc.require: The install stage of a HTTPS model is entered from DOWNLOADING, so a
+ *   package that fails its SHA-256 (spec EB-5) or its extraction is reported while
+ *   the stored status is DOWNLOADING. The status store step of the service callback
+ *   (ModelFileManager::DownLoadCallback) must accept INSTALL_FAILED from
+ *   DOWNLOADING; a rejected step would report DOWNLOAD_FAILED to the business.
+ */
+HWTEST_F(ModelDownloadManagerTest, DownloadCallback_InstallFailWhileDownloading_001, TestSize.Level1)
+{
+    PreferenceStoreGuard store;
+    ASSERT_TRUE(store.opened_);
+    const std::string modelName = "https_eb5_install_fail";
+    ModelDownloadManager& manager = ModelDownloadManager::GetInstance();
+    ModelStatusManager& statusManager = ModelStatusManager::GetInstance();
+    ASSERT_EQ(statusManager.SetModelStatus(modelName, ModelStatus::UNDOWNLOADED),
+        static_cast<int32_t>(MMSError::E_OK));
+    ASSERT_EQ(statusManager.SetModelStatus(modelName, ModelStatus::DOWNLOADING),
+        static_cast<int32_t>(MMSError::E_OK));
+
+    ModelUpdateCallbackInfo info;
+    info.pluginName = modelName;
+    info.status = ModelUpgradeStatus::INSTALL_FAILED;
+    info.progress = 0;
+    info.currentPluginVersion = "1110000001";
+
+    // The callback stays registered on the singleton after the test, so it
+    // only refers to shared state.
+    auto seen = std::make_shared<InstallFailReport>();
+    manager.RegisterDownloadCallback([seen](int32_t ret, ModelDownloadInfo& info) {
+        seen->error = ret;
+        seen->status = info.GetStatus();
+        // Status store step of ModelFileManager::DownLoadCallback.
+        seen->storeResult = ModelStatusManager::GetInstance().SetModelStatus(info.GetName(), info.GetStatus());
+        return seen->storeResult;
+    });
+    ModelConfig activeConfig;
+    activeConfig.modelName = modelName;
+    manager.activeDownloads_[modelName] = activeConfig;
+    EXPECT_NO_FATAL_FAILURE(manager.DownloadCallback(info));
+    EXPECT_EQ(seen->error, static_cast<int32_t>(MMSError::MANAGE_E_MODEL_INSTALL_FAILED));
+    EXPECT_EQ(seen->status, ModelStatus::INSTALL_FAILED);
+    EXPECT_EQ(seen->storeResult, static_cast<int32_t>(MMSError::E_OK));
+    EXPECT_EQ(statusManager.GetModelStatus(modelName), ModelStatus::INSTALL_FAILED);
+}
+
 HWTEST_F(ModelDownloadManagerTest, DownloadCallback_DownloadPause_001, TestSize.Level1)
 {
     ModelDownloadManager& manager = ModelDownloadManager::GetInstance();
@@ -805,6 +912,34 @@ HWTEST_F(ModelDownloadManagerTest, GetTargetZipHash_VersionInfoFail_001, TestSiz
     std::string hash = manager.GetTargetZipHash(request);
 
     EXPECT_EQ(hash, "");
+}
+
+// Control for the integrity gate of the manager (decision D-4): a HTTPS
+// package has been verified by the download adapter, so the manager must not
+// refuse it for the missing manager-side checksum. No package exists in this
+// case, so the result is the extraction failure and not the gate's (and not
+// the directory failure either, which would mean the gate was not reached).
+HWTEST_F(ModelDownloadManagerTest, VerifyAndExtractModel_Https_NotRefusedByChecksumGate, TestSize.Level1)
+{
+    ModelDownloadManager& manager = ModelDownloadManager::GetInstance();
+    ModelConfig modelConfig;
+    modelConfig.modelName = "https_gate_control";
+    modelConfig.downloadPath = MMS_SERVICE_BOX_PATH + "models/";
+    ASSERT_TRUE(FileUtils::CreateDirectory(modelConfig.downloadPath, 0755)) <<
+        "precondition: model directory of the service box";
+    modelConfig.packagePath = MMS_SERVICE_BOX_PATH;
+    modelConfig.modelVersionCode = "v1.0.0";
+    modelConfig.updateType = UpdateType::HTTPS;
+
+    auto callback = [](int32_t ret, ModelDownloadInfo& info) {
+        return static_cast<int32_t>(MMSError::E_OK);
+    };
+    manager.RegisterDownloadCallback(callback);
+    int32_t ret = manager.VerifyAndExtractModel(modelConfig);
+
+    EXPECT_NE(ret, static_cast<int32_t>(MMSError::E_MODEL_VERIFY_FAILED));
+    EXPECT_NE(ret, static_cast<int32_t>(MMSError::E_DIRECTORY_CREATE_FAILED));
+    EXPECT_NE(ret, static_cast<int32_t>(MMSError::E_OK));
 }
 
 HWTEST_F(ModelDownloadManagerTest, VerifyZipHash_Fail_001, TestSize.Level1)
@@ -1697,6 +1832,38 @@ HWTEST_F(ModelDownloadManagerTest, ProcessDownloadCancel_WithInstallConfig_001, 
     EXPECT_NO_FATAL_FAILURE(manager.ProcessDownloadCancel(info));
 }
 
+/**
+ * @tc.name: ProcessNoUpdateStatus_RestoresStatus_001
+ * @tc.desc: A task that finds no newer version puts the status back and releases the slot.
+ * @tc.type: FUNC
+ * @tc.require: LaunchDownloadTask enters DOWNLOADING before the version query. When the
+ *   cloud reports NO_UPDATE nothing was transferred, so the status is put back as
+ *   ProcessDownloadCancel does: UNDOWNLOADED for a model without an install config
+ *   (the READY branch needs an install config and is covered by the mock tests).
+ *   Before the fix the model stayed DOWNLOADING and every later request was
+ *   answered with "no need download".
+ */
+HWTEST_F(ModelDownloadManagerTest, ProcessNoUpdateStatus_RestoresStatus_001, TestSize.Level1)
+{
+    PreferenceStoreGuard store;
+    ASSERT_TRUE(store.opened_);
+    const std::string modelName = "no_update_not_installed";
+    ModelDownloadManager& manager = ModelDownloadManager::GetInstance();
+    ModelStatusManager& statusManager = ModelStatusManager::GetInstance();
+    ASSERT_EQ(statusManager.SetModelStatus(modelName, ModelStatus::UNDOWNLOADED),
+        static_cast<int32_t>(MMSError::E_OK));
+    ASSERT_EQ(statusManager.SetModelStatus(modelName, ModelStatus::DOWNLOADING),
+        static_cast<int32_t>(MMSError::E_OK));
+    ModelConfig activeConfig;
+    activeConfig.modelName = modelName;
+    manager.activeDownloads_[modelName] = activeConfig;
+
+    EXPECT_NO_FATAL_FAILURE(manager.ProcessNoUpdateStatus(modelName));
+
+    EXPECT_EQ(statusManager.GetModelStatus(modelName), ModelStatus::UNDOWNLOADED);
+    EXPECT_EQ(manager.activeDownloads_.count(modelName), 0);
+}
+
 HWTEST_F(ModelDownloadManagerTest, IsModelVersionCompatible_ParseIntFail_001, TestSize.Level1)
 {
     ModelDownloadManager& manager = ModelDownloadManager::GetInstance();
@@ -1830,6 +1997,335 @@ HWTEST_F(ModelDownloadManagerTest, ScheduleOldMinorCleanup_SameMajorPatch_001, T
     EXPECT_TRUE(exists(otherDir));
 
     remove_all(modelDir);
+}
+
+namespace {
+// Model names whose alphabetical order differs from their submission order.
+const std::vector<std::string> QUEUE_ORDER_MODELS = { "qo_zulu", "qo_alpha", "qo_mike" };
+const std::vector<std::string> QUEUE_ORDER_AFTER_ERASE = { "qo_zulu", "qo_mike" };
+const std::vector<std::string> QUEUE_ORDER_FIRST_REFILL = { "qo_zulu" };
+const std::vector<std::string> QUEUE_ORDER_SECOND_REFILL = { "qo_zulu", "qo_alpha" };
+
+std::vector<std::string> QueuedModelNames(OrderedTaskQueue& queue)
+{
+    std::vector<std::string> names;
+    for (const auto& kv : queue) {
+        names.push_back(kv.first);
+    }
+    return names;
+}
+
+ModelConfig MakeQueueOrderConfig(const std::string& modelName)
+{
+    ModelConfig config;
+    config.modelName = modelName;
+    config.downloadPath = "/data/download";
+    config.modelVersionCode = "11100000001";
+    config.otaPath = "/data/ota";
+    config.serviceName = "mms_service";
+    config.modelEnable = true;
+    // No Wi-Fi gating and no HTTPS routing: the scheduler hands the task to
+    // the download adapter directly.
+    config.network = NetworkType::NETWORK_WIFI_AND_CELLULAR;
+    return config;
+}
+
+// Records the order in which the manager dispatches download tasks.
+class RecordingDownloadAdapter : public IModelDownloadAdapter {
+public:
+    int32_t CheckModelInfo(ModelConfig& config, std::vector<ModelVersionInfo>& versions) override
+    {
+        return Ok();
+    }
+
+    int32_t Download(const ModelConfig& config, const ModelDownloadCallback& callback) override
+    {
+        dispatched.push_back(config.modelName);
+        return Ok();
+    }
+
+    int32_t Pause(const ModelConfig& config) override
+    {
+        return Ok();
+    }
+
+    int32_t Cancel(const ModelConfig& config) override
+    {
+        return Ok();
+    }
+
+    int32_t Delete(const ModelConfig& config) override
+    {
+        return Ok();
+    }
+
+    int32_t RegisterAutoUpgrade(const ModelConfig& config) override
+    {
+        return Ok();
+    }
+
+    int32_t Install(const std::vector<ModelConfig>& configs, const std::vector<int32_t>& fds) override
+    {
+        return Ok();
+    }
+
+    int32_t GetUpdateInfo(const ModelConfig& config, ModelDownloadInfo& info) override
+    {
+        return Ok();
+    }
+
+    int32_t RegisterDownloadCallback(const ModelConfig& config, const ModelDownloadCallback& callback) override
+    {
+        return Ok();
+    }
+
+    std::vector<std::string> dispatched;
+
+private:
+    static int32_t Ok()
+    {
+        return static_cast<int32_t>(MMSError::E_OK);
+    }
+};
+
+// Installs an adapter for one test and restores the adapter-less state of the
+// singleton afterwards.
+class DownloadAdapterGuard {
+public:
+    explicit DownloadAdapterGuard(IModelDownloadAdapter* adapter)
+    {
+        ModelDownloadManager::GetInstance().SetDownloadExtend(adapter);
+    }
+
+    ~DownloadAdapterGuard()
+    {
+        ModelDownloadManager& manager = ModelDownloadManager::GetInstance();
+        manager.downloadAdapter_ = nullptr;
+        manager.hasDownloadExtend_ = false;
+    }
+};
+}  // namespace
+
+// Waiting tasks are served in submission order, not in model-name order.
+HWTEST_F(ModelDownloadManagerTest, QueueOrder_IterationFollowsSubmissionOrder, TestSize.Level1)
+{
+    ModelDownloadManager& manager = ModelDownloadManager::GetInstance();
+    for (const auto& name : QUEUE_ORDER_MODELS) {
+        manager.downloadQueue_[name] = MakeQueueOrderConfig(name);
+    }
+
+    EXPECT_EQ(manager.downloadQueue_.size(), static_cast<size_t>(QUEUE_ORDER_MODELS.size()));
+    EXPECT_EQ(QueuedModelNames(manager.downloadQueue_), QUEUE_ORDER_MODELS);
+    EXPECT_EQ(manager.downloadQueue_.count("qo_alpha"), 1);
+}
+
+// Queueing a model again updates its config but keeps its position.
+HWTEST_F(ModelDownloadManagerTest, QueueOrder_ReinsertSameModelKeepsPosition, TestSize.Level1)
+{
+    ModelDownloadManager& manager = ModelDownloadManager::GetInstance();
+    for (const auto& name : QUEUE_ORDER_MODELS) {
+        manager.downloadQueue_[name] = MakeQueueOrderConfig(name);
+    }
+    ModelConfig updated = MakeQueueOrderConfig("qo_alpha");
+    updated.downloadPath = "/data/download/updated";
+    manager.downloadQueue_["qo_alpha"] = updated;
+
+    EXPECT_EQ(manager.downloadQueue_.size(), static_cast<size_t>(QUEUE_ORDER_MODELS.size()));
+    EXPECT_EQ(QueuedModelNames(manager.downloadQueue_), QUEUE_ORDER_MODELS);
+    auto it = manager.downloadQueue_.find("qo_alpha");
+    ASSERT_NE(it, manager.downloadQueue_.end());
+    EXPECT_EQ(it->first, std::string("qo_alpha"));
+    EXPECT_EQ(it->second.downloadPath, std::string("/data/download/updated"));
+}
+
+// Removing a task from the middle of the queue keeps the order of the others.
+HWTEST_F(ModelDownloadManagerTest, QueueOrder_EraseMiddleKeepsOrder, TestSize.Level1)
+{
+    ModelDownloadManager& manager = ModelDownloadManager::GetInstance();
+    for (const auto& name : QUEUE_ORDER_MODELS) {
+        manager.downloadQueue_[name] = MakeQueueOrderConfig(name);
+    }
+
+    EXPECT_EQ(manager.downloadQueue_.erase("qo_alpha"), 1);
+    EXPECT_EQ(manager.downloadQueue_.count("qo_alpha"), 0);
+    EXPECT_TRUE(manager.downloadQueue_.find("qo_alpha") == manager.downloadQueue_.end());
+    EXPECT_EQ(QueuedModelNames(manager.downloadQueue_), QUEUE_ORDER_AFTER_ERASE);
+    // Removing a model that is not queued leaves the queue unchanged.
+    EXPECT_EQ(manager.downloadQueue_.erase("qo_unknown"), 0);
+    EXPECT_EQ(manager.downloadQueue_.size(), static_cast<size_t>(QUEUE_ORDER_AFTER_ERASE.size()));
+}
+
+HWTEST_F(ModelDownloadManagerTest, QueueOrder_EmptyAndClearedQueue, TestSize.Level1)
+{
+    uint64_t nextSeq = 0;
+    OrderedTaskQueue queue(&nextSeq);
+    EXPECT_TRUE(queue.empty());
+    EXPECT_EQ(queue.size(), 0);
+    EXPECT_TRUE(queue.begin() == queue.end());
+    EXPECT_TRUE(queue.find("qo_alpha") == queue.end());
+    EXPECT_EQ(queue.count("qo_alpha"), 0);
+
+    queue["qo_alpha"] = MakeQueueOrderConfig("qo_alpha");
+    EXPECT_FALSE(queue.empty());
+    queue.clear();
+    EXPECT_TRUE(queue.empty());
+    EXPECT_EQ(queue.count("qo_alpha"), 0);
+    EXPECT_TRUE(queue.begin() == queue.end());
+
+    // A model queued again after the queue was cleared starts a new queue.
+    queue["qo_alpha"] = MakeQueueOrderConfig("qo_alpha");
+    std::vector<std::string> names = QueuedModelNames(queue);
+    ASSERT_EQ(names.size(), 1);
+    EXPECT_EQ(names[0], std::string("qo_alpha"));
+}
+
+// A task that is parked in the pending queue and comes back keeps its
+// acceptance position, ahead of tasks accepted after it.
+HWTEST_F(ModelDownloadManagerTest, QueueOrder_TakePushKeepsAcceptanceOrder, TestSize.Level1)
+{
+    uint64_t nextSeq = 0;
+    OrderedTaskQueue downloadQueue(&nextSeq);
+    OrderedTaskQueue pendingQueue(&nextSeq);
+    for (const auto& name : QUEUE_ORDER_MODELS) {
+        downloadQueue[name] = MakeQueueOrderConfig(name);
+    }
+
+    QueuedTask parked;
+    ASSERT_TRUE(downloadQueue.Take("qo_alpha", parked));
+    ASSERT_TRUE(pendingQueue.Push(parked));
+    downloadQueue["qo_november"] = MakeQueueOrderConfig("qo_november");
+    std::vector<std::string> expected = { "qo_zulu", "qo_mike", "qo_november" };
+    EXPECT_EQ(QueuedModelNames(downloadQueue), expected);
+
+    ASSERT_TRUE(pendingQueue.Take("qo_alpha", parked));
+    ASSERT_TRUE(downloadQueue.Push(parked));
+    expected = { "qo_zulu", "qo_alpha", "qo_mike", "qo_november" };
+    EXPECT_EQ(QueuedModelNames(downloadQueue), expected);
+    EXPECT_TRUE(pendingQueue.empty());
+    // A model that is already queued is not inserted a second time.
+    EXPECT_FALSE(downloadQueue.Push(parked));
+    EXPECT_EQ(downloadQueue.size(), 4);
+}
+
+// When a slot of the running set is released, the task submitted first is
+// dispatched first.
+HWTEST_F(ModelDownloadManagerTest, QueueOrder_RefillFollowsSubmissionOrder, TestSize.Level1)
+{
+    ModelDownloadManager& manager = ModelDownloadManager::GetInstance();
+    RecordingDownloadAdapter adapter;
+    DownloadAdapterGuard adapterGuard(&adapter);
+    for (const auto& name : { "qo_slot_a", "qo_slot_b", "qo_slot_c" }) {
+        manager.activeDownloads_[name] = MakeQueueOrderConfig(name);
+    }
+    manager.downloadQueue_["qo_zulu"] = MakeQueueOrderConfig("qo_zulu");
+    manager.downloadQueue_["qo_alpha"] = MakeQueueOrderConfig("qo_alpha");
+
+    manager.ReleaseActiveDownload("qo_slot_a");
+    EXPECT_EQ(manager.ExecuteNextDownload(), static_cast<int32_t>(MMSError::E_OK));
+    EXPECT_EQ(adapter.dispatched, QUEUE_ORDER_FIRST_REFILL);
+    EXPECT_EQ(manager.activeDownloads_.size(), 3);
+    EXPECT_EQ(manager.activeDownloads_.count("qo_zulu"), 1);
+    EXPECT_EQ(manager.downloadQueue_.size(), 1);
+    EXPECT_EQ(manager.downloadQueue_.count("qo_alpha"), 1);
+
+    manager.ReleaseActiveDownload("qo_slot_b");
+    EXPECT_EQ(manager.ExecuteNextDownload(), static_cast<int32_t>(MMSError::E_OK));
+    EXPECT_EQ(adapter.dispatched, QUEUE_ORDER_SECOND_REFILL);
+    EXPECT_EQ(manager.downloadQueue_.size(), 0);
+    EXPECT_EQ(manager.activeDownloads_.size(), 3);
+}
+
+// Tasks moved from the pending queue back to the download queue keep their
+// submission order.
+HWTEST_F(ModelDownloadManagerTest, QueueOrder_PendingFlushKeepsSubmissionOrder, TestSize.Level1)
+{
+    ModelDownloadManager& manager = ModelDownloadManager::GetInstance();
+    for (const auto& name : QUEUE_ORDER_MODELS) {
+        manager.pendingDownloadQueue_[name] = MakeQueueOrderConfig(name);
+    }
+
+    manager.FlushDownloadAndPendingQueue();
+
+    EXPECT_TRUE(manager.pendingDownloadQueue_.empty());
+    EXPECT_EQ(QueuedModelNames(manager.downloadQueue_), QUEUE_ORDER_MODELS);
+}
+
+// A retry of a HTTPS model in INSTALL_FAILED downloads and verifies the
+// package again; the copy-based types keep their retry-install.
+/**
+ * @tc.name: ExecuteDownloadModel_HttpsInstallFailed_Redownloads_001
+ * @tc.desc: A retry of a HTTPS model in INSTALL_FAILED downloads the package again.
+ * @tc.type: FUNC
+ * @tc.require: After a failed checksum verification (spec EB-5) the HTTPS adapter has
+ *   deleted the package, and the install stage of a HTTPS model is entered from
+ *   DOWNLOADING. A retry must therefore download and verify the package again through
+ *   the adapter instead of re-installing a stored package, and the model is
+ *   DOWNLOADING again when the adapter is called.
+ */
+HWTEST_F(ModelDownloadManagerTest, ExecuteDownloadModel_HttpsInstallFailed_Redownloads_001, TestSize.Level1)
+{
+    // The launch of a HTTPS download is gated on a real Wi-Fi connection.
+    if (!CommonUtils::IsWifiConnected()) {
+        GTEST_SKIP() << "needs a Wi-Fi connection";
+    }
+    PreferenceStoreGuard store;
+    ASSERT_TRUE(store.opened_);
+    ModelDownloadManager& manager = ModelDownloadManager::GetInstance();
+    ModelStatusManager& statusManager = ModelStatusManager::GetInstance();
+    const std::string modelName = "https_eb5_retry";
+    ASSERT_EQ(statusManager.SetModelStatus(modelName, ModelStatus::INSTALL_FAILED),
+        static_cast<int32_t>(MMSError::E_OK));
+    // The install-retry timer of the copy-based types must not report through
+    // a callback left behind by an earlier test.
+    manager.RegisterDownloadCallback(nullptr);
+    ModelConfig config;
+    config.modelName = modelName;
+    config.downloadPath = "/data/download";
+    config.modelVersionCode = "v1.0.0";
+    config.updateType = UpdateType::HTTPS;
+    RecordingDownloadAdapter adapter;
+    DownloadAdapterGuard adapterGuard(&adapter);
+
+    int32_t ret = manager.ExecuteDownloadModel(config);
+
+    EXPECT_EQ(ret, static_cast<int32_t>(MMSError::E_OK));
+    ASSERT_EQ(adapter.dispatched.size(), static_cast<size_t>(1));
+    EXPECT_EQ(adapter.dispatched.front(), modelName);
+    EXPECT_EQ(statusManager.GetModelStatus(modelName), ModelStatus::DOWNLOADING);
+}
+
+/**
+ * @tc.name: ExecuteDownloadModel_InstallFailed_NonHttpsKeepsInstallRetry_001
+ * @tc.desc: A retry of a copy-based model in INSTALL_FAILED re-installs the stored package.
+ * @tc.type: FUNC
+ * @tc.require: PLUGIN and CLOUD_ROM models keep their retry-install path: no new
+ *   download is started through the adapter and the status stays INSTALL_FAILED until
+ *   that retry runs.
+ */
+HWTEST_F(ModelDownloadManagerTest, ExecuteDownloadModel_InstallFailed_NonHttpsKeepsInstallRetry_001,
+    TestSize.Level1)
+{
+    PreferenceStoreGuard store;
+    ASSERT_TRUE(store.opened_);
+    ModelDownloadManager& manager = ModelDownloadManager::GetInstance();
+    ModelStatusManager& statusManager = ModelStatusManager::GetInstance();
+    const std::string modelName = "plugin_install_failed_retry";
+    ASSERT_EQ(statusManager.SetModelStatus(modelName, ModelStatus::INSTALL_FAILED),
+        static_cast<int32_t>(MMSError::E_OK));
+    manager.RegisterDownloadCallback(nullptr);
+    ModelConfig config;
+    config.modelName = modelName;
+    config.downloadPath = "/data/download";
+    config.modelVersionCode = "v1.0.0";
+    config.updateType = UpdateType::PLUGIN;
+    RecordingDownloadAdapter adapter;
+    DownloadAdapterGuard adapterGuard(&adapter);
+
+    int32_t ret = manager.ExecuteDownloadModel(config);
+
+    EXPECT_EQ(ret, static_cast<int32_t>(MMSError::E_OK));
+    EXPECT_TRUE(adapter.dispatched.empty());
+    EXPECT_EQ(statusManager.GetModelStatus(modelName), ModelStatus::INSTALL_FAILED);
 }
 
 }  // namespace ModelManagerService
