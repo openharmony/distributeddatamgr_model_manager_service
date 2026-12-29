@@ -122,6 +122,44 @@ public:
     DECLARE_INTERFACE_DESCRIPTOR(u"OHOS.ModelManagerService.IModelStatusCallback");
 };
 
+// Business callback that counts the notifications received with E_OK.
+class RecordingStatusCallback : public ModelStatusCallbackImpl {
+public:
+    uint32_t notifyCount_ = 0;
+
+    ErrCode OnModelStatusChanged(int32_t error, const ModelDownloadInfo &info) override
+    {
+        if (error == static_cast<int32_t>(MMSError::E_OK)) {
+            notifyCount_++;
+        }
+        return ERR_OK;
+    }
+};
+
+// Business callback that calls back into the SDK from inside the notification,
+// on the thread that delivers it.
+class ReentrantStatusCallback : public ModelStatusCallbackImpl {
+public:
+    MMSClient *client_ = nullptr;
+    uint32_t notifyCount_ = 0;
+    int32_t downloadRet_ = static_cast<int32_t>(MMSError::E_OK);
+    int32_t unregisterRet_ = static_cast<int32_t>(MMSError::E_OK);
+
+    ErrCode OnModelStatusChanged(int32_t error, const ModelDownloadInfo &info) override
+    {
+        if (error != static_cast<int32_t>(MMSError::E_OK) || client_ == nullptr) {
+            return ERR_OK;
+        }
+        notifyCount_++;
+        // Both calls lock MMSClient::mutex_ and MmsModelStatusCallback::mutex_
+        // again; the second one also changes the registered set the update
+        // check iterates over.
+        downloadRet_ = client_->Download(info);
+        unregisterRet_ = client_->UnregisterStatusCallback(info);
+        return ERR_OK;
+    }
+};
+
 /**
  * @tc.name: TestMMSManager001
  * @tc.desc: test MMSManager LoadSystemAbility
@@ -277,6 +315,7 @@ public:
     int32_t CheckUpdate(ModelDownloadInfo &info, bool &funcResult) override
     {
         (void)info;
+        checkUpdateCalls_++;
         funcResult = checkUpdateResult_;
         return checkUpdateRet_;
     }
@@ -305,6 +344,7 @@ public:
     int32_t Download(const ModelDownloadInfo &info) override
     {
         (void)info;
+        downloadCalls_++;
         return downloadRet_;
     }
 
@@ -338,7 +378,8 @@ public:
     int32_t DownloadByAuth(const ModelDownloadInfo &info, int32_t authResult) override
     {
         (void)info;
-        (void)authResult;
+        downloadByAuthCalls_++;
+        lastAuthResult_ = authResult;
         return downloadByAuthRet_;
     }
 
@@ -383,7 +424,11 @@ public:
 
     int32_t checkUpdateRet_ = static_cast<int32_t>(MMSError::E_OK);
     bool checkUpdateResult_ = false;
+    uint32_t checkUpdateCalls_ = 0;
     int32_t registerRet_ = static_cast<int32_t>(MMSError::E_OK);
+    uint32_t downloadByAuthCalls_ = 0;
+    uint32_t downloadCalls_ = 0;
+    int32_t lastAuthResult_ = -1;
     int32_t unregisterRet_ = static_cast<int32_t>(MMSError::E_OK);
     int32_t getInstallRet_ = static_cast<int32_t>(MMSError::E_OK);
     int32_t downloadRet_ = static_cast<int32_t>(MMSError::E_OK);
@@ -481,7 +526,8 @@ HWTEST_F(MmsSdkMockTest, MMSClient_RegisterStatusCallback_ProxyError, TestSize.L
     EXPECT_EQ(client.RegisterStatusCallback(info, statusCallback),
         static_cast<int32_t>(MMSError::E_INVALID_PARAM));
 
-    client.mmsModelCallback_->UnregisterCallback(MSDP_BERT_NAME);
+    // The model is kept in the auto update check; clean it up through the client API.
+    EXPECT_EQ(client.UnregisterStatusCallback(info), static_cast<int32_t>(MMSError::E_OK));
     manager.mmsProxy_ = nullptr;
 }
 
@@ -502,7 +548,109 @@ HWTEST_F(MmsSdkMockTest, MMSClient_RegisterStatusCallback_Success, TestSize.Leve
     sptr<IModelStatusCallback> statusCallback = new ModelStatusCallbackImpl();
     EXPECT_EQ(client.RegisterStatusCallback(info, statusCallback), static_cast<int32_t>(MMSError::E_OK));
 
-    client.mmsModelCallback_->UnregisterCallback(MSDP_BERT_NAME);
+    // Registering a callback also puts the model into the 12-hour auto update check.
+    // The timer itself is not started here: this suite replaces the system ability
+    // manager with a mock, so the time service is unreachable (MmsScheduledTimerTest
+    // covers the timer).
+    EXPECT_EQ(client.registeredModels_.count(MSDP_BERT_NAME), 1u);
+
+    // Unregistering the last callback removes it again.
+    EXPECT_EQ(client.UnregisterStatusCallback(info), static_cast<int32_t>(MMSError::E_OK));
+    EXPECT_TRUE(client.registeredModels_.empty());
+    EXPECT_FALSE(client.isAutoCheckRunning_);
+    manager.mmsProxy_ = nullptr;
+}
+
+/**
+ * @tc.name: MMSClient_RunUpdateChecker_NotifiesAvailableUpdates
+ * @tc.desc: the auto update check calls CheckUpdate for every registered model and notifies the
+ *           business callback only when an update is available; the last unregister stops the timer.
+ * @tc.type: FUNC
+ */
+HWTEST_F(MmsSdkMockTest, MMSClient_RunUpdateChecker_NotifiesAvailableUpdates, TestSize.Level1)
+{
+    MMSClient& client = MMSClient::GetInstance();
+    MMSManager& manager = MMSManager::GetInstance();
+    sptr<ConfigurableMmsStub> stub = sptr<ConfigurableMmsStub>::MakeSptr();
+    manager.mmsProxy_ = stub;
+    stub->checkUpdateResult_ = true;
+    const std::string otherModel = "msdp_bert_auto_check_other";
+    ModelDownloadInfo info(MSDP_BERT_NAME);
+    ModelDownloadInfo otherInfo(otherModel);
+    sptr<RecordingStatusCallback> callback = new RecordingStatusCallback();
+    sptr<RecordingStatusCallback> otherCallback = new RecordingStatusCallback();
+    sptr<IModelStatusCallback> statusCallback = callback;
+    sptr<IModelStatusCallback> otherStatusCallback = otherCallback;
+    ASSERT_EQ(client.RegisterStatusCallback(info, statusCallback), static_cast<int32_t>(MMSError::E_OK));
+    ASSERT_EQ(client.RegisterStatusCallback(otherInfo, otherStatusCallback), static_cast<int32_t>(MMSError::E_OK));
+    ASSERT_EQ(client.registeredModels_.size(), 2u);
+
+    // An update is available for both models: both callbacks are notified.
+    client.RunUpdateChecker();
+    EXPECT_EQ(stub->checkUpdateCalls_, 2u);
+    EXPECT_EQ(callback->notifyCount_, 1u);
+    EXPECT_EQ(otherCallback->notifyCount_, 1u);
+    EXPECT_FALSE(client.isAutoCheckRunning_);
+
+    // No update available: checked again, nothing reported.
+    stub->checkUpdateResult_ = false;
+    client.RunUpdateChecker();
+    EXPECT_EQ(stub->checkUpdateCalls_, 4u);
+    EXPECT_EQ(callback->notifyCount_, 1u);
+
+    // CheckUpdate fails: the model is skipped and nothing is reported.
+    stub->checkUpdateRet_ = static_cast<int32_t>(MMSError::E_INVALID_PARAM);
+    stub->checkUpdateResult_ = true;
+    client.RunUpdateChecker();
+    EXPECT_EQ(stub->checkUpdateCalls_, 6u);
+    EXPECT_EQ(callback->notifyCount_, 1u);
+    EXPECT_EQ(otherCallback->notifyCount_, 1u);
+
+    // One registered model left: it is still checked.
+    stub->unregisterRet_ = static_cast<int32_t>(MMSError::E_OK);
+    EXPECT_EQ(client.UnregisterStatusCallback(info), static_cast<int32_t>(MMSError::E_OK));
+    EXPECT_EQ(client.registeredModels_.size(), 1u);
+    EXPECT_EQ(client.registeredModels_.count(otherModel), 1u);
+
+    // The last one is removed, and a late timer callback neither checks nor restarts.
+    EXPECT_EQ(client.UnregisterStatusCallback(otherInfo), static_cast<int32_t>(MMSError::E_OK));
+    EXPECT_TRUE(client.registeredModels_.empty());
+    client.RunUpdateChecker();
+    EXPECT_EQ(stub->checkUpdateCalls_, 6u);
+    EXPECT_FALSE(client.isAutoCheckRunning_);
+    manager.mmsProxy_ = nullptr;
+}
+
+/**
+ * @tc.name: MMSClient_RunUpdateChecker_CallbackMayReenterSdk
+ * @tc.desc: the business callback is notified without holding MMSClient::mutex_ or
+ *           MmsModelStatusCallback::mutex_: calling Download and UnregisterStatusCallback from inside the
+ *           callback, on the thread that delivers it, does not deadlock.
+ * @tc.type: FUNC
+ */
+HWTEST_F(MmsSdkMockTest, MMSClient_RunUpdateChecker_CallbackMayReenterSdk, TestSize.Level1)
+{
+    MMSClient& client = MMSClient::GetInstance();
+    MMSManager& manager = MMSManager::GetInstance();
+    sptr<ConfigurableMmsStub> stub = sptr<ConfigurableMmsStub>::MakeSptr();
+    manager.mmsProxy_ = stub;
+    stub->checkUpdateResult_ = true;
+    // The download is rejected by the stub, so the call stays away from the account service.
+    stub->downloadRet_ = static_cast<int32_t>(MMSError::E_INVALID_PARAM);
+    stub->unregisterRet_ = static_cast<int32_t>(MMSError::E_OK);
+    ModelDownloadInfo info("msdp_bert_reentrant_check");
+    sptr<ReentrantStatusCallback> callback = new ReentrantStatusCallback();
+    callback->client_ = &client;
+    sptr<IModelStatusCallback> statusCallback = callback;
+    ASSERT_EQ(client.RegisterStatusCallback(info, statusCallback), static_cast<int32_t>(MMSError::E_OK));
+
+    client.RunUpdateChecker();
+    EXPECT_EQ(callback->notifyCount_, 1u);
+    EXPECT_EQ(callback->downloadRet_, static_cast<int32_t>(MMSError::E_INVALID_PARAM));
+    EXPECT_EQ(callback->unregisterRet_, static_cast<int32_t>(MMSError::E_OK));
+    // The callback unregistered itself during the check: nothing is left to check or to time.
+    EXPECT_TRUE(client.registeredModels_.empty());
+    EXPECT_FALSE(client.isAutoCheckRunning_);
     manager.mmsProxy_ = nullptr;
 }
 
@@ -953,8 +1101,154 @@ HWTEST_F(MmsSdkMockTest, MMSClient_DownloadByAuth_Success, TestSize.Level1)
     ModelDownloadInfo info(MSDP_BERT_NAME);
 
     stub->downloadByAuthRet_ = static_cast<int32_t>(MMSError::E_OK);
-    EXPECT_EQ(client.DownloadByAuth(info, DownloadAuthResult::AUTHORIZED),
+    manager.downloadInfo_.erase(MSDP_BERT_NAME);
+    EXPECT_EQ(client.DownloadByAuth(info, DownloadAuthResult::AUTHORIZED_WLAN),
         static_cast<int32_t>(MMSError::E_OK));
+
+    // The auth result is cached and the model is flagged for the SDK resume,
+    // which re-sends that result through DownloadByAuth.
+    auto it = manager.downloadInfo_.find(MSDP_BERT_NAME);
+    ASSERT_NE(it, manager.downloadInfo_.end());
+    EXPECT_TRUE(it->second.isAuthDownload);
+    EXPECT_EQ(it->second.authResult, DownloadAuthResult::AUTHORIZED_WLAN);
+    EXPECT_TRUE(it->second.isTriggerDownload);
+    EXPECT_FALSE(it->second.isStoppedByBusiness);
+
+    stub->downloadByAuthCalls_ = 0;
+    stub->downloadCalls_ = 0;
+    EXPECT_EQ(MMSManager::ResumeDownload(info, it->second.isAuthDownload, it->second.authResult),
+        static_cast<int32_t>(MMSError::E_OK));
+    EXPECT_EQ(stub->downloadByAuthCalls_, 1u);
+    EXPECT_EQ(stub->downloadCalls_, 0u);
+    EXPECT_EQ(stub->lastAuthResult_, static_cast<int32_t>(DownloadAuthResult::AUTHORIZED_WLAN));
+
+    // A config-driven download takes the model over: the resume goes through Download again.
+    stub->downloadRet_ = static_cast<int32_t>(MMSError::E_OK);
+    MMSManager::GetInstance().SetModelIsAuthDownload(info, false);
+    EXPECT_FALSE(it->second.isAuthDownload);
+    EXPECT_EQ(MMSManager::ResumeDownload(info, it->second.isAuthDownload, it->second.authResult),
+        static_cast<int32_t>(MMSError::E_OK));
+    EXPECT_EQ(stub->downloadCalls_, 1u);
+    EXPECT_EQ(stub->downloadByAuthCalls_, 1u);
+
+    manager.downloadInfo_.erase(MSDP_BERT_NAME);
+    manager.mmsProxy_ = nullptr;
+}
+
+/**
+ * @tc.name: MMSClient_DownloadByAuth_Denied_NotFlaggedForResume
+ * @tc.desc: DownloadByAuth with DENIED returns E_OK but starts no download, so the auth result is
+ *           neither cached nor is the model flagged for the SDK resume.
+ * @tc.type: FUNC
+ */
+HWTEST_F(MmsSdkMockTest, MMSClient_DownloadByAuth_Denied_NotFlaggedForResume, TestSize.Level1)
+{
+    MMSClient& client = MMSClient::GetInstance();
+    MMSManager& manager = MMSManager::GetInstance();
+    sptr<ConfigurableMmsStub> stub = sptr<ConfigurableMmsStub>::MakeSptr();
+    manager.mmsProxy_ = stub;
+    ModelDownloadInfo info(MSDP_BERT_NAME);
+    manager.downloadInfo_.erase(MSDP_BERT_NAME);
+
+    stub->downloadByAuthRet_ = static_cast<int32_t>(MMSError::E_OK);
+    EXPECT_EQ(client.DownloadByAuth(info, DownloadAuthResult::DENIED), static_cast<int32_t>(MMSError::E_OK));
+
+    auto it = manager.downloadInfo_.find(MSDP_BERT_NAME);
+    if (it != manager.downloadInfo_.end()) {
+        EXPECT_FALSE(it->second.isAuthDownload);
+        EXPECT_FALSE(it->second.isTriggerDownload);
+    }
+    manager.downloadInfo_.erase(MSDP_BERT_NAME);
+    manager.mmsProxy_ = nullptr;
+}
+
+/**
+ * @tc.name: MMSClient_Pause_ModelNotResumed
+ * @tc.desc: after Pause succeeds the model is not flagged for the SDK resume, even when a download
+ *           status notification raises the recover flag afterwards.
+ * @tc.type: FUNC
+ */
+HWTEST_F(MmsSdkMockTest, MMSClient_Pause_ModelNotResumed, TestSize.Level1)
+{
+    MMSClient& client = MMSClient::GetInstance();
+    MMSManager& manager = MMSManager::GetInstance();
+    sptr<ConfigurableMmsStub> stub = sptr<ConfigurableMmsStub>::MakeSptr();
+    manager.mmsProxy_ = stub;
+    ModelDownloadInfo info(MSDP_BERT_NAME);
+    manager.downloadInfo_.erase(MSDP_BERT_NAME);
+    stub->pauseRet_ = static_cast<int32_t>(MMSError::E_OK);
+
+    EXPECT_EQ(client.Pause(info), static_cast<int32_t>(MMSError::E_OK));
+    // A late "downloading" notification from the SDK status callback.
+    manager.SetModelIsTriggerDownload(info, true);
+
+    auto it = manager.downloadInfo_.find(MSDP_BERT_NAME);
+    ASSERT_NE(it, manager.downloadInfo_.end());
+    EXPECT_TRUE(it->second.isStoppedByBusiness);
+    EXPECT_FALSE(it->second.isTriggerDownload);
+
+    // A new download started by the business clears the mark again.
+    manager.SetModelIsAuthDownload(info, false);
+    EXPECT_FALSE(it->second.isStoppedByBusiness);
+    manager.downloadInfo_.erase(MSDP_BERT_NAME);
+    manager.mmsProxy_ = nullptr;
+}
+
+/**
+ * @tc.name: MMSClient_DownloadByAuth_DeniedAfterAuthorized_NotResumed
+ * @tc.desc: a denial reported after an agreement drops the cached auth result and stops the SDK resume
+ *           like Pause does: a later download notification does not raise the recover flag, and a new
+ *           agreement enables the resume again.
+ * @tc.type: FUNC
+ */
+HWTEST_F(MmsSdkMockTest, MMSClient_DownloadByAuth_DeniedAfterAuthorized_NotResumed, TestSize.Level1)
+{
+    MMSClient& client = MMSClient::GetInstance();
+    MMSManager& manager = MMSManager::GetInstance();
+    sptr<ConfigurableMmsStub> stub = sptr<ConfigurableMmsStub>::MakeSptr();
+    manager.mmsProxy_ = stub;
+    ModelDownloadInfo info(MSDP_BERT_NAME);
+    manager.downloadInfo_.erase(MSDP_BERT_NAME);
+    stub->downloadByAuthRet_ = static_cast<int32_t>(MMSError::E_OK);
+
+    EXPECT_EQ(client.DownloadByAuth(info, DownloadAuthResult::AUTHORIZED_WLAN), static_cast<int32_t>(MMSError::E_OK));
+    EXPECT_EQ(client.DownloadByAuth(info, DownloadAuthResult::DENIED), static_cast<int32_t>(MMSError::E_OK));
+
+    auto it = manager.downloadInfo_.find(MSDP_BERT_NAME);
+    ASSERT_NE(it, manager.downloadInfo_.end());
+    EXPECT_FALSE(it->second.isAuthDownload);
+    EXPECT_EQ(it->second.authResult, DownloadAuthResult::DENIED);
+    EXPECT_TRUE(it->second.isStoppedByBusiness);
+    EXPECT_FALSE(it->second.isTriggerDownload);
+    // A late "downloading" notification of the still running task must not raise the flag.
+    manager.SetModelIsTriggerDownload(info, true);
+    EXPECT_FALSE(it->second.isTriggerDownload);
+
+    // The user agrees again later: the resume through DownloadByAuth is enabled again.
+    EXPECT_EQ(client.DownloadByAuth(info, DownloadAuthResult::AUTHORIZED), static_cast<int32_t>(MMSError::E_OK));
+    EXPECT_FALSE(it->second.isStoppedByBusiness);
+    EXPECT_TRUE(it->second.isAuthDownload);
+    EXPECT_EQ(it->second.authResult, DownloadAuthResult::AUTHORIZED);
+    EXPECT_TRUE(it->second.isTriggerDownload);
+
+    manager.downloadInfo_.erase(MSDP_BERT_NAME);
+    manager.mmsProxy_ = nullptr;
+}
+
+HWTEST_F(MmsSdkMockTest, MMSClient_DownloadByAuth_RegistersSdkCallback, TestSize.Level1)
+{
+    MMSClient& client = MMSClient::GetInstance();
+    MMSManager& manager = MMSManager::GetInstance();
+    sptr<ConfigurableMmsStub> stub = sptr<ConfigurableMmsStub>::MakeSptr();
+    manager.mmsProxy_ = stub;
+    ModelDownloadInfo info(MSDP_BERT_NAME);
+
+    // Like the other download entries, the status callback is registered first, and
+    // a failed registration stops the request before it is sent.
+    stub->registerRet_ = static_cast<int32_t>(MMSError::E_NO_PERMISSION);
+    EXPECT_EQ(client.DownloadByAuth(info, DownloadAuthResult::AUTHORIZED),
+        static_cast<int32_t>(MMSError::E_NO_PERMISSION));
+    EXPECT_EQ(stub->downloadByAuthCalls_, 0u);
 
     manager.mmsProxy_ = nullptr;
 }

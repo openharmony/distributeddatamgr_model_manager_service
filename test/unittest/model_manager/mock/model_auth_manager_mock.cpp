@@ -67,6 +67,14 @@ bool ModelAuthManager::IsAuthorized(const std::string &modelName, int32_t userId
     return false;
 }
 
+bool ModelAuthManager::GrantAuthorization(const std::string &modelName, int32_t userId)
+{
+    if (auto mock = ModelAuthManagerMock::GetMock()) {
+        return mock->GrantAuthorization(modelName, userId);
+    }
+    return false;
+}
+
 int32_t ModelAuthManager::RemoveAuthFile(const std::string &modelName, int32_t userId)
 {
     if (auto mock = ModelAuthManagerMock::GetMock()) {

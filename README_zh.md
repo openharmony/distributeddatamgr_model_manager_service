@@ -70,7 +70,7 @@
 |---|---|---|
 | `CheckUpdate(ModelDownloadInfo &modelInfo, bool &isUpdateAvailable)` | `modelInfo.name` | 入参只需 `name`。检查过程中服务端会回填 `modelInfo`（候选版本 `version`、状态 `status`、包大小 `modelSize` 等）。`isUpdateAvailable` 为出参：`true` 表示同主版本内有更新的版本。 |
 | `Download(const ModelDownloadInfo &info)` | `info.name` | **异步**：返回 `E_OK` 仅代表下载任务已入队，不代表下载完成；下载进度与最终结果通过 `RegisterStatusCallback` 注册的回调上报。 |
-| `DownloadByAuth(const ModelDownloadInfo &info, DownloadAuthResult authResult)` | `info.name`、`authResult` | 基于授权结果下载：在用户选择后调用，`authResult` 取 `AUTHORIZED`（同意，继续下载）或 `DENIED`（拒绝）。 |
+| `DownloadByAuth(const ModelDownloadInfo &info, DownloadAuthResult authResult)` | `info.name`、`authResult` | 基于授权结果下载：在用户选择后调用，`authResult` 取 `AUTHORIZED`（同意：记录授权，通过 WLAN 和蜂窝网络下载；该授权仅保存在模型管理服务的内存中，服务重启后失效。服务重启后，SDK 会用相同的授权结果重新调用 `DownloadByAuth` 恢复未完成的下载，最多 3 次）、`DENIED`（拒绝：删除该模型已有的授权，仅通知业务，不下载；SDK 不再自动恢复该模型，直到业务重新发起下载）或 `AUTHORIZED_WLAN`（同意：仅通过 WLAN 下载，不受 WLAN 自动下载开关限制）。同意时不会向业务回调授权结果；模型状态和网络检查同步返回错误码，下载任务异步执行。 |
 | `Pause(const ModelDownloadInfo &info)` | `info.name` | 暂停指定模型的下载，目标版本由服务端按已存清单解析，调用方无需提供 `version`。 |
 | `Resume(const ModelDownloadInfo &info)` | `info.name` | 恢复已暂停的下载，同样只需 `name`。 |
 | `Cancel(const ModelDownloadInfo &info)` | `info.name` | 取消下载并清理该任务的暂存文件。 |
@@ -286,6 +286,7 @@ async function updateFlow(): Promise<void> {
 | 领域 | 约束 |
 |---|---|
 | 失败重试 | 传输失败即终止于 `DOWNLOAD_FAILED`，无带退避的自动重试；恢复需客户端显式 `Resume`，或等系统事件（Wi-Fi 重连）重新触发挂起任务。 |
+| SDK 自动恢复 | 模型管理服务重启后，SDK 对当前用户的未完成下载最多自动恢复 3 次；通过 `DownloadByAuth` 发起的下载仍通过 `DownloadByAuth` 并沿用业务传入的授权结果恢复。业务通过客户端接口暂停或取消的下载，或业务通过 `DownloadByAuth` 传入 `DENIED` 撤销授权的下载，SDK 不再自动恢复，需业务重新调用 `Resume` 或下载接口。 |
 | 模型包完整性 | 仅做模型包 ZIP SHA-256 校验，无包签名/证书验证；校验值与模型包来自同一云端仓，只能防传输损坏，不能防源被篡改。 |
 | 并发 | 并发下载上限为编译期常量（`MAX_CONCURRENT_DOWNLOADS = 3`），不支持运行时配置。 |
 | 云端服务器 | `mms_cloud_server.json` 仅含单一 `serverBaseUrl`：支持清单、版本描述与模型包均从该单一地址获取。 |

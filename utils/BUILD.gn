@@ -118,6 +118,8 @@ ohos_shared_library("mms_utils") {
     "${mms_utils_path}/src/mms_zip_extractor.cpp",
     "${mms_utils_path}/src/common_utils.cpp",
     "${mms_utils_path}/src/mms_base_rdb_helper.cpp",
+    "${mms_utils_path}/src/mms_scheduled_timer.cpp",
+    "${mms_utils_path}/src/mms_timer_info.cpp",
     "${mms_framework_path}/common/src/mms_event_subscriber.cpp",
     "${mms_framework_path}/common/src/network_manager.cpp",
   ]
@@ -141,6 +143,8 @@ ohos_shared_library("mms_utils") {
     "netmanager_base:net_conn_manager_if",
     "zlib:shared_libz",
     "openssl:libcrypto_shared",
+    "time_service:time_client",
+    "ability_runtime:wantagent_innerkits",
   ]
 
   subsystem_name = "distributeddatamgr"

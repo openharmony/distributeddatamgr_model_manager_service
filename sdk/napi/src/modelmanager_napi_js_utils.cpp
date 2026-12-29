@@ -221,6 +221,8 @@ napi_value CreateDownloadAuthResultEnum(napi_env env)
     SetNamedProperty(env, result, "DENIED", CreateInt32(env, static_cast<int32_t>(DownloadAuthResult::DENIED)));
     SetNamedProperty(env, result, "AUTHORIZED",
         CreateInt32(env, static_cast<int32_t>(DownloadAuthResult::AUTHORIZED)));
+    SetNamedProperty(env, result, "AUTHORIZED_WLAN",
+        CreateInt32(env, static_cast<int32_t>(DownloadAuthResult::AUTHORIZED_WLAN)));
     return result;
 }
 } // namespace ModelManagerNapi

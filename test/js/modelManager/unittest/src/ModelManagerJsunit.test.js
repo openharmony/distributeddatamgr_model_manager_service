@@ -29,6 +29,25 @@ const MMS_NETWORK_UNAVAILABLE = 37003004;
 const MMS_NO_DISK_SPACE = 37003005;
 const MMS_WLAN_UNAVAILABLE = 37003006;
 
+// Notification codes delivered through the status callback (README_zh 37004001~37004003).
+const MMS_WAITING_AUTH = 37004001;
+const MMS_USER_DENIED = 37004002;
+const MMS_USER_AGREE = 37004003;
+
+// downloadWithAuthorization now runs the model state / version / network / disk
+// checks synchronously (only the download task itself is asynchronous), so a
+// rejection carries one of these codes instead of a generic internal error.
+// 401 = E_INVALID_PARAM, returned when the consent cannot be recorded because
+// there is no valid user. MMS_WAITING_AUTH is deliberately absent: this path is
+// itself the result of an authorization dialog and must never ask for one.
+const AUTH_SYNC_REJECT_CODES = [
+    MMS_INTERNAL_SERVICE_ERROR, MMS_MODEL_PROCESS_ERROR,
+    MMS_MODEL_NOT_FOUND, MMS_MODEL_NOT_SUPPORTED, MMS_NO_NEW_VERSION,
+    MMS_INVALID_STATE, MMS_TASK_NOT_FOUND, MMS_WLAN_AUTO_DOWNLOAD_DISABLED,
+    MMS_NETWORK_UNAVAILABLE, MMS_NO_DISK_SPACE, MMS_WLAN_UNAVAILABLE,
+    401
+];
+
 // Deterministic models provisioned on the device (see test/sdk/moduletest/dcas_auto_test.cpp):
 // - msdp_autofill_bert: registered and ROM pre-installed, always READY, no OTA update
 //   (checkModelUpdate resolves false, downloadModel rejects 37002004).
@@ -227,6 +246,52 @@ function createStatusObserver(modelName) {
     };
 }
 
+// Observer that records both the status and the notification code. The
+// downloadWithAuthorization cases need the notification code: the consent path
+// must never report "user agreed" (the business showed its own dialog), and the
+// denial path must report "user denied".
+function createNotificationObserver(modelName) {
+    let events = [];
+    let callback = (statusInfo) => {
+        events.push({ status: statusInfo.status, errorCode: statusInfo.errorCode });
+    };
+    modelManager.onModelStatusChange(modelName, callback);
+    return {
+        events: events,
+        hasErrorCode(targetCode) {
+            for (let i = 0; i < events.length; i++) {
+                if (events[i].errorCode === targetCode) {
+                    return true;
+                }
+            }
+            return false;
+        },
+        async waitForErrorCode(targetCode, timeoutMs) {
+            let elapsed = 0;
+            while (elapsed <= timeoutMs) {
+                for (let i = 0; i < events.length; i++) {
+                    if (events[i].errorCode === targetCode) {
+                        return true;
+                    }
+                }
+                await sleep(500);
+                elapsed += 500;
+            }
+            return false;
+        },
+        clear() {
+            events.length = 0;
+        },
+        off() {
+            try {
+                modelManager.offModelStatusChange(modelName, callback);
+            } catch (error) {
+                console.info(`offModelStatusChange(${modelName}) failed: ${error.code}`);
+            }
+        }
+    };
+}
+
 describe('ModelManagerJsTest', function () {
     console.log('*************ModelManager API Test Begin*************');
 
@@ -265,6 +330,7 @@ describe('ModelManagerJsTest', function () {
         }
         expect(modelManager.DownloadAuthResult.DENIED).assertEqual(0);
         expect(modelManager.DownloadAuthResult.AUTHORIZED).assertEqual(1);
+        expect(modelManager.DownloadAuthResult.AUTHORIZED_WLAN).assertEqual(2);
         console.info('SUB_DCAS_ModelManager_API_0100 pass');
     })
 
@@ -738,8 +804,9 @@ describe('ModelManagerJsTest', function () {
     /**
      * @tc.name   SUB_DCAS_ModelManager_API_1600
      * @tc.number SUB_DCAS_ModelManager_API_1600
-     * @tc.desc   downloadWithAuthorization with AUTHORIZED/DENIED resolves (idempotent
-     *            when no pending request), or rejects with 37001001 (AC-3.1, AC-3.2)
+     * @tc.desc   downloadWithAuthorization 走独立下载通路：AUTHORIZED 记录授权后按 WLAN+蜂窝下载，
+     *            AUTHORIZED_WLAN 不记录授权且仅 WLAN；两者同步返回错误码或 resolve，且都不回调
+     *            “用户同意”；DENIED 撤销授权、回调“用户拒绝”并 resolve（BR-2、AC-3.1、AC-3.2）
      * @tc.type   FUNCTION
      * @tc.size   MEDIUMTEST
      * @tc.level  LEVEL1
@@ -754,33 +821,72 @@ describe('ModelManagerJsTest', function () {
             console.info('SUB_DCAS_ModelManager_API_1600 model not provisioned on this device, skip');
             return;
         }
-        let result = await callPromiseCase(() => {
-            return modelManager.downloadWithAuthorization(
-                { modelName: MODEL_DOWNLOADABLE }, modelManager.DownloadAuthResult.AUTHORIZED);
-        });
-        if (result.ok) {
-            console.info('SUB_DCAS_ModelManager_API_1600 AUTHORIZED resolved');
-        } else {
-            expect(result.code).assertEqual(MMS_INTERNAL_SERVICE_ERROR);
-            console.info(`SUB_DCAS_ModelManager_API_1600 AUTHORIZED rejected: ${result.code}`);
+        let observer = null;
+        try {
+            observer = createNotificationObserver(MODEL_DOWNLOADABLE);
+        } catch (error) {
+            // Documented throw codes for a subscribe that cannot be established;
+            // without a subscription the notification assertions cannot run.
+            console.info(`SUB_DCAS_ModelManager_API_1600 subscribe: ${
+                JSON.stringify(error, ['code', 'message'])}`);
+            expect(isCodeInList(error.code, ON_SUBSCRIBE_THROW_CODES)).assertTrue();
+            return;
         }
-        result = await callPromiseCase(() => {
-            return modelManager.downloadWithAuthorization(
-                { modelName: MODEL_DOWNLOADABLE }, modelManager.DownloadAuthResult.DENIED);
-        });
-        if (result.ok) {
-            console.info('SUB_DCAS_ModelManager_API_1600 DENIED resolved');
-        } else {
-            expect(result.code).assertEqual(MMS_INTERNAL_SERVICE_ERROR);
-            console.info(`SUB_DCAS_ModelManager_API_1600 DENIED rejected: ${result.code}`);
+        try {
+            // 1) AUTHORIZED：记录授权，按 WLAN+蜂窝启动下载（网络由授权结果决定，不看 JSON 配置）
+            let result = await callPromiseCase(() => {
+                return modelManager.downloadWithAuthorization(
+                    { modelName: MODEL_DOWNLOADABLE }, modelManager.DownloadAuthResult.AUTHORIZED);
+            });
+            if (result.ok) {
+                console.info('SUB_DCAS_ModelManager_API_1600 AUTHORIZED resolved');
+            } else {
+                expect(isCodeInList(result.code, AUTH_SYNC_REJECT_CODES)).assertTrue();
+                console.info(`SUB_DCAS_ModelManager_API_1600 AUTHORIZED rejected: ${result.code}`);
+            }
+            // 同意类取值不得回调“用户同意”：弹框是业务自己弹的，结果业务自己知道
+            expect(observer.hasErrorCode(MMS_USER_AGREE)).assertFalse();
+
+            // 2) AUTHORIZED_WLAN：不记录授权，仅 WLAN（不检查 WLAN 自动下载开关）
+            observer.clear();
+            result = await callPromiseCase(() => {
+                return modelManager.downloadWithAuthorization(
+                    { modelName: MODEL_DOWNLOADABLE }, modelManager.DownloadAuthResult.AUTHORIZED_WLAN);
+            });
+            if (result.ok) {
+                console.info('SUB_DCAS_ModelManager_API_1600 AUTHORIZED_WLAN resolved');
+            } else {
+                expect(isCodeInList(result.code, AUTH_SYNC_REJECT_CODES)).assertTrue();
+                console.info(`SUB_DCAS_ModelManager_API_1600 AUTHORIZED_WLAN rejected: ${result.code}`);
+            }
+            expect(observer.hasErrorCode(MMS_USER_AGREE)).assertFalse();
+
+            // 3) DENIED：撤销该模型已有授权、回调“用户拒绝”，接口本身 resolve，不下载
+            observer.clear();
+            result = await callPromiseCase(() => {
+                return modelManager.downloadWithAuthorization(
+                    { modelName: MODEL_DOWNLOADABLE }, modelManager.DownloadAuthResult.DENIED);
+            });
+            expect(result.ok).assertTrue();
+            let denied = await observer.waitForErrorCode(MMS_USER_DENIED, 10000);
+            expect(denied).assertTrue();
+            expect(observer.hasErrorCode(MMS_USER_AGREE)).assertFalse();
+            console.info('SUB_DCAS_ModelManager_API_1600 DENIED resolved and notified');
+        } finally {
+            observer.off();
+            // 清理：取消可能已启动的下载并回到稳定态，避免影响后续下载流用例
+            await callPromiseCase(() => {
+                return modelManager.cancelDownload({ modelName: MODEL_DOWNLOADABLE });
+            });
+            await settleDownloadableModel(120000);
         }
         console.info('SUB_DCAS_ModelManager_API_1600 pass');
-    })
+    }, 300000)
 
     /**
      * @tc.name   SUB_DCAS_ModelManager_API_1700
      * @tc.number SUB_DCAS_ModelManager_API_1700
-     * @tc.desc   downloadWithAuthorization with invalid authResult (not 0/1, missing or
+     * @tc.desc   downloadWithAuthorization with invalid authResult (not 0/1/2, missing or
      *            non-number) throws 401 synchronously (AC-3.4, EX-6)
      * @tc.type   FUNCTION
      * @tc.size   MEDIUMTEST
@@ -793,7 +899,7 @@ describe('ModelManagerJsTest', function () {
             return;
         }
         try {
-            modelManager.downloadWithAuthorization({ modelName: MODEL_DOWNLOADABLE }, 2);
+            modelManager.downloadWithAuthorization({ modelName: MODEL_DOWNLOADABLE }, 3);
             expect().assertFail();
         } catch (error) {
             console.info(`SUB_DCAS_ModelManager_API_1700: ${JSON.stringify(error, ['code', 'message'])}`);
@@ -2074,4 +2180,63 @@ describe('ModelManagerJsTest', function () {
         }
         done();
     }, 240000)
+
+    /**
+     * @tc.name   SUB_DCAS_ModelManager_API_4400
+     * @tc.number SUB_DCAS_ModelManager_API_4400
+     * @tc.desc   downloadWithAuthorization 对未注册模型同步返回模型错误码（与 Download 一致）；
+     *            SDK 先注册状态回调，未注册模型注册即失败，因此 DENIED 也同步拒绝，不会走到
+     *            「撤销授权 + 回调用户拒绝 + resolve」；该语义由 1600 在已预置模型上覆盖（AC-3.1、AC-3.2）
+     * @tc.type   FUNCTION
+     * @tc.size   MEDIUMTEST
+     * @tc.level  LEVEL1
+     */
+    it('SUB_DCAS_ModelManager_API_4400', 0, async function () {
+        console.info('SUB_DCAS_ModelManager_API_4400 enter');
+        if (!isDeviceTypeSupported()) {
+            console.info('SUB_DCAS_ModelManager_API_4400 device type not supported, skip');
+            return;
+        }
+        // 未注册模型：SDK 先注册状态回调（RegisterSdkCallback），注册因模型不支持而失败，
+        // 因此三种授权结果都在同步阶段被拒绝，接口不会启动下载。
+        // 401 属于文档允许的另一种同步拒绝（记录授权时取不到有效用户）。
+        const unregisteredRejectCodes = [MMS_MODEL_NOT_FOUND, MMS_MODEL_NOT_SUPPORTED, 401];
+        let result = await callPromiseCase(() => {
+            return modelManager.downloadWithAuthorization(
+                { modelName: MODEL_UNREGISTERED }, modelManager.DownloadAuthResult.AUTHORIZED);
+        });
+        expect(result.ok).assertFalse();
+        expect(isCodeInList(result.code, unregisteredRejectCodes)).assertTrue();
+        console.info(`SUB_DCAS_ModelManager_API_4400 AUTHORIZED rejected: ${result.code}`);
+
+        result = await callPromiseCase(() => {
+            return modelManager.downloadWithAuthorization(
+                { modelName: MODEL_UNREGISTERED }, modelManager.DownloadAuthResult.AUTHORIZED_WLAN);
+        });
+        expect(result.ok).assertFalse();
+        expect(isCodeInList(result.code, unregisteredRejectCodes)).assertTrue();
+        console.info(`SUB_DCAS_ModelManager_API_4400 AUTHORIZED_WLAN rejected: ${result.code}`);
+
+        // DENIED：同样先卡在状态回调注册，未注册模型不会走到服务侧的拒绝分支
+        result = await callPromiseCase(() => {
+            return modelManager.downloadWithAuthorization(
+                { modelName: MODEL_UNREGISTERED }, modelManager.DownloadAuthResult.DENIED);
+        });
+        expect(result.ok).assertFalse();
+        expect(isCodeInList(result.code, unregisteredRejectCodes)).assertTrue();
+        console.info(`SUB_DCAS_ModelManager_API_4400 DENIED rejected: ${result.code}`);
+
+        // 订阅未注册模型的状态回调同样按文档允许的码失败（无订阅时观察不到拒绝通知）
+        try {
+            modelManager.onModelStatusChange(MODEL_UNREGISTERED, (info) => {
+                console.info(`SUB_DCAS_ModelManager_API_4400 unexpected callback: ${JSON.stringify(info)}`);
+            });
+            console.info('SUB_DCAS_ModelManager_API_4400 subscribe unexpectedly succeeded');
+        } catch (error) {
+            console.info(`SUB_DCAS_ModelManager_API_4400 subscribe: ${
+                JSON.stringify(error, ['code', 'message'])}`);
+            expect(isCodeInList(error.code, ON_SUBSCRIBE_THROW_CODES)).assertTrue();
+        }
+        console.info('SUB_DCAS_ModelManager_API_4400 pass');
+    })
 })

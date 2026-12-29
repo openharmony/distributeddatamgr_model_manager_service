@@ -107,9 +107,16 @@ void MMSManager::ResumeTriggerDownloads(const std::string &reason)
             MMS_LOGI("Resume skip (userId mismatch): %{public}s", info.modelInfo.GetName().c_str());
             continue;
         }
+        if (info.isStoppedByBusiness) {
+            MMS_LOGI("Resume skip (paused or cancelled by business): %{public}s",
+                info.modelInfo.GetName().c_str());
+            continue;
+        }
+        bool isAuthDownload = info.isAuthDownload;
+        DownloadAuthResult authResult = info.authResult;
         ModelDownloadInfo modelInfo = info.modelInfo;
-        auto task = [modelInfo, reason](const std::string &name) {
-            int32_t ret = MMSClient::GetInstance().Download(modelInfo);
+        auto task = [modelInfo, reason, isAuthDownload, authResult](const std::string &name) {
+            int32_t ret = ResumeDownload(modelInfo, isAuthDownload, authResult);
             if (ret != static_cast<int32_t>(MMSError::E_OK)) {
                 MMS_LOGW("SDK %{public}s resume, Download: %{public}s failed",
                     reason.c_str(), modelInfo.GetName().c_str());
@@ -120,6 +127,16 @@ void MMSManager::ResumeTriggerDownloads(const std::string &reason)
         std::string taskName = MMS_CLIENT_RESUME_TASK + ":" + reason + ":" + info.modelInfo.GetName();
         MMSTimer::GetInstance().StartTimer(taskName, SHORT_TIME, task);
     }
+}
+
+int32_t MMSManager::ResumeDownload(const ModelDownloadInfo &modelInfo, bool isAuthDownload,
+    DownloadAuthResult authResult)
+{
+    if (isAuthDownload) {
+        MMS_LOGI("SDK resume through DownloadByAuth, authResult: %{public}d", static_cast<int32_t>(authResult));
+        return MMSClient::GetInstance().DownloadByAuth(modelInfo, authResult);
+    }
+    return MMSClient::GetInstance().Download(modelInfo);
 }
 
 MMSManager &MMSManager::GetInstance()
@@ -145,6 +162,11 @@ void MMSManager::SetModelIsTriggerDownload(const ModelDownloadInfo &info, bool t
     std::lock_guard<std::mutex> lock(proxyMutex_);
     auto it = downloadInfo_.find(info.GetName());
     if (it != downloadInfo_.end()) {
+        if (it->second.isStoppedByBusiness && triggerDownload) {
+            MMS_LOGI("Not marked for SDK resume, paused or cancelled by business: %{public}s",
+                info.GetName().c_str());
+            return;
+        }
         it->second.isTriggerDownload = triggerDownload;
         if (it->second.userId == ERROR_USERID) {
             it->second.userId = MmsCommonEventManager::GetInstance().GetActiveUserId();
@@ -159,6 +181,54 @@ void MMSManager::SetModelIsTriggerDownload(const ModelDownloadInfo &info, bool t
         .modelInfo = info
     };
     downloadInfo_[info.GetName()] = clientInfo;
+}
+
+void MMSManager::SetModelIsAuthDownload(const ModelDownloadInfo &info, bool isAuthDownload,
+    DownloadAuthResult authResult)
+{
+    std::lock_guard<std::mutex> lock(proxyMutex_);
+    auto it = downloadInfo_.find(info.GetName());
+    if (it == downloadInfo_.end()) {
+        // The consent belongs to the user who gave it, so the user is resolved
+        // here and the SDK resume skips the model under another user.
+        ClientModelInfo clientInfo = {
+            .isTriggerDownload = false,
+            .userId = MmsCommonEventManager::GetInstance().GetActiveUserId(),
+            .resumeCount = 0,
+            .modelInfo = info,
+            .isAuthDownload = isAuthDownload,
+            .authResult = authResult
+        };
+        downloadInfo_[info.GetName()] = clientInfo;
+        return;
+    }
+    it->second.isStoppedByBusiness = false;
+    it->second.isAuthDownload = isAuthDownload;
+    it->second.authResult = isAuthDownload ? authResult : DownloadAuthResult::DENIED;
+    if (it->second.userId == ERROR_USERID) {
+        it->second.userId = MmsCommonEventManager::GetInstance().GetActiveUserId();
+    }
+}
+
+void MMSManager::SetModelIsStoppedByBusiness(const ModelDownloadInfo &info, bool isStopped)
+{
+    std::lock_guard<std::mutex> lock(proxyMutex_);
+    auto it = downloadInfo_.find(info.GetName());
+    if (it == downloadInfo_.end()) {
+        ClientModelInfo clientInfo = {
+            .isTriggerDownload = false,
+            .userId = ERROR_USERID,
+            .resumeCount = 0,
+            .modelInfo = info,
+            .isStoppedByBusiness = isStopped
+        };
+        downloadInfo_[info.GetName()] = clientInfo;
+        return;
+    }
+    it->second.isStoppedByBusiness = isStopped;
+    if (isStopped) {
+        it->second.isTriggerDownload = false;
+    }
 }
 
 void MMSManager::SubscribeMmsStatusEvent()
@@ -300,16 +370,23 @@ void MMSManager::ResumeDownloadingTask()
             MMS_LOGI("Resume skip (userId mismatch): %{public}s", info.modelInfo.GetName().c_str());
             continue;
         }
-        ModelDownloadInfo modelInfo = info.modelInfo;
+        if (info.isStoppedByBusiness) {
+            MMS_LOGI("Resume skip (paused or cancelled by business): %{public}s",
+                info.modelInfo.GetName().c_str());
+            continue;
+        }
         if (info.resumeCount >= MAX_RESUME_COUNT) {
             MMS_LOGW("Service die, resume over max times, modelName: %{public}s failed",
                 info.modelInfo.GetName().c_str());
             continue;
         }
         info.resumeCount++;
+        bool isAuthDownload = info.isAuthDownload;
+        DownloadAuthResult authResult = info.authResult;
+        ModelDownloadInfo modelInfo = info.modelInfo;
         // Start async task to resume
-        auto task = [modelInfo](const std::string &name) {
-            int32_t ret = MMSClient::GetInstance().Download(modelInfo);
+        auto task = [modelInfo, isAuthDownload, authResult](const std::string &name) {
+            int32_t ret = ResumeDownload(modelInfo, isAuthDownload, authResult);
             if (ret != static_cast<int32_t>(MMSError::E_OK)) {
                 MMS_LOGW("Service die, Download: %{public}s failed", modelInfo.GetName().c_str());
                 return;

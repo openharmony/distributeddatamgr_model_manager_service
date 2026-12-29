@@ -59,6 +59,13 @@ public:
     int32_t RequestAuthViaDialog(const ModelDownloadInfo &info, int32_t callerPid, uint64_t modelSize,
                                  uint32_t callerTokenId);
     int32_t HandleAuthResult(const std::string &reqKey, int32_t authResult);
+    // Records an AUTHORIZED result reported by the integrating business's own
+    // dialog. No pending request is required (HandleAuthResult only serves the
+    // dialog requested by this manager). The authorization is held in memory
+    // only and is not persisted: it is lost when the SA restarts, and the
+    // business has to ask the user again for its next DownloadByAuth. Returns
+    // false only when there is no valid user to authorize.
+    bool GrantAuthorization(const std::string &modelName, int32_t userId);
     int32_t HandleDialogDisconnected(const std::string &reqKey);
     bool IsAuthorized(const std::string &modelName, int32_t userId);
     int32_t RemoveAuthFile(const std::string &modelName, int32_t userId);

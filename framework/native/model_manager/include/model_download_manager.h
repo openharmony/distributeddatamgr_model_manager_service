@@ -72,6 +72,14 @@ public:
     // DOWNLOADING status means the status is stale (terminal event lost) and
     // the caller should self-heal instead of waiting for an SA restart.
     bool HasInFlightTask(const std::string &modelName) const;
+    // Applies a download-network policy that changed while the task is already
+    // registered (in flight, queued or pending). Only the network field is
+    // touched: the rest of the config carries the runtime-resolved paths and
+    // versions of the running task. An in-flight transfer that the new policy no
+    // longer allows (for example a cellular transfer right after the business
+    // authorized WLAN only) is paused and re-queued, so it resumes once the
+    // network matches again.
+    void ApplyNetworkPolicy(const std::string &modelName, NetworkType network);
     // Runtime sole criterion for download routing: true when the download
     // adapter SO was loaded and set; false means no adapter backend is set.
     bool HasDownloadExtend() const { return hasDownloadExtend_; }

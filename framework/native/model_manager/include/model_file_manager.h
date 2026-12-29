@@ -36,7 +36,9 @@ public:
     int32_t Init();
     void Deinit();
     int32_t CheckModelNeedUpdate(ModelDownloadInfo &info, bool &needUpdate);
-    int32_t DownloadModel(const ModelDownloadInfo &info, bool checkDiskSpace = false);
+    // Checks the model state, version, network and disk space synchronously and
+    // returns the error code; only the download task itself is asynchronous.
+    int32_t DownloadModel(const ModelDownloadInfo &info);
     void NotifyDownloadStatusToBusiness(int32_t errCode, const ModelDownloadInfo &info);
     int32_t GetInstallModelInfo(const std::string &modelName, ModelDownloadInfo &modelInfo);
     int32_t Cancel(const ModelDownloadInfo &info);
@@ -45,9 +47,25 @@ public:
     int32_t RegisterStatusCallback(const ModelDownloadInfo &info,
                                         const sptr<IModelStatusCallback> &statusCallback);
     int32_t UnregisterStatusCallback(const ModelDownloadInfo &info);
-    int32_t TriggerAuthDownload(const ModelDownloadInfo &info, int32_t callerPid, uint32_t callerTokenId);
+    // Config-driven entries: the download network comes from the model json config.
+    int32_t DownloadByCaller(const ModelDownloadInfo &info, int32_t callerPid, uint32_t callerTokenId);
+    // Entry of the DownloadByAuth API, kept separate from Download/DownloadByCaller/Resume.
+    // The auth result comes from the integrating business's own dialog, so there
+    // is no pending request in ModelAuthManager and no agreement is reported
+    // back to the business. All download checks run synchronously like the
+    // Download entry; only the download task itself is asynchronous.
+    //   DENIED (or any value outside the enum)
+    //                 -> notify the business, no download;
+    //   AUTHORIZED    -> record the consent, then download over WLAN and
+    //                    cellular (a failed auth-file write does not block it);
+    //   AUTHORIZED_WLAN -> download over WLAN only, no consent recorded.
+    int32_t DownloadByAuth(const ModelDownloadInfo &info, DownloadAuthResult authResult);
+    // Starts a download whose network is decided by authResult only, never by
+    // the model json config, and never triggers the config-driven auth dialog.
+    // Only AUTHORIZED and AUTHORIZED_WLAN are valid here.
+    int32_t DownloadModelWithAuth(const ModelDownloadInfo &info, DownloadAuthResult authResult);
     int32_t DownloadModelInner(const ModelDownloadInfo &info, bool skipAuth, int32_t callerPid,
-                               uint32_t callerTokenId, bool checkDiskSpace = false);
+                               uint32_t callerTokenId);
 
 private:
     ModelFileManager() = default;
@@ -132,8 +150,24 @@ private:
     // Computes downloadPath/packagePath for a resolved download config.
     int32_t ResolveDownloadPaths(ModelConfig &romConfig, bool isHttpDownload);
     // Starts a fresh download for ready-to-download states, otherwise resumes.
-    int32_t StartDownloadOrResume(const ModelDownloadInfo &info, const ModelConfig &romConfig,
+    // Caller must hold mutex_; romConfig.network decides the download network.
+    int32_t StartDownloadOrResume(const ModelDownloadInfo &info, ModelConfig &romConfig,
                                   ModelStatus currentStatus, bool skipAuth);
+    // Shared body of CheckModelNeedUpdate. Caller must hold mutex_. The network
+    // gate follows romConfig.network.
+    int32_t CheckModelNeedUpdateWithConfig(ModelConfig &romConfig, ModelDownloadInfo &info, bool &needUpdate);
+    // Shared tail of DownloadModelInner / DownloadModelWithAuth: resolves the
+    // target version and paths from romConfig, checks the disk space, then
+    // starts or resumes.
+    // callerPid/callerTokenId identify the caller for the auth dialog; they are
+    // only read when skipAuth is false.
+    int32_t PrepareDownloadAndStart(const ModelDownloadInfo &info, ModelConfig &romConfig,
+                                    ModelStatus currentStatus, bool skipAuth, int32_t callerPid,
+                                    uint32_t callerTokenId);
+    // Shared body of Resume. Caller must hold mutex_; romConfig.network decides
+    // the download network. The disk space is checked once the download paths
+    // are resolved.
+    int32_t ResumeWithConfig(const ModelDownloadInfo &info, ModelConfig &romConfig);
     // Retargets an HTTPS resume to the latest version in the current major.
     void RetargetHttpsResume(ModelConfig &romConfig);
     // Restores the staging dir and installed baseline for an HTTP resume.

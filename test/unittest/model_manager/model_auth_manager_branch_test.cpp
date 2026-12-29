@@ -41,6 +41,7 @@
 
 #include <fstream>
 #include <string>
+#include <vector>
 
 #include <gtest/gtest.h>
 
@@ -400,7 +401,9 @@ HWTEST_F(ModelAuthManagerBranchTest, ModelAuthManager_CreateAuthFileLocked_Ensur
 
 /**
  * @tc.name: ModelAuthManager_CreateAuthFileLocked_CreateFileFail_001
- * @tc.desc: CreateAuthFileLocked returns false when the auth file path is a directory.
+ * @tc.desc: CreateAuthFileLocked still grants the in-memory authorization when the auth file
+ *           cannot be written (its path is a directory), so the download just authorized is
+ *           not blocked.
  * @tc.type: FUNC
  */
 HWTEST_F(ModelAuthManagerBranchTest, ModelAuthManager_CreateAuthFileLocked_CreateFileFail_001, TestSize.Level1)
@@ -415,8 +418,52 @@ HWTEST_F(ModelAuthManagerBranchTest, ModelAuthManager_CreateAuthFileLocked_Creat
     FileUtils::DeleteDir(path);
     ASSERT_TRUE(FileUtils::CreateDirectory(path, CONFIG_FILE_PERMISSION));
 
-    EXPECT_FALSE(mgr.CreateAuthFileLocked(userId, model));
+    EXPECT_TRUE(mgr.CreateAuthFileLocked(userId, model));
+    EXPECT_TRUE(mgr.IsAuthorized(model, userId));
     FileUtils::DeleteDir(path);
+    // The grant lives in the cache only; clear it so later cases start authorization-free.
+    mgr.RemoveAuthFile(model, userId);
+    EXPECT_FALSE(mgr.IsAuthorized(model, userId));
+}
+
+/**
+ * @tc.name: ModelAuthManager_GrantAuthorization_MemoryOnly_001
+ * @tc.desc: a consent reported by the integrating business (DownloadByAuth) is held in the cache
+ *           only: no auth file is created, and there is nothing to authorize without a valid user.
+ * @tc.type: FUNC
+ */
+HWTEST_F(ModelAuthManagerBranchTest, ModelAuthManager_GrantAuthorization_MemoryOnly_001, TestSize.Level1)
+{
+    ModelAuthManager &mgr = ModelAuthManager::GetInstance();
+    const std::string model = "auth_memory_only";
+    const int32_t userId = 500;
+
+    EXPECT_FALSE(mgr.GrantAuthorization(model, -1));
+    EXPECT_EQ(mgr.authCache_.count(ModelAuthManager::MakeAuthKey(model, -1)), static_cast<size_t>(0));
+
+    EXPECT_TRUE(mgr.GrantAuthorization(model, userId));
+    EXPECT_TRUE(mgr.authCache_[ModelAuthManager::MakeAuthKey(model, userId)]);
+    EXPECT_TRUE(mgr.IsAuthorized(model, userId));
+    std::string path = mgr.GetAuthFilePath(model, userId);
+    ASSERT_FALSE(path.empty());
+    EXPECT_FALSE(FileUtils::IsExistPath(path));
+}
+
+/**
+ * @tc.name: ModelAuthManager_GrantAuthorization_InvalidName_NotGranted_001
+ * @tc.desc: an empty model name, or one containing a separator, is refused: no consent can be recorded
+ *           for it, whatever checks the caller has done before.
+ * @tc.type: FUNC
+ */
+HWTEST_F(ModelAuthManagerBranchTest, ModelAuthManager_GrantAuthorization_InvalidName_NotGranted_001, TestSize.Level1)
+{
+    ModelAuthManager &mgr = ModelAuthManager::GetInstance();
+    const int32_t userId = 501;
+    const std::vector<std::string> invalidNames = { "", "a/b", std::string("a\0b", 3) };
+    for (const auto &name : invalidNames) {
+        EXPECT_FALSE(mgr.GrantAuthorization(name, userId));
+        EXPECT_EQ(mgr.authCache_.count(ModelAuthManager::MakeAuthKey(name, userId)), static_cast<size_t>(0));
+    }
 }
 
 /**

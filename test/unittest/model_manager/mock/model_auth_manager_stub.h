@@ -29,12 +29,22 @@ struct State {
     bool authorized = true;
     int32_t requestAuthRet = static_cast<int32_t>(MMSError::E_OK);
     uint32_t requestAuthCalls = 0;
+    // Result of GrantAuthorization and the number of times it was called.
+    bool grantAuthorized = true;
+    uint32_t grantCalls = 0;
+    // Result of RemoveAuthFile and the number of times it was called.
+    int32_t removeAuthRet = static_cast<int32_t>(MMSError::E_OK);
+    uint32_t removeAuthCalls = 0;
 
     void Reset()
     {
         authorized = true;
         requestAuthRet = static_cast<int32_t>(MMSError::E_OK);
         requestAuthCalls = 0;
+        grantAuthorized = true;
+        grantCalls = 0;
+        removeAuthRet = static_cast<int32_t>(MMSError::E_OK);
+        removeAuthCalls = 0;
     }
 };
 
