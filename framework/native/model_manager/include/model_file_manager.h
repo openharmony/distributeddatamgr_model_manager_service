@@ -126,6 +126,14 @@ private:
     // READY is described by the installed version. Only the business is told:
     // nothing was installed, so the install completion handling is never run for it.
     void NotifyStatusRestored(int32_t errCode, const ModelDownloadInfo &info);
+    // Removes what a failed attempt staged when its target version is unknown: the
+    // HTTPS package, and every version directory under the model root other than the
+    // directory of installedConfig (all of them when no version is installed). When an
+    // installed version has no directory to name, every version directory stays.
+    // Anything outside the service's model root stays as well.
+    // Caller must hold mutex_.
+    void RemoveStagedVersions(const std::string &modelName, const ModelConfig &config,
+        const ModelConfig &installedConfig);
     // Removes the files a failed attempt staged under the service box: the HTTPS
     // package and the version directory (which holds the staged plugin package).
     // The directory of installedVersion and anything outside the model root stay.

@@ -16,6 +16,7 @@
 #include <model_file_manager.h>
 
 #include <algorithm>
+#include <cctype>
 #include <cerrno>
 #include <cstring>
 #include <fstream>
@@ -80,6 +81,28 @@ std::string GetBaseName(const std::string &path)
 {
     size_t slashPos = path.find_last_of('/');
     return (slashPos == std::string::npos) ? path : path.substr(slashPos + 1);
+}
+
+// A directory name that carries a model version: a plugin version code or a model version.
+bool IsVersionDirectoryName(const std::string &name)
+{
+    if (name.empty()) {
+        return false;
+    }
+    if (std::all_of(name.begin(), name.end(), [](unsigned char c) { return std::isdigit(c); })) {
+        return true;
+    }
+    return ParseModelVersion(name).valid;
+}
+
+// The same path spelled with and without its trailing separator compares equal.
+std::string WithoutTrailingSeparator(const std::string &path)
+{
+    std::string trimmed = path;
+    while (trimmed.size() > 1 && trimmed.back() == '/') {
+        trimmed.pop_back();
+    }
+    return trimmed;
 }
 
 // 查询面 COMPILING/COMPILE_FAILED 统一呈现 INSTALLING；通知面不经此映射
@@ -1462,6 +1485,9 @@ int32_t ModelFileManager::Cancel(const ModelDownloadInfo &info)
     // A copy/install failure leaves the package of the attempt on disk while no
     // engine task is left to cancel: the request resolves once that package is removed.
     if (currentStatus == ModelStatus::COPY_FAILED || currentStatus == ModelStatus::INSTALL_FAILED) {
+        // The package belongs to the target version of the attempt, which only lives in
+        // memory; the version of the ROM config is not it.
+        romConfig.modelVersionCode = modelNewVersions_[info.GetName()];
         return CancelFailedInstall(info.GetName(), romConfig);
     }
 
@@ -1519,8 +1545,12 @@ int32_t ModelFileManager::CancelFailedInstall(const std::string &modelName, Mode
     bool installed = ModelConfigManager::GetInstance().GetInstallModelConfig(modelName, installedConfig) ==
         static_cast<int32_t>(MMSError::E_OK);
     if (config.modelVersionCode.empty()) {
-        MMS_LOGW("Target version of failed attempt unknown, skip removing its package: %{public}s",
+        // The target version cannot be queried, typically because the network the model
+        // needs is away. What the attempt staged still lies under the model root: it is
+        // removed by location, so that the package does not outlive the cancel.
+        MMS_LOGW("Target version of failed attempt unknown, remove what it staged by location: %{public}s",
             modelName.c_str());
+        RemoveStagedVersions(modelName, config, installedConfig);
     } else {
         (void)ResolveDownloadPaths(config, config.updateType == UpdateType::HTTPS);
         int32_t deleteRet = ModelDownloadManager::GetInstance().DeleteModel(config);
@@ -1548,6 +1578,70 @@ int32_t ModelFileManager::CancelFailedInstall(const std::string &modelName, Mode
     modelNewVersions_[modelName] = "";
     ModelAuthManager::GetInstance().RemoveAllAuthFiles(modelName);
     return static_cast<int32_t>(MMSError::E_OK);
+}
+
+void ModelFileManager::RemoveStagedVersions(const std::string &modelName, const ModelConfig &config,
+    const ModelConfig &installedConfig)
+{
+    // The cloud ROM package belongs to the engine and has no version directory here.
+    if (config.updateType == UpdateType::CLOUD_ROM) {
+        return;
+    }
+    if (config.updateType == UpdateType::HTTPS) {
+        // The package is staged next to the model roots, whatever its version is.
+        std::string packageFile = FileUtils::NormalizePath(MMS_MODEL_PACKAGE_PATH + "/" + modelName + ".zip");
+        if (!FileUtils::DeleteFile(packageFile)) {
+            MMS_LOGW("Delete staged package failed or absent: %{public}s", packageFile.c_str());
+        }
+    }
+    std::string installedDir;
+    if (!installedConfig.modelName.empty()) {
+        ModelConfig installedPaths = installedConfig;
+        (void)ResolveDownloadPaths(installedPaths, installedPaths.updateType == UpdateType::HTTPS);
+        installedDir = WithoutTrailingSeparator(FileUtils::NormalizePath(installedPaths.downloadPath));
+        if (installedDir.empty()) {
+            MMS_LOGW("Install directory of %{public}s unknown, keep every version directory", modelName.c_str());
+            return;
+        }
+    }
+    std::error_code ec;
+    auto dirIt = std::filesystem::directory_iterator(config.otaPath, ec);
+    if (ec) {
+        MMS_LOGW("Read model root failed or absent: %{public}s", config.otaPath.c_str());
+        return;
+    }
+    for (const auto &entry : dirIt) {
+        std::error_code entryEc;
+        if (!entry.is_directory(entryEc) || entryEc) {
+            continue;
+        }
+        std::string version = entry.path().filename().string();
+        if (!IsVersionDirectoryName(version)) {
+            continue;
+        }
+        std::string stagedDir = WithoutTrailingSeparator(FileUtils::NormalizePath(entry.path().string()));
+        if (!installedDir.empty() && stagedDir == installedDir) {
+            continue;
+        }
+        // Only version directories of this service are removed; anything else is
+        // left to its owner.
+        if (stagedDir.compare(0, MMS_OTA_MODEL_PATH.size(), MMS_OTA_MODEL_PATH) != 0) {
+            MMS_LOGW("Skip staged dir outside model root: %{public}s", stagedDir.c_str());
+            continue;
+        }
+        // The engine keeps the package of the attempt as well: drop it by its version.
+        ModelConfig staged = config;
+        staged.modelVersionCode = version;
+        (void)ResolveDownloadPaths(staged, staged.updateType == UpdateType::HTTPS);
+        int32_t deleteRet = ModelDownloadManager::GetInstance().DeleteModel(staged);
+        if (deleteRet != static_cast<int32_t>(MMSError::E_OK)) {
+            MMS_LOGW("Delete staged model failed, model: %{public}s, version: %{public}s, ret=%{public}d",
+                modelName.c_str(), version.c_str(), deleteRet);
+        }
+        if (!FileUtils::DeleteDir(stagedDir)) {
+            MMS_LOGW("Delete staged version dir failed or absent: %{public}s", stagedDir.c_str());
+        }
+    }
 }
 
 void ModelFileManager::RemoveStagedPackage(const std::string &modelName, const ModelConfig &config,

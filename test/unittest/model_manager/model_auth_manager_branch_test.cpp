@@ -1041,6 +1041,25 @@ HWTEST_F(ModelAuthManagerBranchTest, ModelAuthManager_RemoveDeferredDownload_001
 }
 
 /**
+ * @tc.name: ModelAuthManager_HasDeferredDownload_001
+ * @tc.desc: the service stays loaded exactly while an authorized download waits for its
+ *           network: the answer follows the waiting entries
+ * @tc.type: FUNC
+ */
+HWTEST_F(ModelAuthManagerBranchTest, ModelAuthManager_HasDeferredDownload_001, TestSize.Level1)
+{
+    ModelAuthManager &mgr = ModelAuthManager::GetInstance();
+    mgr.deferredDownloads_.clear();
+    EXPECT_FALSE(mgr.HasDeferredDownload());
+
+    mgr.deferredDownloads_["waiting_a"] = ModelDownloadInfo("waiting_a");
+    EXPECT_TRUE(mgr.HasDeferredDownload());
+
+    mgr.RemoveDeferredDownload("waiting_a");
+    EXPECT_FALSE(mgr.HasDeferredDownload());
+}
+
+/**
  * @tc.name: HiSysEventWriter_Write_001
  * @tc.desc: R7B: exercise HiSysEventWriter::Write so the success/failure arms at lines 41/45 are
  *           evaluated (the real HiSysEvent back-end decides which arm).

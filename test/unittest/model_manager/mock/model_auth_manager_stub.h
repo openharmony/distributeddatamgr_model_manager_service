@@ -33,6 +33,8 @@ struct State {
     uint32_t requestAuthCalls = 0;
     // Model names whose deferred (waiting for network) authorized download was dropped.
     std::vector<std::string> removedDeferredDownloads;
+    // Whether an authorized download of any model waits for its network.
+    bool hasDeferredDownload = false;
 
     void Reset()
     {
@@ -40,6 +42,7 @@ struct State {
         requestAuthRet = static_cast<int32_t>(MMSError::E_OK);
         requestAuthCalls = 0;
         removedDeferredDownloads.clear();
+        hasDeferredDownload = false;
     }
 };
 

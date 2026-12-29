@@ -56,6 +56,34 @@ void RestoreNetworkMock()
     EXPECT_CALL(*CommonUtilsMock::GetInstance(), CheckNetworkState(_))
         .WillRepeatedly(Return(static_cast<int32_t>(MMSError::E_OK)));
 }
+
+// Started from inside the download callback: tells whether another thread can take a
+// lock of the manager while the callback runs. A lock still held there is one the
+// callback chain may wait for on another thread, which deadlocks the two.
+class LockProbe {
+public:
+    explicit LockProbe(std::function<void()> acquire)
+    {
+        result_ = std::async(std::launch::async, [acquire]() {
+            acquire();
+            return true;
+        });
+    }
+
+    bool TakenInTime()
+    {
+        return result_.wait_for(std::chrono::seconds(5)) == std::future_status::ready;
+    }
+
+    // Called once the code under test has returned, so that a blocked thread is released.
+    void Wait()
+    {
+        result_.wait();
+    }
+
+private:
+    std::future<bool> result_;
+};
 }  // namespace
 using ::testing::Return;
 using ::testing::_;
@@ -1352,6 +1380,181 @@ HWTEST_F(ModelDownloadManagerMockTest, DownloadCallback_DownloadPause_ServiceRea
 
     EXPECT_EQ(cbErr, static_cast<int32_t>(MMSError::E_WLAN_UNAVAILABLE));
     RestoreNetworkMock();
+}
+
+// ---------------------------------------------------------------------------
+// A network pause is reported to the business only with the queue lock released.
+// The business callback chain takes locks of the model file manager, whose callers
+// take the queue lock themselves: reporting under the lock deadlocks the two.
+// ---------------------------------------------------------------------------
+
+/**
+ * @tc.name: ProcessNetworkDisConnected_NotifiesOutsideQueueLock_001
+ * @tc.desc: while the business is told about the network pause, other threads can take the
+ *           queue lock and the callback lock of the manager
+ * @tc.type: FUNC
+ */
+HWTEST_F(ModelDownloadManagerMockTest, ProcessNetworkDisConnected_NotifiesOutsideQueueLock_001, TestSize.Level1)
+{
+    ModelConfig config = CreateTestConfig();
+    manager_->activeDownloads_[config.modelName] = DownloadingTask{config, true};
+    std::unique_ptr<LockProbe> queueProbe;
+    std::unique_ptr<LockProbe> callbackProbe;
+    bool queueLockTaken = false;
+    bool callbackLockTaken = false;
+    manager_->downloadCallback_ = [&](int32_t, ModelDownloadInfo &) {
+        queueProbe = std::make_unique<LockProbe>([manager = manager_] {
+            std::lock_guard<std::recursive_mutex> lock(manager->mapMutex_);
+        });
+        callbackProbe = std::make_unique<LockProbe>([manager = manager_] {
+            std::lock_guard<std::mutex> lock(manager->cbMutex_);
+        });
+        queueLockTaken = queueProbe->TakenInTime();
+        callbackLockTaken = callbackProbe->TakenInTime();
+        return static_cast<int32_t>(MMSError::E_OK);
+    };
+    EXPECT_CALL(downloadAdapterMock_, Pause(_))
+        .WillOnce(Return(static_cast<int32_t>(MMSError::E_OK)));
+    EXPECT_CALL(*timerMock_, StartTimer(_, _, _))
+        .WillRepeatedly(Return(static_cast<int32_t>(MMSError::E_OK)));
+
+    manager_->ProcessNetworkDisConnected();
+    ASSERT_NE(queueProbe, nullptr);
+    ASSERT_NE(callbackProbe, nullptr);
+    queueProbe->Wait();
+    callbackProbe->Wait();
+
+    EXPECT_TRUE(queueLockTaken);
+    EXPECT_TRUE(callbackLockTaken);
+    EXPECT_EQ(DequeCount(manager_->pendingDownloadQueue_, config.modelName), 1);
+}
+
+/**
+ * @tc.name: ProcessNetworkConnected_NotifiesOutsideQueueLock_002
+ * @tc.desc: a task paused because the network switched no longer matching it is reported
+ *           with the queue lock released
+ * @tc.type: FUNC
+ */
+HWTEST_F(ModelDownloadManagerMockTest, ProcessNetworkConnected_NotifiesOutsideQueueLock_002, TestSize.Level1)
+{
+    ModelConfig config = CreateTestConfig();
+    manager_->activeDownloads_[config.modelName] = DownloadingTask{config, true};
+    std::unique_ptr<LockProbe> queueProbe;
+    bool queueLockTaken = false;
+    manager_->downloadCallback_ = [&](int32_t, ModelDownloadInfo &) {
+        queueProbe = std::make_unique<LockProbe>([manager = manager_] {
+            std::lock_guard<std::recursive_mutex> lock(manager->mapMutex_);
+        });
+        queueLockTaken = queueProbe->TakenInTime();
+        return static_cast<int32_t>(MMSError::E_OK);
+    };
+    // The new network does not match the task, and keeps it waiting.
+    EXPECT_CALL(*commonUtilsMock_, CheckNetworkState(_))
+        .WillRepeatedly(Return(static_cast<int32_t>(MMSError::E_WLAN_UNAVAILABLE)));
+    EXPECT_CALL(downloadAdapterMock_, Pause(_))
+        .WillOnce(Return(static_cast<int32_t>(MMSError::E_OK)));
+    EXPECT_CALL(*timerMock_, StartTimer(_, _, _))
+        .WillRepeatedly(Return(static_cast<int32_t>(MMSError::E_OK)));
+
+    manager_->ProcessNetworkConnected();
+    ASSERT_NE(queueProbe, nullptr);
+    queueProbe->Wait();
+
+    EXPECT_TRUE(queueLockTaken);
+    EXPECT_EQ(DequeCount(manager_->pendingDownloadQueue_, config.modelName), 1);
+    RestoreNetworkMock();
+}
+
+/**
+ * @tc.name: ProcessUserSwitched_NotifiesOutsideQueueLock_003
+ * @tc.desc: cellular tasks paused because the active user is not authorized are reported
+ *           with the queue lock released
+ * @tc.type: FUNC
+ */
+HWTEST_F(ModelDownloadManagerMockTest, ProcessUserSwitched_NotifiesOutsideQueueLock_003, TestSize.Level1)
+{
+    ModelConfig config = CreateTestConfig(TEST_MODEL_NAME, true, NetworkType::NETWORK_WIFI_AND_CELLULAR);
+    manager_->activeDownloads_[config.modelName] = DownloadingTask{config, true};
+    manager_->authCheckFunc_ = [](const std::string &) { return false; };
+    std::unique_ptr<LockProbe> queueProbe;
+    bool queueLockTaken = false;
+    manager_->downloadCallback_ = [&](int32_t, ModelDownloadInfo &) {
+        queueProbe = std::make_unique<LockProbe>([manager = manager_] {
+            std::lock_guard<std::recursive_mutex> lock(manager->mapMutex_);
+        });
+        queueLockTaken = queueProbe->TakenInTime();
+        return static_cast<int32_t>(MMSError::E_OK);
+    };
+    EXPECT_CALL(downloadAdapterMock_, Pause(_))
+        .WillOnce(Return(static_cast<int32_t>(MMSError::E_OK)));
+    EXPECT_CALL(*timerMock_, StartTimer(_, _, _))
+        .WillRepeatedly(Return(static_cast<int32_t>(MMSError::E_OK)));
+
+    manager_->ProcessUserSwitched();
+    ASSERT_NE(queueProbe, nullptr);
+    queueProbe->Wait();
+
+    EXPECT_TRUE(queueLockTaken);
+    EXPECT_EQ(DequeCount(manager_->pendingDownloadQueue_, config.modelName), 1);
+}
+
+/**
+ * @tc.name: PauseCellularUnauthorized_NotifiesOutsideQueueLock_004
+ * @tc.desc: the pause of a task whose cellular authorization was lost is reported with the
+ *           queue lock released
+ * @tc.type: FUNC
+ */
+HWTEST_F(ModelDownloadManagerMockTest, PauseCellularUnauthorized_NotifiesOutsideQueueLock_004, TestSize.Level1)
+{
+    ModelConfig config = CreateTestConfig(TEST_MODEL_NAME, true, NetworkType::NETWORK_WIFI_AND_CELLULAR);
+    manager_->activeDownloads_[config.modelName] = DownloadingTask{config, true};
+    manager_->authCheckFunc_ = [](const std::string &) { return false; };
+    std::unique_ptr<LockProbe> queueProbe;
+    bool queueLockTaken = false;
+    manager_->downloadCallback_ = [&](int32_t, ModelDownloadInfo &) {
+        queueProbe = std::make_unique<LockProbe>([manager = manager_] {
+            std::lock_guard<std::recursive_mutex> lock(manager->mapMutex_);
+        });
+        queueLockTaken = queueProbe->TakenInTime();
+        return static_cast<int32_t>(MMSError::E_OK);
+    };
+    EXPECT_CALL(downloadAdapterMock_, Pause(_))
+        .WillOnce(Return(static_cast<int32_t>(MMSError::E_OK)));
+    EXPECT_CALL(*timerMock_, StartTimer(_, _, _))
+        .WillRepeatedly(Return(static_cast<int32_t>(MMSError::E_OK)));
+
+    manager_->PauseCellularDownloadIfUnauthorized(config, 30);
+    ASSERT_NE(queueProbe, nullptr);
+    queueProbe->Wait();
+
+    EXPECT_TRUE(queueLockTaken);
+}
+
+/**
+ * @tc.name: NotifyDownloadCallback_RunsCallbackWithoutCallbackLock_005
+ * @tc.desc: the download callback runs with the callback lock released, so the callback
+ *           chain may take the locks of callers that take the callback lock themselves
+ * @tc.type: FUNC
+ */
+HWTEST_F(ModelDownloadManagerMockTest, NotifyDownloadCallback_RunsCallbackWithoutCallbackLock_005, TestSize.Level1)
+{
+    std::unique_ptr<LockProbe> callbackProbe;
+    bool callbackLockTaken = false;
+    manager_->downloadCallback_ = [&](int32_t, ModelDownloadInfo &) {
+        callbackProbe = std::make_unique<LockProbe>([manager = manager_] {
+            std::lock_guard<std::mutex> lock(manager->cbMutex_);
+        });
+        callbackLockTaken = callbackProbe->TakenInTime();
+        return static_cast<int32_t>(MMSError::E_OK);
+    };
+
+    ModelDownloadInfo modelInfo(TEST_MODEL_NAME, "/data/download", TEST_VERSION, ModelStatus::DOWNLOADING, true, 10);
+    EXPECT_EQ(manager_->NotifyDownloadCallback(static_cast<int32_t>(MMSError::E_OK), modelInfo),
+        static_cast<int32_t>(MMSError::E_OK));
+    ASSERT_NE(callbackProbe, nullptr);
+    callbackProbe->Wait();
+
+    EXPECT_TRUE(callbackLockTaken);
 }
 
 // ---------------------------------------------------------------------------

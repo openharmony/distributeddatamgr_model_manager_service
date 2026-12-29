@@ -65,6 +65,9 @@ public:
     int32_t RemoveAuthFile(const std::string &modelName, int32_t userId);
     void RemoveAllAuthFiles(const std::string &modelName);
     bool HasPendingAuthRequest();
+    // True while a download the user authorized waits for its network. The wait only
+    // lives in memory, so the service has to stay loaded for it to continue by itself.
+    bool HasDeferredDownload();
     // Drops the download of a model that waits for the network after the user
     // authorized it, for example because the business cancelled or started the
     // download itself.

@@ -42,6 +42,14 @@ struct DownloadingTask {
     bool networkTransferActive = false;
 };
 
+// A transfer paused because the network, or the cellular authorization of the
+// active user, no longer allows it, together with what the business is told.
+struct NetworkPause {
+    ModelConfig config;
+    int32_t pauseErr = 0;
+    int32_t progress = 0;
+};
+
 class ModelDownloadManager {
 public:
     static ModelDownloadManager &GetInstance();
@@ -180,10 +188,15 @@ private:
     // Network-initiated pause: unlike Pause() it does not set the user-paused
     // latch, so the task auto-resumes once the network matches again.
     int32_t PauseForNetwork(const ModelConfig &modelConfig);
-    // Pauses an in-flight transfer because the network no longer allows it, keeps
-    // the task for a later auto resume and reports DOWNLOAD_PAUSED to the business
-    // with pauseErr as the reason. Must be called with mapMutex_ held.
-    void PauseTaskForNetwork(const ModelConfig &config, int32_t pauseErr, int32_t progress);
+    // Pauses an in-flight transfer because the network no longer allows it and keeps
+    // the task for a later auto resume. The business is not told here: the caller
+    // reports the pause through ReportNetworkPauses once mapMutex_ is released.
+    // Must be called with mapMutex_ held.
+    void PauseTaskForNetwork(const ModelConfig &config);
+    // Tells the business about network pauses and their reasons. Must be called
+    // WITHOUT mapMutex_ held: the notification runs the business callback chain,
+    // which takes locks that holders of mapMutex_ must never wait for.
+    void ReportNetworkPauses(const std::vector<NetworkPause> &pauses);
     // Keeps a download that the adapter itself paused due to the network so it
     // can be resumed once the network matches its config again. Returns the
     // network error that forced the pause, or E_OK when the business paused the
@@ -194,8 +207,14 @@ private:
     void EnqueueTask(std::deque<std::pair<std::string, ModelConfig>> &queue, const ModelConfig &config);
     // Caller must hold mapMutex_.
     bool RemoveQueuedTask(std::deque<std::pair<std::string, ModelConfig>> &queue, const std::string &modelName);
+    enum class DownloadCallbackKind {
+        DOWNLOAD = 0,
+        STATUS_RESTORED,
+    };
     int32_t NotifyDownloadCallback(int32_t ret, ModelDownloadInfo &modelInfo);
     int32_t NotifyStatusRestored(int32_t ret, ModelDownloadInfo &modelInfo);
+    // Runs a registered callback with cbMutex_ released.
+    int32_t InvokeCallback(DownloadCallbackKind kind, int32_t ret, ModelDownloadInfo &modelInfo);
 
     MmsZipExtractor zipExtractor_;
     // Currently active download tasks (transfer or install), at most

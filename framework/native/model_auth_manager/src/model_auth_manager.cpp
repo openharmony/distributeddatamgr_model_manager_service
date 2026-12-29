@@ -360,7 +360,14 @@ int32_t ModelAuthManager::HandleAuthResult(const std::string &reqKey, int32_t au
     auto task = [info](const std::string &) {
         ModelAuthManager::GetInstance().StartAuthorizedDownload(info);
     };
-    MMSTimer::GetInstance().StartTimer(MakeAuthDownloadTimerName(info.GetName()), SHORT_TIME, task);
+    int32_t timerRet = MMSTimer::GetInstance().StartTimer(MakeAuthDownloadTimerName(info.GetName()), SHORT_TIME,
+        task);
+    if (timerRet != static_cast<int32_t>(MMSError::E_OK)) {
+        // Nothing will start the download: report that instead of a request taken for granted.
+        MMS_LOGE("Start authorized download timer failed, model: %{public}s, ret=%{public}d",
+            modelName.c_str(), timerRet);
+        return timerRet;
+    }
     MMS_LOGI("Handle Auth result submitted async");
     return static_cast<int32_t>(MMSError::E_OK);
 }
@@ -456,13 +463,26 @@ void ModelAuthManager::ResumeDeferredDownloads()
             !IsAuthorized(modelName, userId)) {
             continue;
         }
-        RemoveDeferredDownload(modelName);
         MMS_LOGI("Network available again, start authorized download, model: %{public}s", modelName.c_str());
         auto task = [info = item.second](const std::string &) {
             ModelAuthManager::GetInstance().StartAuthorizedDownload(info);
         };
-        MMSTimer::GetInstance().StartTimer(MakeAuthDownloadTimerName(modelName), SHORT_TIME, task);
+        int32_t timerRet = MMSTimer::GetInstance().StartTimer(MakeAuthDownloadTimerName(modelName), SHORT_TIME,
+            task);
+        if (timerRet != static_cast<int32_t>(MMSError::E_OK)) {
+            // The start was not scheduled: keep the entry, the next network event tries again.
+            MMS_LOGE("Start deferred authorized download timer failed, model: %{public}s, ret=%{public}d",
+                modelName.c_str(), timerRet);
+            continue;
+        }
+        RemoveDeferredDownload(modelName);
     }
+}
+
+bool ModelAuthManager::HasDeferredDownload()
+{
+    std::lock_guard<std::mutex> lock(requestMutex_);
+    return !deferredDownloads_.empty();
 }
 
 void ModelAuthManager::RemoveDeferredDownload(const std::string &modelName)

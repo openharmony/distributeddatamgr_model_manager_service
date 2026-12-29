@@ -87,6 +87,11 @@ void ModelAuthManager::RemoveDeferredDownload(const std::string &modelName)
     MmsAuthStub::Get().removedDeferredDownloads.push_back(modelName);
 }
 
+bool ModelAuthManager::HasDeferredDownload()
+{
+    return MmsAuthStub::Get().hasDeferredDownload;
+}
+
 int32_t ModelAuthManager::GetCallerWindowInfo(int32_t callerPid, uint32_t callerTokenId, int32_t userId,
                                               WindowRect &windowRect, sptr<IRemoteObject> &abilityToken)
 {

@@ -418,11 +418,14 @@ void ModelManagerService::OnStart()
     MMSTimer::GetInstance().SetKeepAliveChecker(
         []() {
             bool hasPendingAuth = ModelAuthManager::GetInstance().HasPendingAuthRequest();
+            // An authorized download waiting for its network only lives in memory: it can
+            // continue by itself only for as long as the service stays loaded.
+            bool hasDeferredDownload = ModelAuthManager::GetInstance().HasDeferredDownload();
             bool isDownloading = ModelDownloadManager::GetInstance().IsDownloading();
             bool hasActiveDeployment = ModelStatusManager::GetInstance().HasActiveDeployment();
-            if (hasPendingAuth || isDownloading || hasActiveDeployment) {
-                MMS_LOGI("Keep alive: auth=%{public}d, downloading=%{public}d, deploying=%{public}d",
-                    hasPendingAuth, isDownloading, hasActiveDeployment);
+            if (hasPendingAuth || hasDeferredDownload || isDownloading || hasActiveDeployment) {
+                MMS_LOGI("Keep alive: auth=%{public}d, deferred=%{public}d, downloading=%{public}d, "
+                    "deploying=%{public}d", hasPendingAuth, hasDeferredDownload, isDownloading, hasActiveDeployment);
                 return true;
             }
             return false;
