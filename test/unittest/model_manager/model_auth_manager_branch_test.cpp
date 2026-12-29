@@ -67,6 +67,8 @@ namespace ModelManagerService {
 using namespace testing::ext;
 
 static const std::string AUTH_TEST_MODEL = "auth_branch_model";
+// The user a consent key names in the cases below; the auth files are created for them.
+static const int32_t AUTHORIZED_USER = 100;
 
 // Local replacement for the DcasWriteTextFile test helper.
 static bool WriteTextFileForTest(const std::string &path, const std::string &content)
@@ -553,6 +555,77 @@ HWTEST_F(ModelAuthManagerBranchTest, ModelAuthManager_HandleAuthResult_NotFound_
     mgr.pendingRequests_.clear();
     int32_t ret = mgr.HandleAuthResult("unknown/100", static_cast<int32_t>(DownloadAuthResult::AUTHORIZED));
     EXPECT_EQ(ret, static_cast<int32_t>(MMSError::E_OK));
+}
+
+// A consent no dialog waits for (the request was handled or never registered). The user
+// it was given for is the one its key names.
+
+/**
+ * @tc.name: ModelAuthManager_ConsentWithoutRequest_NetworkUnavailable_001
+ * @tc.desc: the model is authorized already and the network it needs is unavailable: the consent
+ *           gets the network error instead of a success that starts nothing, and nothing is
+ *           started or parked for later
+ * @tc.type: FUNC
+ */
+HWTEST_F(ModelAuthManagerBranchTest, ModelAuthManager_ConsentWithoutRequest_NetworkUnavailable_001, TestSize.Level1)
+{
+    ModelAuthManager &mgr = ModelAuthManager::GetInstance();
+    mgr.pendingRequests_.clear();
+    std::string key = ModelAuthManager::MakeAuthKey(AUTH_TEST_MODEL, AUTHORIZED_USER);
+    ASSERT_TRUE(mgr.CreateAuthFileLocked(AUTHORIZED_USER, AUTH_TEST_MODEL));
+    ModelAuthManager::testDownloadNetworkError_ = static_cast<int32_t>(MMSError::E_NETWORK_UNAVAILABLE);
+
+    int32_t ret = mgr.HandleAuthResult(key, static_cast<int32_t>(DownloadAuthResult::AUTHORIZED));
+    ModelAuthManager::testDownloadNetworkError_ = -1;
+    EXPECT_EQ(ret, static_cast<int32_t>(MMSError::E_NETWORK_UNAVAILABLE));
+    EXPECT_TRUE(mgr.pendingRequests_.empty());
+    EXPECT_TRUE(mgr.deferredDownloads_.empty());
+
+    mgr.RemoveAuthFile(AUTH_TEST_MODEL, AUTHORIZED_USER);
+}
+
+/**
+ * @tc.name: ModelAuthManager_ConsentWithoutRequest_NetworkAvailable_001
+ * @tc.desc: the model is authorized already and its network is available: the consent has
+ *           nothing left to do and resolves with E_OK
+ * @tc.type: FUNC
+ */
+HWTEST_F(ModelAuthManagerBranchTest, ModelAuthManager_ConsentWithoutRequest_NetworkAvailable_001, TestSize.Level1)
+{
+    ModelAuthManager &mgr = ModelAuthManager::GetInstance();
+    mgr.pendingRequests_.clear();
+    std::string key = ModelAuthManager::MakeAuthKey(AUTH_TEST_MODEL, AUTHORIZED_USER);
+    ASSERT_TRUE(mgr.CreateAuthFileLocked(AUTHORIZED_USER, AUTH_TEST_MODEL));
+    ModelAuthManager::testDownloadNetworkError_ = static_cast<int32_t>(MMSError::E_OK);
+
+    int32_t ret = mgr.HandleAuthResult(key, static_cast<int32_t>(DownloadAuthResult::AUTHORIZED));
+    ModelAuthManager::testDownloadNetworkError_ = -1;
+    EXPECT_EQ(ret, static_cast<int32_t>(MMSError::E_OK));
+    EXPECT_TRUE(mgr.deferredDownloads_.empty());
+
+    mgr.RemoveAuthFile(AUTH_TEST_MODEL, AUTHORIZED_USER);
+}
+
+/**
+ * @tc.name: ModelAuthManager_ConsentWithoutRequest_NotAuthorized_001
+ * @tc.desc: without an authorization for the user the consent names, the network says nothing
+ *           about the consent, which keeps resolving with E_OK
+ * @tc.type: FUNC
+ */
+HWTEST_F(ModelAuthManagerBranchTest, ModelAuthManager_ConsentWithoutRequest_NotAuthorized_001, TestSize.Level1)
+{
+    ModelAuthManager &mgr = ModelAuthManager::GetInstance();
+    mgr.pendingRequests_.clear();
+    std::string key = ModelAuthManager::MakeAuthKey(AUTH_TEST_MODEL, AUTHORIZED_USER);
+    ASSERT_EQ(mgr.RemoveAuthFile(AUTH_TEST_MODEL, AUTHORIZED_USER), static_cast<int32_t>(MMSError::E_OK));
+    mgr.ClearAuthCacheForModel(AUTH_TEST_MODEL);
+    ASSERT_FALSE(mgr.IsAuthorized(AUTH_TEST_MODEL, AUTHORIZED_USER));
+    ModelAuthManager::testDownloadNetworkError_ = static_cast<int32_t>(MMSError::E_NETWORK_UNAVAILABLE);
+
+    int32_t ret = mgr.HandleAuthResult(key, static_cast<int32_t>(DownloadAuthResult::AUTHORIZED));
+    ModelAuthManager::testDownloadNetworkError_ = -1;
+    EXPECT_EQ(ret, static_cast<int32_t>(MMSError::E_OK));
+    EXPECT_TRUE(mgr.deferredDownloads_.empty());
 }
 
 /**

@@ -57,6 +57,10 @@ private:
     ModelFileManager &operator=(ModelFileManager &&) = delete;
 
     int32_t DownLoadCallback(int32_t status, ModelDownloadInfo &info);
+    // Wires the download manager to this manager: download progress goes through
+    // DownLoadCallback, a status restored by the service after a cancel is only reported
+    // to the business because nothing was installed for it.
+    void RegisterDownloadCallbacks();
     // 判定与编译输入均取 ROM 白名单声明
     bool IsPendingCompile(const ModelDownloadInfo &info, ModelConfig &modelConfig);
     // READY 状态安装收尾：在线编译（可选）→ 配置落盘 → 授权清理 → 通知；
@@ -113,9 +117,15 @@ private:
     // Cancel of a COPY_FAILED / INSTALL_FAILED model: the transfer is over, so
     // only the package this attempt downloaded is removed and the model settles
     // back to its previous state (READY while a version is still installed,
-    // otherwise UNDOWNLOADED). Always resolves; a cleanup failure only logs.
+    // otherwise UNDOWNLOADED). Always resolves; a cleanup failure only logs. The
+    // business is told once when the status changed.
     // Caller must hold mutex_.
     int32_t CancelFailedInstall(const std::string &modelName, ModelConfig config);
+    // Reports to the business a status the service restored after a download was
+    // cancelled: info names the model and carries the restored status, a restored
+    // READY is described by the installed version. Only the business is told:
+    // nothing was installed, so the install completion handling is never run for it.
+    void NotifyStatusRestored(int32_t errCode, const ModelDownloadInfo &info);
     // Removes the files a failed attempt staged under the service box: the HTTPS
     // package and the version directory (which holds the staged plugin package).
     // The directory of installedVersion and anything outside the model root stay.

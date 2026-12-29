@@ -123,6 +123,15 @@ void ModelDownloadManager::RegisterDownloadCallback(
     }
 }
 
+void ModelDownloadManager::RegisterStatusRestoredCallback(
+    const std::function<int32_t(int32_t, ModelDownloadInfo&)> &callback)
+{
+    if (auto mock = ModelDownloadManagerMock::GetMock()) {
+        mock->RegisterStatusRestoredCallback(callback);
+        return;
+    }
+}
+
 void ModelDownloadManager::RegisterAuthCheckFunc(const AuthCheckFunc &func)
 {
 }

@@ -52,6 +52,11 @@ public:
     int32_t Cancel(const ModelConfig &modelConfig);
     int32_t Pause(const ModelConfig &modelConfig);
     void RegisterDownloadCallback(const DownloadCallbackFunc &callback);
+    // Registers the receiver of a status the service restored by itself after a
+    // download was cancelled. Such a READY only reports the model as usable again:
+    // nothing was installed, so unlike downloadCallback_ it must never run the
+    // install completion handling.
+    void RegisterStatusRestoredCallback(const DownloadCallbackFunc &callback);
     void RegisterAuthCheckFunc(const AuthCheckFunc &func);
     int32_t RegisterModelAutoUpgrade(const ModelConfig &modelConfig);
 
@@ -134,6 +139,10 @@ private:
     bool IsPendingTaskReady(const ModelConfig &config, bool isNetworkOk);
     void ProcessDownloadOver(int32_t ret, ModelDownloadInfo &modelInfo);
     void ProcessDownloadCancel(const ModelDownloadInfo &modelInfo);
+    // Settles the model of a cancelled download: the status goes back to READY while a
+    // version is still installed, otherwise to UNDOWNLOADED, and the business is told
+    // once through statusRestoredCallback_ when the status changed.
+    void RestoreStatusAfterCancel(const std::string &modelName);
     void ProcessDownloadSuccess(ModelDownloadInfo &modelInfo, const ModelConfig &downloadConfig);
     void ProcessTransSuccess(ModelDownloadInfo &modelInfo, const ModelConfig &downloadConfig);
     void ProcessDownloadProgress(int32_t ret, ModelDownloadInfo &modelInfo);
@@ -145,8 +154,10 @@ private:
     void ProcessDownloadPause(ModelDownloadInfo &modelInfo);
     void ProcessPackageTransFail(ModelDownloadInfo &modelInfo, int32_t &ret);
     void ProcessUnknownStatus(int32_t infoStatus, int32_t &ret);
+    // pauseErr is the pause reason reported by the engine; it only takes part in the
+    // DOWNLOAD_PAUSE branch.
     bool DispatchUpgradeStatus(ModelUpgradeStatus status, ModelDownloadInfo &modelInfo,
-                               ModelConfig &downloadConfig, int32_t &ret);
+                               ModelConfig &downloadConfig, int32_t &ret, int32_t pauseErr = 0);
     void ProcessNoUpdateStatus(const std::string &modelName);
     int32_t ExecuteDownloadModel(const ModelConfig &config, bool *failedAtAdapter = nullptr);
     // HTTPS install finalization (no XML check). Invoked after the download
@@ -184,6 +195,7 @@ private:
     // Caller must hold mapMutex_.
     bool RemoveQueuedTask(std::deque<std::pair<std::string, ModelConfig>> &queue, const std::string &modelName);
     int32_t NotifyDownloadCallback(int32_t ret, ModelDownloadInfo &modelInfo);
+    int32_t NotifyStatusRestored(int32_t ret, ModelDownloadInfo &modelInfo);
 
     MmsZipExtractor zipExtractor_;
     // Currently active download tasks (transfer or install), at most
@@ -199,6 +211,8 @@ private:
     mutable std::mutex cbMutex_;
     mutable std::recursive_mutex mapMutex_;
     DownloadCallbackFunc downloadCallback_;
+    // Receiver of statuses restored by the service after a cancel; guarded by cbMutex_.
+    DownloadCallbackFunc statusRestoredCallback_;
     AuthCheckFunc authCheckFunc_;
     // Re-entrancy latch of the scheduling loop with a reschedule request.
     bool isScheduling_ = false;

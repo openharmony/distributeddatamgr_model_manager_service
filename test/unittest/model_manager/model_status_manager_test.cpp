@@ -185,6 +185,27 @@ HWTEST_F(ModelStatusManagerTest, ModelStatusManager007, TestSize.Level1)
 }
 
 /**
+ * @tc.name: ModelStatusManager_DownloadPausedToReady_001
+ * @tc.desc: cancelling a paused download keeps the installed version usable, so DOWNLOAD_PAUSED
+ *           may settle back to READY; a failed download is not usable and still may not
+ * @tc.type: FUNC
+ * @tc.require: SetModelStatus accepts DOWNLOAD_PAUSED -> READY and rejects DOWNLOAD_FAILED -> READY.
+ */
+HWTEST_F(ModelStatusManagerTest, ModelStatusManager_DownloadPausedToReady_001, TestSize.Level1)
+{
+    ModelStatus cancelled = manager_->TransitionTo(ModelStatus::DOWNLOAD_PAUSED, ModelStatus::READY);
+    EXPECT_EQ(cancelled, ModelStatus::READY);
+
+    ModelStatus failed = manager_->TransitionTo(ModelStatus::DOWNLOAD_FAILED, ModelStatus::READY);
+    EXPECT_EQ(failed, ModelStatus::DOWNLOAD_FAILED);  // Should stay the same
+
+    std::string modelName = "model_paused_cancel";
+    ASSERT_EQ(manager_->SetModelStatus(modelName, ModelStatus::DOWNLOAD_PAUSED), static_cast<int32_t>(MMSError::E_OK));
+    EXPECT_EQ(manager_->SetModelStatus(modelName, ModelStatus::READY), static_cast<int32_t>(MMSError::E_OK));
+    EXPECT_EQ(manager_->GetModelStatus(modelName), ModelStatus::READY);
+}
+
+/**
  * @tc.name: ModelStatusManager008
  * @tc.desc: Test ModelStatus2Str conversion.
  * @tc.type: FUNC

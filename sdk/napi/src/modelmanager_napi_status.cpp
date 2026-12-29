@@ -15,6 +15,8 @@
 
 #include "modelmanager_napi_status.h"
 
+#include <iterator>
+
 #include "mms_client.h"
 #include "mms_error_code.h"
 #include "mms_logger.h"
@@ -132,24 +134,57 @@ int32_t NapiSubscriptionManager::SubscribeInner(napi_env env, const std::string 
         return static_cast<int32_t>(MMSError::E_INIT_FAILED);
     }
 
+    Subscription subscription;
+    subscription.ref = ref;
+    subscription.tsfn = tsfn;
+    // The subscription is recorded before the service learns about it: the service may
+    // push the current status as soon as it is registered, and Dispatch only reaches
+    // recorded subscriptions. A registration that fails withdraws the record again.
+    {
+        std::lock_guard<std::mutex> lock(mutex_);
+        subscriptions_[env][modelName].push_back(subscription);
+    }
+
     int32_t ret = ModelStatusDispatcher::GetInstance()->Subscribe(modelName, GetNapiStatusBridge());
     if (ret != static_cast<int32_t>(MMSError::E_OK)) {
         MMS_LOGE("Register status callback failed, modelName=%{public}s, ret=%{public}d",
             modelName.c_str(), ret);
+        WithdrawSubscription(env, modelName, subscription);
         napi_delete_reference(env, ref);
         napi_release_threadsafe_function(tsfn, napi_tsfn_release);
         return ret;
     }
 
-    Subscription subscription;
-    subscription.ref = ref;
-    subscription.tsfn = tsfn;
-    {
-        std::lock_guard<std::mutex> lock(mutex_);
-        subscriptions_[env][modelName].push_back(subscription);
-    }
     MMS_LOGI("Subscribe success, modelName=%{public}s", modelName.c_str());
     return static_cast<int32_t>(MMSError::E_OK);
+}
+
+void NapiSubscriptionManager::WithdrawSubscription(napi_env env, const std::string &modelName,
+    const Subscription &subscription)
+{
+    std::lock_guard<std::mutex> lock(mutex_);
+    auto envIt = subscriptions_.find(env);
+    if (envIt == subscriptions_.end()) {
+        return;
+    }
+    auto modelIt = envIt->second.find(modelName);
+    if (modelIt != envIt->second.end()) {
+        auto &subs = modelIt->second;
+        // The record just added is the last one; compare by identity so an older
+        // subscription of the same model is never taken by mistake.
+        for (auto it = subs.rbegin(); it != subs.rend(); ++it) {
+            if (it->tsfn == subscription.tsfn && it->ref == subscription.ref) {
+                subs.erase(std::next(it).base());
+                break;
+            }
+        }
+        if (subs.empty()) {
+            envIt->second.erase(modelIt);
+        }
+    }
+    if (envIt->second.empty()) {
+        subscriptions_.erase(envIt);
+    }
 }
 
 bool NapiSubscriptionManager::HasMatchingSubscription(napi_env env, const std::string &modelName,

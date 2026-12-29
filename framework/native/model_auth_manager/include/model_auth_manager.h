@@ -100,6 +100,10 @@ private:
     // Starts the download of an authorized model through the timer; a start that fails
     // is reported, and one that fails on the network is deferred again.
     void StartAuthorizedDownload(const ModelDownloadInfo &info);
+    // Settles a consent no dialog waits for (reqKey was already handled or never
+    // registered): a model the user named by reqKey is authorized for reports the
+    // network condition its download depends on, any other consent resolves with E_OK.
+    int32_t HandleConsentWithoutRequest(const std::string &reqKey);
     // Starts every deferred download whose network is available again. The deferred
     // downloads only live in memory: they are lost when the service is unloaded.
     void ResumeDeferredDownloads();

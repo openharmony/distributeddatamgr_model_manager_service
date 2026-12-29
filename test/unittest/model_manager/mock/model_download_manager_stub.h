@@ -50,6 +50,10 @@ public:
     MOCK_METHOD(bool, HasInFlightTask, (const std::string &modelName), ());
     MOCK_METHOD(void, RegisterDownloadCallback,
         (const std::function<int32_t(int32_t, ModelDownloadInfo&)> &callback), ());
+    // Receiver of a status the service restored after a cancel; see
+    // ModelDownloadManager::RegisterStatusRestoredCallback.
+    MOCK_METHOD(void, RegisterStatusRestoredCallback,
+        (const std::function<int32_t(int32_t, ModelDownloadInfo&)> &callback), ());
 
     static ModelDownloadManagerMock *GetMock() { return GetInstance(); }
 

@@ -142,6 +142,9 @@ struct ModelUpdateCallbackInfo {
     std::string cachePath;
     ModelUpgradeStatus status = ModelUpgradeStatus::INIT;
     int32_t progress = 0;
+    // Reason the engine paused a transfer (MMSError), 0 when it paused for no
+    // network cause. Only meaningful with DOWNLOAD_PAUSE.
+    int32_t pauseErr = 0;
     bool operator == (const ModelUpdateCallbackInfo &other) const
     {
         return pluginVersionId == other.pluginVersionId;

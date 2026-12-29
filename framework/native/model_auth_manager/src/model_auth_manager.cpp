@@ -15,6 +15,7 @@
 
 #include "model_auth_manager.h"
 
+#include <cstdlib>
 #include <fstream>
 #include <filesystem>
 
@@ -298,26 +299,32 @@ int32_t ModelAuthManager::HandleAuthResult(const std::string &reqKey, int32_t au
     sptr<DialogConnection> connection = nullptr;
     bool isAuthorized = false;
     int32_t userId = ERROR_USERID;
+    bool consentWithoutRequest = false;
     // Mutual exclusion: skip if already handled by disconnect callback
     {
         std::lock_guard<std::mutex> lock(requestMutex_);
         auto it = pendingRequests_.find(reqKey);
         if (it == pendingRequests_.end()) {
             MMS_LOGI("Auth result already handled for %{public}s, skip", reqKey.c_str());
-            return static_cast<int32_t>(MMSError::E_OK);
-        }
-        modelName = it->second.modelName;
-        userId = it->second.userId;
-        info = ModelDownloadInfo(modelName);
-        if (!CleanupAuthRequestLocked(it, info, connection)) {
-            MMS_LOGI("Auth result already handled for %{public}s, skip", reqKey.c_str());
-            return static_cast<int32_t>(MMSError::E_OK);
-        }
+            // Settled below, outside the lock: it may consult the network.
+            consentWithoutRequest = (authResult == static_cast<int32_t>(DownloadAuthResult::AUTHORIZED));
+        } else {
+            modelName = it->second.modelName;
+            userId = it->second.userId;
+            info = ModelDownloadInfo(modelName);
+            if (!CleanupAuthRequestLocked(it, info, connection)) {
+                MMS_LOGI("Auth result already handled for %{public}s, skip", reqKey.c_str());
+                return static_cast<int32_t>(MMSError::E_OK);
+            }
 
-        // Create auth file under lock to prevent concurrent duplicate dialog
-        if (authResult == static_cast<int32_t>(DownloadAuthResult::AUTHORIZED)) {
-            isAuthorized = CreateAuthFileLocked(userId, modelName);
+            // Create auth file under lock to prevent concurrent duplicate dialog
+            if (authResult == static_cast<int32_t>(DownloadAuthResult::AUTHORIZED)) {
+                isAuthorized = CreateAuthFileLocked(userId, modelName);
+            }
         }
+    }
+    if (consentWithoutRequest) {
+        return HandleConsentWithoutRequest(reqKey);
     }
 
     // Disconnect ability outside of lock to avoid potential deadlock
@@ -358,6 +365,28 @@ int32_t ModelAuthManager::HandleAuthResult(const std::string &reqKey, int32_t au
     return static_cast<int32_t>(MMSError::E_OK);
 }
 
+int32_t ModelAuthManager::HandleConsentWithoutRequest(const std::string &reqKey)
+{
+    // No dialog waits for this consent, so nothing is started on it. For a model the user it
+    // was given for is authorized for already, the network is the only thing that can hold
+    // its download back: that is reported instead of a success that starts nothing.
+    size_t separator = reqKey.find_last_of('/');
+    if (separator == std::string::npos) {
+        return static_cast<int32_t>(MMSError::E_OK);
+    }
+    std::string modelName = reqKey.substr(0, separator);
+    int32_t userId = static_cast<int32_t>(std::strtol(reqKey.c_str() + separator + 1, nullptr, 10));
+    if (!IsAuthorized(modelName, userId)) {
+        return static_cast<int32_t>(MMSError::E_OK);
+    }
+    int32_t networkErr = GetDownloadNetworkError(modelName);
+    if (networkErr != static_cast<int32_t>(MMSError::E_OK)) {
+        MMS_LOGE("Network not available for authorized model, model: %{public}s, ret=%{public}d",
+            modelName.c_str(), networkErr);
+    }
+    return networkErr;
+}
+
 int32_t ModelAuthManager::GetDownloadNetworkError(const std::string &modelName)
 {
     if (testDownloadNetworkError_ >= 0) {
@@ -394,7 +423,9 @@ void ModelAuthManager::DeferAuthorizedDownload(const ModelDownloadInfo &info, in
 
 void ModelAuthManager::StartAuthorizedDownload(const ModelDownloadInfo &info)
 {
-    int32_t ret = ModelFileManager::GetInstance().DownloadModel(info);
+    // The package needs room on the device: a download that is known to have none is
+    // rejected before it starts instead of failing later during the install.
+    int32_t ret = ModelFileManager::GetInstance().DownloadModel(info, true);
     if (ret == static_cast<int32_t>(MMSError::E_OK)) {
         return;
     }

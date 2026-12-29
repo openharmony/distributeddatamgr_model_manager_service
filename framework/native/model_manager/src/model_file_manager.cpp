@@ -541,10 +541,7 @@ int32_t ModelFileManager::Init()
     }
 
     InitAllModelUpdateStatus();
-    auto callback = [](int32_t status, ModelDownloadInfo &info) {
-        return ModelFileManager::GetInstance().DownLoadCallback(status, info);
-    };
-    ModelDownloadManager::GetInstance().RegisterDownloadCallback(callback);
+    RegisterDownloadCallbacks();
     auto authCheck = [](const std::string &modelName) {
         int32_t userId = MmsCommonEventManager::GetInstance().GetActiveUserId();
         return ModelAuthManager::GetInstance().IsAuthorized(modelName, userId);
@@ -569,6 +566,38 @@ void ModelFileManager::Deinit()
     ModelTelemetryManager::GetInstance().Deinit();
     LastUsedTimeStore::GetInstance().Deinit();
     PreferenceManager::GetInstance().ClosePreferences();
+}
+
+void ModelFileManager::RegisterDownloadCallbacks()
+{
+    auto callback = [](int32_t status, ModelDownloadInfo &info) {
+        return ModelFileManager::GetInstance().DownLoadCallback(status, info);
+    };
+    ModelDownloadManager::GetInstance().RegisterDownloadCallback(callback);
+    // A READY the download manager restored after a cancel says the installed model
+    // is usable again; it is not the outcome of an install and must not run the
+    // install completion handling of DownLoadCallback.
+    auto statusRestored = [](int32_t errCode, ModelDownloadInfo &info) {
+        ModelFileManager::GetInstance().NotifyStatusRestored(errCode, info);
+        return static_cast<int32_t>(MMSError::E_OK);
+    };
+    ModelDownloadManager::GetInstance().RegisterStatusRestoredCallback(statusRestored);
+}
+
+void ModelFileManager::NotifyStatusRestored(int32_t errCode, const ModelDownloadInfo &info)
+{
+    ModelDownloadInfo restored(info);
+    if (restored.GetStatus() == ModelStatus::READY) {
+        ModelConfig installedConfig;
+        if (ModelConfigManager::GetInstance().GetInstallModelConfig(info.GetName(), installedConfig) ==
+            static_cast<int32_t>(MMSError::E_OK)) {
+            // The model that is READY is the installed one, not the cancelled target.
+            restored.SetVersion(installedConfig.modelVersionCode)
+                .SetPath(ModelConfigManager::GetInstallModelDir(installedConfig))
+                .SetIsEnabled(installedConfig.modelEnable);
+        }
+    }
+    NotifyDownloadStatusToBusiness(errCode, restored);
 }
 
 void ModelFileManager::DeleteSingleUnusedModel(const std::filesystem::directory_entry &entry, ModelConfig &delConfig)
@@ -1445,6 +1474,23 @@ int32_t ModelFileManager::Cancel(const ModelDownloadInfo &info)
         return static_cast<int32_t>(MMSError::E_OK);
     }
     romConfig.modelVersionCode = modelNewVersions_[info.GetName()];
+    if (romConfig.updateType != UpdateType::HTTPS && romConfig.modelVersionCode.empty()) {
+        // The target version and the engine callback registration only live in memory, so
+        // both are lost with a service restart: without the version the engine cannot find
+        // the task, without the callback its cancel result could not be delivered. The
+        // HTTPS adapter resolves its version by itself and reports through its own callback.
+        ModelDownloadInfo updateInfo(info.GetName());
+        bool needUpdate = false;
+        int32_t checkRet = CheckModelNeedUpdate(updateInfo, needUpdate);
+        MMS_LOGI("Re-query target version for cancel, model: %{public}s, ret=%{public}d, needUpdate=%{public}d",
+            info.GetName().c_str(), checkRet, needUpdate);
+        romConfig.modelVersionCode = modelNewVersions_[info.GetName()];
+        int32_t cbRet = ModelDownloadManager::GetInstance().EnsureDownloadCallback(romConfig);
+        if (cbRet != static_cast<int32_t>(MMSError::E_OK)) {
+            MMS_LOGW("Re-register download callback before cancel failed, model: %{public}s, ret=%{public}d",
+                info.GetName().c_str(), cbRet);
+        }
+    }
 
     ret = ModelDownloadManager::GetInstance().Cancel(romConfig);
 
@@ -1486,11 +1532,17 @@ int32_t ModelFileManager::CancelFailedInstall(const std::string &modelName, Mode
     }
     // Same restoration as an in-flight cancel: READY while a version is still
     // installed, otherwise back to not downloaded so a new download can start.
-    int32_t statusRet = ModelStatusManager::GetInstance().SetModelStatus(modelName,
-        installed ? ModelStatus::READY : ModelStatus::UNDOWNLOADED);
+    ModelStatus restoredTo = installed ? ModelStatus::READY : ModelStatus::UNDOWNLOADED;
+    ModelStatus current = ModelStatusManager::GetInstance().GetModelStatus(modelName);
+    int32_t statusRet = ModelStatusManager::GetInstance().SetModelStatus(modelName, restoredTo);
     if (statusRet != static_cast<int32_t>(MMSError::E_OK)) {
         MMS_LOGW("Restore model status after cancel failed, model: %{public}s, ret=%{public}d", modelName.c_str(),
             statusRet);
+    } else if (current != restoredTo) {
+        // The business learns where the model settled, once; an unchanged status is not reported.
+        ModelDownloadInfo restored(modelName);
+        restored.SetStatus(restoredTo);
+        NotifyStatusRestored(static_cast<int32_t>(MMSError::E_OK), restored);
     }
     // The abandoned attempt has no target version left to resume.
     modelNewVersions_[modelName] = "";

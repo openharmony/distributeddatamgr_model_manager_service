@@ -59,8 +59,10 @@ void ModelStatusManager::BuildValidTransitions()
         {ModelStatus::COMPILE_FAILED,
          {ModelStatus::COMPILING, ModelStatus::DOWNLOADING, ModelStatus::READY, ModelStatus::DOWNLOAD_FAILED,
           ModelStatus::DOWNLOAD_PAUSED, ModelStatus::UNDOWNLOADED}},
+        // -> READY: cancelling the paused download keeps the installed version usable
         {ModelStatus::DOWNLOAD_PAUSED,
-         {ModelStatus::DOWNLOADING, ModelStatus::UNDOWNLOADED, ModelStatus::DOWNLOAD_FAILED}},
+         {ModelStatus::DOWNLOADING, ModelStatus::UNDOWNLOADED, ModelStatus::DOWNLOAD_FAILED,
+          ModelStatus::READY}},
         {ModelStatus::DOWNLOAD_FAILED,
          {ModelStatus::DOWNLOADING, ModelStatus::UNDOWNLOADED, ModelStatus::DOWNLOAD_PAUSED}},
         {ModelStatus::UNDOWNLOADED, {ModelStatus::DOWNLOADING, ModelStatus::UNDOWNLOADED}},

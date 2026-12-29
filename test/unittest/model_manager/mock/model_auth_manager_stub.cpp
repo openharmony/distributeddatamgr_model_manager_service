@@ -34,6 +34,10 @@ ModelAuthManager &ModelAuthManager::GetInstance()
     return instance;
 }
 
+// The real constructor subscribes to the network events of the common event
+// manager; the stub has no event source and stays inert.
+ModelAuthManager::ModelAuthManager() = default;
+
 bool ModelAuthManager::IsMmsDialogHap()
 {
     return false;
