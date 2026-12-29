@@ -149,8 +149,9 @@ private:
     void ProcessDownloadCancel(const ModelDownloadInfo &modelInfo);
     // Settles the model of a cancelled download: the status goes back to READY while a
     // version is still installed, otherwise to UNDOWNLOADED, and the business is told
-    // once through statusRestoredCallback_ when the status changed.
-    void RestoreStatusAfterCancel(const std::string &modelName);
+    // once through statusRestoredCallback_ when the status changed. report carries
+    // the model and, like any other download report, what the business is told.
+    void RestoreStatusAfterCancel(const ModelDownloadInfo &report);
     void ProcessDownloadSuccess(ModelDownloadInfo &modelInfo, const ModelConfig &downloadConfig);
     void ProcessTransSuccess(ModelDownloadInfo &modelInfo, const ModelConfig &downloadConfig);
     void ProcessDownloadProgress(int32_t ret, ModelDownloadInfo &modelInfo);
@@ -160,6 +161,9 @@ private:
     void ProcessInstallSuccess(ModelDownloadInfo &modelInfo);
     void ProcessDownloadFail(ModelDownloadInfo &modelInfo, int32_t &ret);
     void ProcessDownloadPause(ModelDownloadInfo &modelInfo);
+    // Handles the pause the adapter reports; pauseErr is the reason it paused for.
+    void ProcessPauseReport(ModelDownloadInfo &modelInfo, const ModelConfig &downloadConfig, int32_t &ret,
+        int32_t pauseErr);
     void ProcessPackageTransFail(ModelDownloadInfo &modelInfo, int32_t &ret);
     void ProcessUnknownStatus(int32_t infoStatus, int32_t &ret);
     // pauseErr is the pause reason reported by the engine; it only takes part in the

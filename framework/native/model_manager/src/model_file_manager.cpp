@@ -54,6 +54,8 @@ namespace {
 constexpr int32_t SHORT_TIME = 1;  // 1 ms
 const std::string MMS_OTA_MODEL_PATH = std::string(MMS_SERVICE_BOX_PATH) + "models/";
 const std::string MODEL_STATUS_CHANGE = "ModelStatusChange";
+// The transfer of a copy- or install-failed attempt is complete: 100%.
+constexpr uint8_t TRANSFER_FINISHED_PROGRESS = 100;
 const std::string RETRIGGER_COMPILE = "RetriggerCompile";
 
 // Version-check (search-new-version) result cache of the download engine's kits
@@ -598,29 +600,13 @@ void ModelFileManager::RegisterDownloadCallbacks()
     };
     ModelDownloadManager::GetInstance().RegisterDownloadCallback(callback);
     // A READY the download manager restored after a cancel says the installed model
-    // is usable again; it is not the outcome of an install and must not run the
-    // install completion handling of DownLoadCallback.
+    // is usable again; it is not the outcome of an install and only reaches the
+    // business, never the install completion handling of DownLoadCallback.
     auto statusRestored = [](int32_t errCode, ModelDownloadInfo &info) {
-        ModelFileManager::GetInstance().NotifyStatusRestored(errCode, info);
+        ModelFileManager::GetInstance().NotifyDownloadStatusToBusiness(errCode, info);
         return static_cast<int32_t>(MMSError::E_OK);
     };
     ModelDownloadManager::GetInstance().RegisterStatusRestoredCallback(statusRestored);
-}
-
-void ModelFileManager::NotifyStatusRestored(int32_t errCode, const ModelDownloadInfo &info)
-{
-    ModelDownloadInfo restored(info);
-    if (restored.GetStatus() == ModelStatus::READY) {
-        ModelConfig installedConfig;
-        if (ModelConfigManager::GetInstance().GetInstallModelConfig(info.GetName(), installedConfig) ==
-            static_cast<int32_t>(MMSError::E_OK)) {
-            // The model that is READY is the installed one, not the cancelled target.
-            restored.SetVersion(installedConfig.modelVersionCode)
-                .SetPath(ModelConfigManager::GetInstallModelDir(installedConfig))
-                .SetIsEnabled(installedConfig.modelEnable);
-        }
-    }
-    NotifyDownloadStatusToBusiness(errCode, restored);
 }
 
 void ModelFileManager::DeleteSingleUnusedModel(const std::filesystem::directory_entry &entry, ModelConfig &delConfig)
@@ -1211,8 +1197,31 @@ int32_t ModelFileManager::DownloadModel(const ModelDownloadInfo &info, bool chec
         checkDiskSpace);
 }
 
+// Negative by default: the free space of the destination is really probed (see
+// model_file_manager.h). Unit tests set a value to stand in for a full disk.
+int32_t ModelFileManager::testDiskSpaceError_ = -1;
+
+int32_t ModelFileManager::CheckDiskSpaceForDownload(const std::string &modelName)
+{
+    if (testDiskSpaceError_ >= 0) {
+        return testDiskSpaceError_;
+    }
+    std::lock_guard<std::recursive_mutex> lock(mutex_);
+    ModelConfig romConfig;
+    if (!ModelConfigManager::GetInstance().IsModelSupported(modelName, romConfig)) {
+        return static_cast<int32_t>(MMSError::MANAGE_E_MODEL_TYPE_NOT_FOUND);
+    }
+    (void)ResolveDownloadPaths(romConfig, romConfig.updateType == UpdateType::HTTPS);
+    return CheckDiskSpaceBeforeDownload(romConfig, modelName);
+}
+
 int32_t ModelFileManager::TriggerAuthDownload(const ModelDownloadInfo &info, int32_t callerPid, uint32_t callerTokenId)
 {
+    // The user is asked for a consent that cannot be honoured on a full disk: the
+    // destination is checked before the authorization dialog is shown.
+    int32_t ret = CheckDiskSpaceForDownload(info.GetName());
+    MMS_CHECK_RETURN_LOGE(ret == static_cast<int32_t>(MMSError::E_OK), ret,
+        "Insufficient disk space before authorization, model: %{public}s", info.GetName().c_str());
     return DownloadModelInner(info, false, callerPid, callerTokenId);
 }
 
@@ -1228,46 +1237,17 @@ int32_t ModelFileManager::DownloadModelInner(const ModelDownloadInfo &info, bool
         return static_cast<int32_t>(MMSError::E_OK);
     }
 
-    bool isHttpDownload = (romConfig.updateType == UpdateType::HTTPS);
     // Check the network against the configured download type before starting or
     // resuming, so the caller receives the error code instead of a silent queue.
     // HTTPS availability is enforced by the download manager (WiFi-only).
-    if (!isHttpDownload) {
+    if (romConfig.updateType != UpdateType::HTTPS) {
         ret = CommonUtils::CheckNetworkState(romConfig.network);
         MMS_CHECK_RETURN_LOGE(ret == static_cast<int32_t>(MMSError::E_OK), ret,
             "Network not available for model: %{public}s", info.GetName().c_str());
     }
-
-    ModelDownloadInfo modelInfo(info.GetName());
-    if (isHttpDownload) {
-        FillInstalledBaseline(romConfig, info.GetName());
-        ret = PrepareHttpsTarget(romConfig, info.GetName());
-        if (ret != static_cast<int32_t>(MMSError::E_OK)) {
-            return ret;
-        }
-    } else {
-        if (modelNewVersions_[info.GetName()].empty()) {
-            bool needUpdate = false;
-            ret = CheckModelNeedUpdate(modelInfo, needUpdate);
-            MMS_CHECK_RETURN_LOGE(ret == static_cast<int32_t>(MMSError::E_OK), ret,
-                "Check model update failed, ret=%{public}d", ret);
-            MMS_CHECK_RETURN_LOGE(needUpdate, static_cast<int32_t>(MMSError::MANAGE_E_MODEL_NO_NEW_VERSION),
-                "No new version model to download");
-        }
-    }
-
-    romConfig.modelVersionCode = modelNewVersions_[info.GetName()];
-    ret = ResolveDownloadPaths(romConfig, isHttpDownload);
-    MMS_CHECK_RETURN_LOGE(ret == static_cast<int32_t>(MMSError::E_OK), ret, "Resolve download paths failed");
-
-    // Reject up front when the destination has no room for the package, so the
-    // caller receives the disk-space error instead of only an asynchronous
-    // install failure.
-    if (checkDiskSpace) {
-        ret = CheckDiskSpaceBeforeDownload(romConfig, info.GetName());
-        MMS_CHECK_RETURN_LOGE(ret == static_cast<int32_t>(MMSError::E_OK), ret,
-            "Insufficient disk space for model: %{public}s", info.GetName().c_str());
-    }
+    ret = ResolveDownloadTarget(info, romConfig, checkDiskSpace);
+    MMS_CHECK_RETURN_LOGE(ret == static_cast<int32_t>(MMSError::E_OK), ret,
+        "Resolve download target failed, model: %{public}s", info.GetName().c_str());
 
     ret = CheckDownloadAuth(info, romConfig, skipAuth, callerPid, callerTokenId);
     if (ret == static_cast<int32_t>(MMSError::MANAGE_E_WAITING_AUTH)) {
@@ -1287,6 +1267,52 @@ int32_t ModelFileManager::DownloadModelInner(const ModelDownloadInfo &info, bool
         ModelAuthManager::GetInstance().RemoveDeferredDownload(info.GetName());
     }
     return ret;
+}
+
+// Fixes what the download of the model fetches and where it lands: the target
+// version and the paths. When asked for, the destination is checked to have room
+// for the package, so that the caller receives the disk-space error instead of
+// only an asynchronous install failure.
+// Caller must hold mutex_.
+int32_t ModelFileManager::ResolveDownloadTarget(const ModelDownloadInfo &info, ModelConfig &romConfig,
+    bool checkDiskSpace)
+{
+    bool isHttpDownload = (romConfig.updateType == UpdateType::HTTPS);
+    if (isHttpDownload) {
+        FillInstalledBaseline(romConfig, info.GetName());
+        int32_t ret = PrepareHttpsTarget(romConfig, info.GetName());
+        MMS_CHECK_RETURN_LOGE(ret == static_cast<int32_t>(MMSError::E_OK), ret,
+            "Resolve HTTPS target failed, model: %{public}s", info.GetName().c_str());
+    } else if (modelNewVersions_[info.GetName()].empty()) {
+        int32_t ret = LookUpTargetVersion(info.GetName());
+        MMS_CHECK_RETURN_LOGE(ret == static_cast<int32_t>(MMSError::E_OK), ret,
+            "Look up target version failed, model: %{public}s", info.GetName().c_str());
+    }
+    romConfig.modelVersionCode = modelNewVersions_[info.GetName()];
+    int32_t ret = ResolveDownloadPaths(romConfig, isHttpDownload);
+    MMS_CHECK_RETURN_LOGE(ret == static_cast<int32_t>(MMSError::E_OK), ret, "Resolve download paths failed");
+    if (!checkDiskSpace) {
+        return static_cast<int32_t>(MMSError::E_OK);
+    }
+    ret = CheckDiskSpaceBeforeDownload(romConfig, info.GetName());
+    MMS_CHECK_RETURN_LOGE(ret == static_cast<int32_t>(MMSError::E_OK), ret,
+        "Insufficient disk space for model: %{public}s", info.GetName().c_str());
+    return static_cast<int32_t>(MMSError::E_OK);
+}
+
+// Asks the engine which version the model updates to and remembers it, when the
+// service does not know it yet (e.g. after a restart).
+// Caller must hold mutex_.
+int32_t ModelFileManager::LookUpTargetVersion(const std::string &modelName)
+{
+    ModelDownloadInfo updateInfo(modelName);
+    bool needUpdate = false;
+    int32_t ret = CheckModelNeedUpdate(updateInfo, needUpdate);
+    MMS_CHECK_RETURN_LOGE(ret == static_cast<int32_t>(MMSError::E_OK), ret,
+        "Check model update failed, model: %{public}s, ret=%{public}d", modelName.c_str(), ret);
+    MMS_CHECK_RETURN_LOGE(needUpdate, static_cast<int32_t>(MMSError::MANAGE_E_MODEL_NO_NEW_VERSION),
+        "No new version model to download, model: %{public}s", modelName.c_str());
+    return static_cast<int32_t>(MMSError::E_OK);
 }
 
 int32_t ModelFileManager::ValidateForDownload(const ModelDownloadInfo &info, ModelStatus &currentStatus,
@@ -1570,9 +1596,9 @@ int32_t ModelFileManager::CancelFailedInstall(const std::string &modelName, Mode
             statusRet);
     } else if (current != restoredTo) {
         // The business learns where the model settled, once; an unchanged status is not reported.
-        ModelDownloadInfo restored(modelName);
-        restored.SetStatus(restoredTo);
-        NotifyStatusRestored(static_cast<int32_t>(MMSError::E_OK), restored);
+        ModelDownloadInfo restored(modelName, config.downloadPath, config.modelVersionCode, restoredTo,
+            config.modelEnable, TRANSFER_FINISHED_PROGRESS);
+        NotifyDownloadStatusToBusiness(static_cast<int32_t>(MMSError::E_OK), restored);
     }
     // The abandoned attempt has no target version left to resume.
     modelNewVersions_[modelName] = "";
@@ -1588,21 +1614,12 @@ void ModelFileManager::RemoveStagedVersions(const std::string &modelName, const 
         return;
     }
     if (config.updateType == UpdateType::HTTPS) {
-        // The package is staged next to the model roots, whatever its version is.
-        std::string packageFile = FileUtils::NormalizePath(MMS_MODEL_PACKAGE_PATH + "/" + modelName + ".zip");
-        if (!FileUtils::DeleteFile(packageFile)) {
-            MMS_LOGW("Delete staged package failed or absent: %{public}s", packageFile.c_str());
-        }
+        RemoveStagedPackageFile(modelName);
     }
     std::string installedDir;
-    if (!installedConfig.modelName.empty()) {
-        ModelConfig installedPaths = installedConfig;
-        (void)ResolveDownloadPaths(installedPaths, installedPaths.updateType == UpdateType::HTTPS);
-        installedDir = WithoutTrailingSeparator(FileUtils::NormalizePath(installedPaths.downloadPath));
-        if (installedDir.empty()) {
-            MMS_LOGW("Install directory of %{public}s unknown, keep every version directory", modelName.c_str());
-            return;
-        }
+    if (!installedConfig.modelName.empty() && !LocateInstalledDir(installedConfig, installedDir)) {
+        MMS_LOGW("Install directory of %{public}s unknown, keep every version directory", modelName.c_str());
+        return;
     }
     std::error_code ec;
     auto dirIt = std::filesystem::directory_iterator(config.otaPath, ec);
@@ -1612,35 +1629,56 @@ void ModelFileManager::RemoveStagedVersions(const std::string &modelName, const 
     }
     for (const auto &entry : dirIt) {
         std::error_code entryEc;
-        if (!entry.is_directory(entryEc) || entryEc) {
-            continue;
-        }
         std::string version = entry.path().filename().string();
-        if (!IsVersionDirectoryName(version)) {
+        if (!entry.is_directory(entryEc) || entryEc || !IsVersionDirectoryName(version)) {
             continue;
         }
         std::string stagedDir = WithoutTrailingSeparator(FileUtils::NormalizePath(entry.path().string()));
-        if (!installedDir.empty() && stagedDir == installedDir) {
-            continue;
+        if (stagedDir != installedDir) {
+            RemoveStagedVersionDir(modelName, config, version, stagedDir);
         }
-        // Only version directories of this service are removed; anything else is
-        // left to its owner.
-        if (stagedDir.compare(0, MMS_OTA_MODEL_PATH.size(), MMS_OTA_MODEL_PATH) != 0) {
-            MMS_LOGW("Skip staged dir outside model root: %{public}s", stagedDir.c_str());
-            continue;
-        }
-        // The engine keeps the package of the attempt as well: drop it by its version.
-        ModelConfig staged = config;
-        staged.modelVersionCode = version;
-        (void)ResolveDownloadPaths(staged, staged.updateType == UpdateType::HTTPS);
-        int32_t deleteRet = ModelDownloadManager::GetInstance().DeleteModel(staged);
-        if (deleteRet != static_cast<int32_t>(MMSError::E_OK)) {
-            MMS_LOGW("Delete staged model failed, model: %{public}s, version: %{public}s, ret=%{public}d",
-                modelName.c_str(), version.c_str(), deleteRet);
-        }
-        if (!FileUtils::DeleteDir(stagedDir)) {
-            MMS_LOGW("Delete staged version dir failed or absent: %{public}s", stagedDir.c_str());
-        }
+    }
+}
+
+// The package of an HTTPS model is staged next to the model roots, whatever its
+// version is.
+void ModelFileManager::RemoveStagedPackageFile(const std::string &modelName)
+{
+    std::string packageFile = FileUtils::NormalizePath(MMS_MODEL_PACKAGE_PATH + "/" + modelName + ".zip");
+    if (!FileUtils::DeleteFile(packageFile)) {
+        MMS_LOGW("Delete staged package failed or absent: %{public}s", packageFile.c_str());
+    }
+}
+
+// The directory of the installed version of installedConfig. False when it cannot be
+// named: no version directory may be removed then.
+bool ModelFileManager::LocateInstalledDir(const ModelConfig &installedConfig, std::string &installedDir)
+{
+    ModelConfig installedPaths = installedConfig;
+    (void)ResolveDownloadPaths(installedPaths, installedPaths.updateType == UpdateType::HTTPS);
+    installedDir = WithoutTrailingSeparator(FileUtils::NormalizePath(installedPaths.downloadPath));
+    return !installedDir.empty();
+}
+
+// Removes one staged version directory and, by its version, the package the engine
+// keeps for it. Only version directories of this service are removed.
+void ModelFileManager::RemoveStagedVersionDir(const std::string &modelName, const ModelConfig &config,
+    const std::string &version, const std::string &stagedDir)
+{
+    if (stagedDir.compare(0, MMS_OTA_MODEL_PATH.size(), MMS_OTA_MODEL_PATH) != 0) {
+        MMS_LOGW("Skip staged dir outside model root: %{public}s", stagedDir.c_str());
+        return;
+    }
+    ModelConfig staged = config;
+    staged.modelVersionCode = version;
+    (void)ResolveDownloadPaths(staged, staged.updateType == UpdateType::HTTPS);
+    int32_t deleteRet = ModelDownloadManager::GetInstance().DeleteModel(staged);
+    if (deleteRet != static_cast<int32_t>(MMSError::E_OK)) {
+        MMS_LOGW("Delete staged model failed, model: %{public}s, version: %{public}s, ret=%{public}d",
+            modelName.c_str(), version.c_str(), deleteRet);
+    }
+    if (!FileUtils::DeleteDir(stagedDir)) {
+        MMS_LOGW("Delete staged version dir failed or absent: %{public}s", stagedDir.c_str());
     }
 }
 

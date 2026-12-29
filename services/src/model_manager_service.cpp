@@ -315,6 +315,14 @@ int32_t ModelManagerService::DownloadByAuth(const ModelDownloadInfo &info,
         info.GetName().c_str(), authResult);
     int32_t userId = MmsCommonEventManager::GetInstance().GetActiveUserId();
     std::string reqKey = ModelAuthManager::MakeAuthKey(info.GetName(), userId);
+    if (authResult == static_cast<int32_t>(DownloadAuthResult::AUTHORIZED)) {
+        // The package needs room on the device: a consent that cannot be honoured is
+        // not recorded, and the disk-space error goes back to the caller.
+        int32_t diskRet = ModelFileManager::GetInstance().CheckDiskSpaceForDownload(info.GetName());
+        if (diskRet != static_cast<int32_t>(MMSError::E_OK)) {
+            return ModelAuthManager::GetInstance().AbortAuthRequest(reqKey, diskRet);
+        }
+    }
     return ModelAuthManager::GetInstance().HandleAuthResult(reqKey, authResult);
 }
 

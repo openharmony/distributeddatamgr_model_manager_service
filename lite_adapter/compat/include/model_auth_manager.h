@@ -40,6 +40,7 @@ public:
     int32_t RequestAuthViaDialog(const ModelDownloadInfo &info, int32_t callerPid, uint64_t modelSize,
                                  uint32_t callerTokenId);
     int32_t HandleAuthResult(const std::string &reqKey, int32_t authResult);
+    int32_t AbortAuthRequest(const std::string &reqKey, int32_t errCode);
     int32_t HandleDialogDisconnected(const std::string &reqKey);
     bool IsAuthorized(const std::string &modelName, int32_t userId);
     int32_t RemoveAuthFile(const std::string &modelName, int32_t userId);

@@ -1022,11 +1022,15 @@ HWTEST_F(ModelDownloadManagerMockTest, ProcessDownloadCancel_ReportsRestoredRead
     int32_t restoredErr = static_cast<int32_t>(MMSError::E_FAULT);
     ModelStatus restoredStatus = ModelStatus::UNKNOWN;
     std::string restoredName;
+    std::string restoredVersion;
+    std::string restoredPath;
     manager_->statusRestoredCallback_ = [&](int32_t err, ModelDownloadInfo &info) {
         ++restoredCount;
         restoredErr = err;
         restoredStatus = info.GetStatus();
         restoredName = info.GetName();
+        restoredVersion = info.GetVersion();
+        restoredPath = info.GetPath();
         return static_cast<int32_t>(MMSError::E_OK);
     };
 
@@ -1055,6 +1059,9 @@ HWTEST_F(ModelDownloadManagerMockTest, ProcessDownloadCancel_ReportsRestoredRead
     EXPECT_EQ(restoredErr, static_cast<int32_t>(MMSError::E_OK));
     EXPECT_EQ(restoredStatus, ModelStatus::READY);
     EXPECT_EQ(restoredName, TEST_MODEL_NAME);
+    // What the report of the task carried, as for any other status: nothing is added.
+    EXPECT_EQ(restoredVersion, TEST_VERSION);
+    EXPECT_EQ(restoredPath, config.downloadPath);
     // The restored READY is not an install completion.
     EXPECT_EQ(downloadCbCount, 0);
     EXPECT_TRUE(manager_->activeDownloads_.empty());
@@ -1195,10 +1202,14 @@ HWTEST_F(ModelDownloadManagerMockTest, Cancel_PausedTask_SettlesModel_001, TestS
     int32_t restoredCount = 0;
     int32_t restoredErr = static_cast<int32_t>(MMSError::E_FAULT);
     ModelStatus restoredStatus = ModelStatus::UNKNOWN;
+    std::string restoredVersion;
+    std::string restoredPath;
     manager_->statusRestoredCallback_ = [&](int32_t err, ModelDownloadInfo &info) {
         ++restoredCount;
         restoredErr = err;
         restoredStatus = info.GetStatus();
+        restoredVersion = info.GetVersion();
+        restoredPath = info.GetPath();
         return static_cast<int32_t>(MMSError::E_OK);
     };
 
@@ -1222,6 +1233,9 @@ HWTEST_F(ModelDownloadManagerMockTest, Cancel_PausedTask_SettlesModel_001, TestS
     EXPECT_EQ(restoredCount, 1);
     EXPECT_EQ(restoredErr, static_cast<int32_t>(MMSError::E_OK));
     EXPECT_EQ(restoredStatus, ModelStatus::READY);
+    // Like the report of any other status of the task.
+    EXPECT_EQ(restoredVersion, TEST_VERSION);
+    EXPECT_EQ(restoredPath, config.downloadPath);
     EXPECT_EQ(downloadCbCount, 0);
     EXPECT_TRUE(manager_->activeDownloads_.empty());
 }

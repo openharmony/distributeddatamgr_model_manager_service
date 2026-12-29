@@ -406,8 +406,9 @@ void ModelDownloadManager::ProcessDownloadOver(int32_t ret, ModelDownloadInfo &m
     MMSTimer::GetInstance().StartTimer(MakeExecuteNextTimerName(modelInfo.GetName()), SHORT_TIME, task);
 }
 
-void ModelDownloadManager::RestoreStatusAfterCancel(const std::string &modelName)
+void ModelDownloadManager::RestoreStatusAfterCancel(const ModelDownloadInfo &modelInfo)
 {
+    const std::string &modelName = modelInfo.GetName();
     // Restore Model State: READY while a version is still installed, otherwise back to
     // not downloaded so a new download can start.
     ModelConfig installConfig;
@@ -423,14 +424,16 @@ void ModelDownloadManager::RestoreStatusAfterCancel(const std::string &modelName
     if (ret != static_cast<int32_t>(MMSError::E_OK) || current == restoreTo) {
         return;
     }
-    ModelDownloadInfo restored(modelName);
+    // The report of the task carries what the business is told, as for any other
+    // download status; only the status is the one restored here.
+    ModelDownloadInfo restored = modelInfo;
     restored.SetStatus(restoreTo);
     NotifyStatusRestored(static_cast<int32_t>(MMSError::E_OK), restored);
 }
 
 void ModelDownloadManager::ProcessDownloadCancel(const ModelDownloadInfo &modelInfo)
 {
-    RestoreStatusAfterCancel(modelInfo.GetName());
+    RestoreStatusAfterCancel(modelInfo);
     ReleaseActiveDownload(modelInfo.GetName());  // Download over
     auto task = [](const std::string &) {
         ModelDownloadManager::GetInstance().ExecuteNextDownload();
@@ -645,20 +648,7 @@ bool ModelDownloadManager::DispatchUpgradeStatus(ModelUpgradeStatus status, Mode
             ProcessDownloadFail(modelInfo, ret);
             break;
         case ModelUpgradeStatus::DOWNLOAD_PAUSE:
-            ProcessDownloadPause(modelInfo);
-            // The backend may detect the network change before we do; keep the
-            // task so it can be resumed once the network matches again. A pause
-            // forced by the network is reported with the unmet network condition
-            // so the business can tell why its download was paused.
-            ret = HandleNetworkPausedTask(downloadConfig);
-            // The network may be back already when the report is handled (a short
-            // drop), leaving the service without a cause: then report the reason
-            // the engine paused for, as long as it is a network condition.
-            if (ret == static_cast<int32_t>(MMSError::E_OK) && IsNetworkError(pauseErr)) {
-                MMS_LOGI("Pause report carries network reason %{public}d, model: %{public}s", pauseErr,
-                    downloadConfig.modelName.c_str());
-                ret = pauseErr;
-            }
+            ProcessPauseReport(modelInfo, downloadConfig, ret, pauseErr);
             break;
         case ModelUpgradeStatus::INIT:
         case ModelUpgradeStatus::DOWNLOAD_CANCEL:
@@ -675,6 +665,25 @@ bool ModelDownloadManager::DispatchUpgradeStatus(ModelUpgradeStatus status, Mode
             break;
     }
     return true;
+}
+
+// A pause the adapter reports: the task is kept for a resume once the network
+// matches again, and the pause is reported with the reason the service found or,
+// when it found none, the network reason the adapter paused for.
+void ModelDownloadManager::ProcessPauseReport(ModelDownloadInfo &modelInfo, const ModelConfig &downloadConfig,
+    int32_t &ret, int32_t pauseErr)
+{
+    ProcessDownloadPause(modelInfo);
+    ret = HandleNetworkPausedTask(downloadConfig);
+    // The network may be back already when the report is handled (a short drop),
+    // leaving the service without a cause: then report the reason the engine
+    // paused for, as long as it is a network condition.
+    if (ret != static_cast<int32_t>(MMSError::E_OK) || !IsNetworkError(pauseErr)) {
+        return;
+    }
+    MMS_LOGI("Pause report carries network reason %{public}d, model: %{public}s", pauseErr,
+        downloadConfig.modelName.c_str());
+    ret = pauseErr;
 }
 
 void ModelDownloadManager::ProcessNoUpdateStatus(const std::string &modelName)
@@ -976,7 +985,9 @@ int32_t ModelDownloadManager::Cancel(const ModelConfig &modelConfig)
     if (ModelStatusManager::GetInstance().GetModelStatus(modelConfig.modelName) != ModelStatus::DOWNLOAD_PAUSED) {
         return static_cast<int32_t>(MMSError::E_OK);
     }
-    RestoreStatusAfterCancel(modelConfig.modelName);
+    ModelDownloadInfo cancelled(modelConfig.modelName, modelConfig.downloadPath, modelConfig.modelVersionCode,
+        ModelStatus::DOWNLOAD_PAUSED, modelConfig.modelEnable, 0);
+    RestoreStatusAfterCancel(cancelled);
     // A pause report that has not arrived yet still owns the download slot: free it
     // so the queue behind the cancelled task is scheduled.
     bool slotReleased = false;

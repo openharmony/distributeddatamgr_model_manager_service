@@ -60,6 +60,10 @@ public:
     int32_t RequestAuthViaDialog(const ModelDownloadInfo &info, int32_t callerPid, uint64_t modelSize,
                                  uint32_t callerTokenId);
     int32_t HandleAuthResult(const std::string &reqKey, int32_t authResult);
+    // Ends the authorization request of reqKey without a consent, because the download
+    // the user agreed to cannot start for errCode: the request is cleaned up, the
+    // business is told DOWNLOAD_FAILED with errCode, and errCode is returned.
+    int32_t AbortAuthRequest(const std::string &reqKey, int32_t errCode);
     int32_t HandleDialogDisconnected(const std::string &reqKey);
     bool IsAuthorized(const std::string &modelName, int32_t userId);
     int32_t RemoveAuthFile(const std::string &modelName, int32_t userId);
@@ -88,6 +92,17 @@ private:
     // which reads the real network state.
     static int32_t testDownloadNetworkError_;
 
+    // Ends the request of reqKey under the request lock and hands out its data;
+    // false when no request waits for the key any more. A consent is recorded
+    // only for an AUTHORIZED result.
+    bool TakeAuthRequest(const std::string &reqKey, int32_t authResult, std::string &modelName,
+        ModelDownloadInfo &info, sptr<DialogConnection> &connection, bool &isAuthorized);
+    // Disconnects the dialog ability outside the request lock.
+    static void DisconnectDialog(const sptr<DialogConnection> &connection);
+    // Starts the download of a consent the user gave: through the timer, or after
+    // its network is back. Returns what the caller of the authorization interface
+    // is to learn about it.
+    int32_t ScheduleAuthorizedDownload(const ModelDownloadInfo &info);
     // Network condition the download of modelName depends on: E_OK when it is met
     // (or the model has no configuration to derive a network type from), otherwise
     // the error code that names the unmet condition.

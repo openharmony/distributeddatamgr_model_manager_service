@@ -82,6 +82,8 @@ public:
     {
         // Clean up modelNewVersions_
         manager_->modelNewVersions_.clear();
+        // A case that stood in for a full disk probes the real free space again.
+        ModelFileManager::testDiskSpaceError_ = -1;
         MmsAuthStub::Get().Reset();
     }
 
@@ -1800,8 +1802,8 @@ HWTEST_F(ModelFileManagerMockTest, Cancel_InstallFailed_ReportsRestoredStatus_00
     ASSERT_EQ(business->errors_.size(), static_cast<size_t>(1));
     EXPECT_EQ(business->errors_[0], static_cast<int32_t>(MMSError::E_OK));
     EXPECT_EQ(business->statuses_[0], ModelStatus::READY);
-    // The model that is READY is the installed one, not the cancelled target.
-    EXPECT_EQ(business->versions_[0], "11100000000");
+    // What any report of the attempt carries: its target version, nothing added.
+    EXPECT_EQ(business->versions_[0], "11100000001");
 
     manager_->callbacks_.erase(TEST_MODEL);
     RestoreDownloadMocks();
@@ -1872,6 +1874,81 @@ HWTEST_F(ModelFileManagerMockTest, Cancel_FailedInstall_RestoreRejected_NoReport
     ModelDownloadInfo info(TEST_MODEL);
     EXPECT_EQ(manager_->Cancel(info), static_cast<int32_t>(MMSError::E_OK));
     RestoreDownloadMocks();
+}
+
+// ---------------------------------------------------------------------------
+// The disk is checked before the user is asked to agree to a download, and
+// before a consent is honoured.
+// ---------------------------------------------------------------------------
+
+/**
+ * @tc.name: TriggerAuthDownload_FullDisk_NoDialog_001
+ * @tc.desc: when the destination cannot hold the package the authorization dialog is
+ *           not shown and the disk-space error is returned to the caller
+ * @tc.type: FUNC
+ */
+HWTEST_F(ModelFileManagerMockTest, TriggerAuthDownload_FullDisk_NoDialog_001, TestSize.Level1)
+{
+    auto cfgMock = ModelConfigManagerMock::GetInstance();
+    auto statusMock = ModelStatusManagerMock::GetInstance();
+    ModelConfig romConfig = CreatePluginConfig();
+    EXPECT_CALL(*cfgMock, IsModelSupported(_, _))
+        .WillRepeatedly(DoAll(SetArgReferee<1>(romConfig), Return(true)));
+    EXPECT_CALL(*statusMock, GetModelStatus(_))
+        .WillRepeatedly(Return(ModelStatus::UNDOWNLOADED));
+    EXPECT_CALL(*dlMock_, Download(_)).Times(0);
+    EXPECT_CALL(*dlMock_, Resume(_)).Times(0);
+    // The destination has no room for the package.
+    ModelFileManager::testDiskSpaceError_ = static_cast<int32_t>(MMSError::E_NO_DISK_SPACE);
+
+    ModelDownloadInfo info(TEST_MODEL);
+    EXPECT_EQ(manager_->TriggerAuthDownload(info, 0, 0), static_cast<int32_t>(MMSError::E_NO_DISK_SPACE));
+    EXPECT_EQ(MmsAuthStub::Get().requestAuthCalls, 0u);
+}
+
+/**
+ * @tc.name: TriggerAuthDownload_RoomOnDisk_Proceeds_001
+ * @tc.desc: with room for the package the download request goes on as before
+ * @tc.type: FUNC
+ */
+HWTEST_F(ModelFileManagerMockTest, TriggerAuthDownload_RoomOnDisk_Proceeds_001, TestSize.Level1)
+{
+    auto cfgMock = ModelConfigManagerMock::GetInstance();
+    auto statusMock = ModelStatusManagerMock::GetInstance();
+    ModelConfig romConfig = CreatePluginConfig();
+    EXPECT_CALL(*cfgMock, IsModelSupported(_, _))
+        .WillRepeatedly(DoAll(SetArgReferee<1>(romConfig), Return(true)));
+    EXPECT_CALL(*statusMock, GetModelStatus(_))
+        .WillRepeatedly(Return(ModelStatus::UNDOWNLOADED));
+    EXPECT_CALL(*CommonUtilsMock::GetInstance(), CheckNetworkState(_))
+        .WillRepeatedly(Return(static_cast<int32_t>(MMSError::E_OK)));
+    EXPECT_CALL(*dlMock_, Download(_)).WillOnce(Return(static_cast<int32_t>(MMSError::E_OK)));
+    ModelFileManager::testDiskSpaceError_ = static_cast<int32_t>(MMSError::E_OK);
+    manager_->modelNewVersions_[TEST_MODEL] = "11100000001";
+
+    ModelDownloadInfo info(TEST_MODEL);
+    EXPECT_EQ(manager_->TriggerAuthDownload(info, 0, 0), static_cast<int32_t>(MMSError::E_OK));
+}
+
+/**
+ * @tc.name: CheckDiskSpaceForDownload_UnknownSize_IsOk_001
+ * @tc.desc: nothing can be checked for a model whose package size is unknown, which
+ *           does not block it; a model that is not registered is rejected
+ * @tc.type: FUNC
+ */
+HWTEST_F(ModelFileManagerMockTest, CheckDiskSpaceForDownload_UnknownSize_IsOk_001, TestSize.Level1)
+{
+    auto cfgMock = ModelConfigManagerMock::GetInstance();
+    ModelConfig romConfig = CreatePluginConfig();
+    EXPECT_CALL(*cfgMock, IsModelSupported(_, _))
+        .WillRepeatedly(DoAll(SetArgReferee<1>(romConfig), Return(true)));
+    manager_->modelSizes_.erase(TEST_MODEL);
+    EXPECT_EQ(manager_->CheckDiskSpaceForDownload(TEST_MODEL), static_cast<int32_t>(MMSError::E_OK));
+
+    EXPECT_CALL(*cfgMock, IsModelSupported("unregistered_model", _))
+        .WillRepeatedly(DoAll(SetArgReferee<1>(ModelConfig()), Return(false)));
+    EXPECT_EQ(manager_->CheckDiskSpaceForDownload("unregistered_model"),
+        static_cast<int32_t>(MMSError::MANAGE_E_MODEL_TYPE_NOT_FOUND));
 }
 
 // ---------------------------------------------------------------------------

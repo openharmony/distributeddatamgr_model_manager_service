@@ -672,6 +672,58 @@ HWTEST_F(ModelAuthManagerBranchTest, ModelAuthManager_HandleAuthResult_Authorize
 }
 
 /**
+ * @tc.name: ModelAuthManager_AbortAuthRequest_ReportsReason_001
+ * @tc.desc: a consent that cannot be honoured ends its request without being recorded:
+ *           the request is cleaned up, the model goes back to its previous status, the
+ *           business is told DOWNLOAD_FAILED with the reason, and the reason is returned
+ * @tc.type: FUNC
+ */
+HWTEST_F(ModelAuthManagerBranchTest, ModelAuthManager_AbortAuthRequest_ReportsReason_001, TestSize.Level1)
+{
+    ModelAuthManager &mgr = ModelAuthManager::GetInstance();
+    mgr.pendingRequests_.clear();
+    AuthRequest req;
+    req.modelName = AUTH_TEST_MODEL;
+    req.userId = AUTHORIZED_USER;
+    req.previousStatus = ModelStatus::UNDOWNLOADED;
+    std::string key = ModelAuthManager::MakeAuthKey(AUTH_TEST_MODEL, AUTHORIZED_USER);
+    mgr.pendingRequests_[key] = req;
+
+    sptr<RecordingStatusCallback> business = sptr<RecordingStatusCallback>::MakeSptr();
+    ModelFileManager &fileManager = ModelFileManager::GetInstance();
+    fileManager.callbacks_[AUTH_TEST_MODEL] = business;
+    constexpr int32_t noDiskSpace = static_cast<int32_t>(MMSError::E_NO_DISK_SPACE);
+
+    EXPECT_EQ(mgr.AbortAuthRequest(key, noDiskSpace), noDiskSpace);
+    EXPECT_EQ(mgr.pendingRequests_.count(key), static_cast<size_t>(0));
+    // The consent is not recorded: the user is asked again once there is room.
+    EXPECT_FALSE(mgr.IsAuthorized(AUTH_TEST_MODEL, AUTHORIZED_USER));
+
+    for (int i = 0; i < 200 && !business->Has(noDiskSpace, ModelStatus::DOWNLOAD_FAILED); ++i) {
+        std::this_thread::sleep_for(std::chrono::milliseconds(10));
+    }
+    EXPECT_TRUE(business->Has(noDiskSpace, ModelStatus::DOWNLOAD_FAILED));
+    EXPECT_FALSE(business->Has(static_cast<int32_t>(MMSError::MANAGE_USER_AGREE), ModelStatus::UNDOWNLOADED));
+
+    fileManager.callbacks_.erase(AUTH_TEST_MODEL);
+}
+
+/**
+ * @tc.name: ModelAuthManager_AbortAuthRequest_NoRequest_001
+ * @tc.desc: without a request to end there is nothing to clean up or to tell, and the
+ *           reason is still returned
+ * @tc.type: FUNC
+ */
+HWTEST_F(ModelAuthManagerBranchTest, ModelAuthManager_AbortAuthRequest_NoRequest_001, TestSize.Level1)
+{
+    ModelAuthManager &mgr = ModelAuthManager::GetInstance();
+    mgr.pendingRequests_.clear();
+    constexpr int32_t noDiskSpace = static_cast<int32_t>(MMSError::E_NO_DISK_SPACE);
+    EXPECT_EQ(mgr.AbortAuthRequest("unknown/100", noDiskSpace), noDiskSpace);
+    EXPECT_TRUE(mgr.pendingRequests_.empty());
+}
+
+/**
  * @tc.name: ModelAuthManager_HandleDialogDisconnected_NotFound_001
  * @tc.desc: HandleDialogDisconnected returns E_OK when the request key is unknown.
  * @tc.type: FUNC

@@ -45,7 +45,13 @@ public:
     int32_t RegisterStatusCallback(const ModelDownloadInfo &info,
                                         const sptr<IModelStatusCallback> &statusCallback);
     int32_t UnregisterStatusCallback(const ModelDownloadInfo &info);
+    // Triggers the download behind the authorization dialog. The destination must
+    // have room for the package before the user is asked to agree.
     int32_t TriggerAuthDownload(const ModelDownloadInfo &info, int32_t callerPid, uint32_t callerTokenId);
+    // Whether the destination has room for the package of the model's download:
+    // E_NO_DISK_SPACE when it has not, E_OK otherwise or when the size of the package
+    // is unknown and nothing can be checked.
+    int32_t CheckDiskSpaceForDownload(const std::string &modelName);
     int32_t DownloadModelInner(const ModelDownloadInfo &info, bool skipAuth, int32_t callerPid,
                                uint32_t callerTokenId, bool checkDiskSpace = false);
 
@@ -55,6 +61,11 @@ private:
     ModelFileManager &operator=(const ModelFileManager &) = delete;
     ModelFileManager(ModelFileManager &&) = delete;
     ModelFileManager &operator=(ModelFileManager &&) = delete;
+
+    // Test injection point for the free space of the destination (tests cannot fill
+    // the disk): the error CheckDiskSpaceForDownload reports instead of probing.
+    // Negative by default, which probes the real free space.
+    static int32_t testDiskSpaceError_;
 
     int32_t DownLoadCallback(int32_t status, ModelDownloadInfo &info);
     // Wires the download manager to this manager: download progress goes through
@@ -121,11 +132,6 @@ private:
     // business is told once when the status changed.
     // Caller must hold mutex_.
     int32_t CancelFailedInstall(const std::string &modelName, ModelConfig config);
-    // Reports to the business a status the service restored after a download was
-    // cancelled: info names the model and carries the restored status, a restored
-    // READY is described by the installed version. Only the business is told:
-    // nothing was installed, so the install completion handling is never run for it.
-    void NotifyStatusRestored(int32_t errCode, const ModelDownloadInfo &info);
     // Removes what a failed attempt staged when its target version is unknown: the
     // HTTPS package, and every version directory under the model root other than the
     // directory of installedConfig (all of them when no version is installed). When an
@@ -134,6 +140,13 @@ private:
     // Caller must hold mutex_.
     void RemoveStagedVersions(const std::string &modelName, const ModelConfig &config,
         const ModelConfig &installedConfig);
+    // The package of an HTTPS model, staged next to the model roots.
+    void RemoveStagedPackageFile(const std::string &modelName);
+    // The directory of the installed version; false when it cannot be named.
+    bool LocateInstalledDir(const ModelConfig &installedConfig, std::string &installedDir);
+    // Removes one staged version directory and the package the engine keeps for it.
+    void RemoveStagedVersionDir(const std::string &modelName, const ModelConfig &config,
+        const std::string &version, const std::string &stagedDir);
     // Removes the files a failed attempt staged under the service box: the HTTPS
     // package and the version directory (which holds the staged plugin package).
     // The directory of installedVersion and anything outside the model root stay.
@@ -160,6 +173,13 @@ private:
     void FillInstalledBaseline(ModelConfig &romConfig, const std::string &modelName);
     // Computes downloadPath/packagePath for a resolved download config.
     int32_t ResolveDownloadPaths(ModelConfig &romConfig, bool isHttpDownload);
+    // Fixes the target version and the paths of a download and, when asked for,
+    // checks that the destination has room for the package.
+    // Caller must hold mutex_.
+    int32_t ResolveDownloadTarget(const ModelDownloadInfo &info, ModelConfig &romConfig, bool checkDiskSpace);
+    // Asks the engine which version the model updates to and remembers it.
+    // Caller must hold mutex_.
+    int32_t LookUpTargetVersion(const std::string &modelName);
     // Starts a fresh download for ready-to-download states, otherwise resumes.
     int32_t StartDownloadOrResume(const ModelDownloadInfo &info, const ModelConfig &romConfig,
                                   ModelStatus currentStatus, bool skipAuth);

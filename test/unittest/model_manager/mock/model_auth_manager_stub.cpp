@@ -60,6 +60,12 @@ int32_t ModelAuthManager::HandleAuthResult(const std::string &reqKey, int32_t au
     return static_cast<int32_t>(MMSError::E_OK);
 }
 
+int32_t ModelAuthManager::AbortAuthRequest(const std::string &reqKey, int32_t errCode)
+{
+    (void)reqKey;
+    return errCode;
+}
+
 int32_t ModelAuthManager::HandleDialogDisconnected(const std::string &reqKey)
 {
     return static_cast<int32_t>(MMSError::E_OK);
