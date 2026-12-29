@@ -13,9 +13,12 @@
  * limitations under the License.
  */
 
+#include <atomic>
+#include <chrono>
 #include <gtest/gtest.h>
 #include <memory>
 #include <string>
+#include <thread>
 
 #include "mms_scheduled_timer.h"
 #include "mms_timer_info.h"
@@ -168,6 +171,65 @@ HWTEST_F(MmsScheduledTimerTest, StartTimer_DuplicateName_ResetTimer, TestSize.Le
     EXPECT_EQ(timer.timerMap_.size(), 1);
     EXPECT_EQ(ret, static_cast<int32_t>(MMSError::E_OK));
     timer.CancelTimer("test_duplicate");
+}
+
+/**
+ * @tc.name: CancelAllTimer_DestroyFailed_KeepsEntry
+ * @tc.desc: an entry whose timer cannot be destroyed stays in the map, so that a later cancel can still
+ *           find and destroy it instead of losing its id.
+ * @tc.type: FUNC
+ */
+HWTEST_F(MmsScheduledTimerTest, CancelAllTimer_DestroyFailed_KeepsEntry, TestSize.Level1)
+{
+    auto& timer = MmsScheduledTimer::GetInstance();
+    // An id the time service does not know: destroying it fails.
+    const std::string ghost = "ghost_cancel_all";
+    timer.timerMap_[ghost] = UINT64_MAX;
+    timer.CancelAllTimer();
+    EXPECT_EQ(timer.timerMap_.count(ghost), 1u);
+    timer.timerMap_.erase(ghost);
+}
+
+/**
+ * @tc.name: StartTimer_DuplicateName_DestroyFailed_ReturnsError
+ * @tc.desc: resetting a timer whose old instance cannot be destroyed returns the destroy error and keeps
+ *           the old id; no new timer is created behind the old one.
+ * @tc.type: FUNC
+ */
+HWTEST_F(MmsScheduledTimerTest, StartTimer_DuplicateName_DestroyFailed_ReturnsError, TestSize.Level1)
+{
+    auto& timer = MmsScheduledTimer::GetInstance();
+    const std::string ghost = "ghost_reset";
+    timer.timerMap_[ghost] = UINT64_MAX;
+    int32_t ret = timer.StartTimer(ghost, 1000, []() {});
+    EXPECT_EQ(ret, static_cast<int32_t>(MMSError::E_DESTROY_TIMER_FAILED));
+    EXPECT_EQ(timer.timerMap_.count(ghost), 1u);
+    EXPECT_EQ(timer.timerMap_[ghost], UINT64_MAX);
+    timer.timerMap_.erase(ghost);
+}
+
+/**
+ * @tc.name: StartTimer_FiredTimer_RecordDropped
+ * @tc.desc: once a timer has fired its record is dropped, so the restart under the same name does not try
+ *           to destroy a timer the time service has already removed.
+ * @tc.type: FUNC
+ */
+HWTEST_F(MmsScheduledTimerTest, StartTimer_FiredTimer_RecordDropped, TestSize.Level1)
+{
+    auto& timer = MmsScheduledTimer::GetInstance();
+    std::atomic<bool> fired(false);
+    const std::string name = "test_fired_record_dropped";
+    ASSERT_EQ(timer.StartTimer(name, 1, [&fired]() { fired = true; }), static_cast<int32_t>(MMSError::E_OK));
+    for (int i = 0; i < 300 && !fired; ++i) {
+        std::this_thread::sleep_for(std::chrono::milliseconds(10));
+    }
+    if (!fired) {
+        GTEST_SKIP() << "timer did not fire within 3 s";
+    }
+    EXPECT_EQ(timer.timerMap_.count(name), 0u);
+    // Nothing left to destroy: the restart creates a new timer and succeeds.
+    EXPECT_EQ(timer.StartTimer(name, 60000, []() {}), static_cast<int32_t>(MMSError::E_OK));
+    EXPECT_EQ(timer.CancelTimer(name), static_cast<int32_t>(MMSError::E_OK));
 }
 
 HWTEST_F(MmsScheduledTimerTest, MmsTimerInfo_OnTrigger_WithCallback_001, TestSize.Level1)

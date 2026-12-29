@@ -331,6 +331,15 @@ bool ModelAuthManager::GrantAuthorization(const std::string &modelName, int32_t 
             userId);
         return false;
     }
+    // The same name rule as the auth file paths: an empty name or one with a
+    // separator would make a cache key that never matches a real model, or
+    // matches a directory. A consent for such a name is refused here so that
+    // no caller can record one, whatever checks it has done before.
+    if (modelName.empty() || modelName.find('/') != std::string::npos ||
+        modelName.find('\0') != std::string::npos) {
+        MMS_LOGW("Invalid modelName for authorization, userId=%{public}d", userId);
+        return false;
+    }
     // Kept in memory only. A consent reported by the integrating business is
     // not persisted, so it is gone after an SA restart and the business asks
     // the user again through its own dialog. The download just authorized is

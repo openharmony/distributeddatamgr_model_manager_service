@@ -21,6 +21,7 @@
 #include <mutex>
 #include <thread>
 #include <unordered_set>
+#include <vector>
 
 #include "mms_model_status_callback.h"
 #include "imodel_manager_service.h"
@@ -65,8 +66,13 @@ private:
     // Checks every registered model for updates and restarts the 12-hour timer.
     void RunUpdateChecker();
     // Records the model as registered and starts the 12-hour update check
-    // timer when it is not running.
+    // timer when it is not running. Called with mutex_ held.
     void StartAutoCheckUpdate(const std::string &modelName);
+    // Starts (or restarts) the 12-hour timer without holding mutex_.
+    int32_t StartAutoCheckTimer();
+    // Reports an available update to the business callback registered for the
+    // model. The callback runs without holding mutex_.
+    void NotifyUpdateAvailable(const ModelDownloadInfo &info);
 
     std::mutex mutex_;
     sptr<MmsModelStatusCallback> mmsModelCallback_;

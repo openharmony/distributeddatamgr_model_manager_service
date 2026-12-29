@@ -49,15 +49,26 @@ MMSClient &MMSClient::GetInstance()
 
 void MMSClient::RunUpdateChecker()
 {
-    std::lock_guard<std::mutex> lock(mutex_);
-    MMS_LOGI("Start runUpdateChecker, model count: %{public}zu", registeredModels_.size());
-    if (registeredModels_.empty()) {
-        // The last callback was unregistered while the timer fired: nothing to
-        // check, and the timer must not be started again.
-        isAutoCheckRunning_ = false;
-        return;
+    // Only the snapshot is taken under mutex_. The update query, the
+    // notification of the business callback and the timer restart all run
+    // without it: the business may call any SDK interface (download, pause,
+    // register or unregister a callback) from inside the callback on this
+    // thread, and those interfaces take the same non-recursive mutex_. They
+    // would deadlock, and every other SDK call would wait for the whole check
+    // to finish.
+    std::vector<std::string> models;
+    {
+        std::lock_guard<std::mutex> lock(mutex_);
+        if (registeredModels_.empty()) {
+            // The last callback was unregistered while the timer fired: nothing
+            // to check, and the timer must not be started again.
+            isAutoCheckRunning_ = false;
+            return;
+        }
+        models.assign(registeredModels_.begin(), registeredModels_.end());
     }
-    for (const auto &modelName : registeredModels_) {
+    MMS_LOGI("Start runUpdateChecker, model count: %{public}zu", models.size());
+    for (const auto &modelName : models) {
         ModelDownloadInfo info(modelName);
         bool isUpdateAvailable = false;
         int32_t ret = CheckUpdate(info, isUpdateAvailable);
@@ -67,36 +78,64 @@ void MMSClient::RunUpdateChecker()
         }
         if (isUpdateAvailable) {
             MMS_LOGI("AutoCheckUpdate modelName: %{public}s need update", modelName.c_str());
-            mmsModelCallback_->OnModelStatusChanged(static_cast<int32_t>(MMSError::E_OK), info);
+            NotifyUpdateAvailable(info);
         }
     }
+    int32_t ret = StartAutoCheckTimer();
+    {
+        std::lock_guard<std::mutex> lock(mutex_);
+        // The last callback may have been unregistered while the check ran:
+        // the timer started above is stopped again so that it does not wake up
+        // for nothing.
+        if (registeredModels_.empty() && ret == static_cast<int32_t>(MMSError::E_OK)) {
+            MmsScheduledTimer::GetInstance().CancelTimer(AUTO_CHECK_UPDATE);
+        }
+        isAutoCheckRunning_ = ret == static_cast<int32_t>(MMSError::E_OK) && !registeredModels_.empty();
+        // A failed timer start is retried by the next RegisterStatusCallback.
+    }
+    MMS_LOGI("End runUpdateChecker");
+}
+
+void MMSClient::NotifyUpdateAvailable(const ModelDownloadInfo &info)
+{
+    sptr<MmsModelStatusCallback> callback = nullptr;
+    {
+        std::lock_guard<std::mutex> lock(mutex_);
+        callback = mmsModelCallback_;
+    }
+    // An unregistered model is skipped by the callback itself; a null
+    // callback means the SDK instance is being destroyed.
+    if (callback == nullptr) {
+        MMS_LOGW("NotifyUpdateAvailable skipped: no status callback holder");
+        return;
+    }
+    callback->OnModelStatusChanged(static_cast<int32_t>(MMSError::E_OK), info);
+}
+
+int32_t MMSClient::StartAutoCheckTimer()
+{
     auto callback = []() {
         MMSClient::GetInstance().RunUpdateChecker();
     };
     int32_t ret = MmsScheduledTimer::GetInstance().StartTimer(AUTO_CHECK_UPDATE, CHECK_UPDATE_INTERVAL, callback);
     if (ret != static_cast<int32_t>(MMSError::E_OK)) {
-        // The next RegisterStatusCallback starts the timer again.
-        MMS_LOGE("Restart auto check timer failed, ret=%{public}d", ret);
-        isAutoCheckRunning_ = false;
+        MMS_LOGE("Start auto check timer failed, ret=%{public}d", ret);
     }
-    MMS_LOGI("End runUpdateChecker");
+    return ret;
 }
 
+// Called with mutex_ held (RegisterStatusCallback holds it for the whole
+// registration), so it must not lock mutex_ again.
 void MMSClient::StartAutoCheckUpdate(const std::string &modelName)
 {
     registeredModels_.insert(modelName);
     if (isAutoCheckRunning_) {
         return;
     }
-    auto callback = []() {
-        MMSClient::GetInstance().RunUpdateChecker();
-    };
-    int32_t ret = MmsScheduledTimer::GetInstance().StartTimer(AUTO_CHECK_UPDATE, CHECK_UPDATE_INTERVAL, callback);
-    if (ret != static_cast<int32_t>(MMSError::E_OK)) {
-        MMS_LOGE("Start auto check task failed, ret=%{public}d", ret);
-        return;
+    int32_t ret = StartAutoCheckTimer();
+    if (ret == static_cast<int32_t>(MMSError::E_OK)) {
+        isAutoCheckRunning_ = true;
     }
-    isAutoCheckRunning_ = true;
 }
 
 int32_t MMSClient::CheckUpdate(ModelDownloadInfo &modelInfo, bool &isUpdateAvailable)
@@ -320,8 +359,18 @@ int32_t MMSClient::DownloadByAuth(const ModelDownloadInfo &info, DownloadAuthRes
         // following the consent rather than the model config.
         MMSManager::GetInstance().SetModelIsAuthDownload(info, true, authResult);
         MMSManager::GetInstance().SetModelIsTriggerDownload(info, true);
+    } else {
+        // A denial withdraws the consent the business reported earlier, so the
+        // cached auth result is dropped: the SDK resume must not re-send it and
+        // grant again a consent the user has just refused. The service does not
+        // stop a download that is still running, and its later DOWNLOADING
+        // notifications would raise the recover flag again, so the model is
+        // also marked as stopped by the business, like after Pause or Cancel.
+        // The order matters: clearing the auth mark also clears the stopped
+        // mark.
+        MMSManager::GetInstance().SetModelIsAuthDownload(info, false);
+        MMSManager::GetInstance().SetModelIsStoppedByBusiness(info, true);
     }
-    // A denial starts no download, so there is nothing to resume.
     return static_cast<int32_t>(MMSError::E_OK);
 }
 

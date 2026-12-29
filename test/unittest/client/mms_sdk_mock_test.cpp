@@ -136,6 +136,30 @@ public:
     }
 };
 
+// Business callback that calls back into the SDK from inside the notification,
+// on the thread that delivers it.
+class ReentrantStatusCallback : public ModelStatusCallbackImpl {
+public:
+    MMSClient *client_ = nullptr;
+    uint32_t notifyCount_ = 0;
+    int32_t downloadRet_ = static_cast<int32_t>(MMSError::E_OK);
+    int32_t unregisterRet_ = static_cast<int32_t>(MMSError::E_OK);
+
+    ErrCode OnModelStatusChanged(int32_t error, const ModelDownloadInfo &info) override
+    {
+        if (error != static_cast<int32_t>(MMSError::E_OK) || client_ == nullptr) {
+            return ERR_OK;
+        }
+        notifyCount_++;
+        // Both calls lock MMSClient::mutex_ and MmsModelStatusCallback::mutex_
+        // again; the second one also changes the registered set the update
+        // check iterates over.
+        downloadRet_ = client_->Download(info);
+        unregisterRet_ = client_->UnregisterStatusCallback(info);
+        return ERR_OK;
+    }
+};
+
 /**
  * @tc.name: TestMMSManager001
  * @tc.desc: test MMSManager LoadSystemAbility
@@ -593,6 +617,39 @@ HWTEST_F(MmsSdkMockTest, MMSClient_RunUpdateChecker_NotifiesAvailableUpdates, Te
     EXPECT_TRUE(client.registeredModels_.empty());
     client.RunUpdateChecker();
     EXPECT_EQ(stub->checkUpdateCalls_, 6u);
+    EXPECT_FALSE(client.isAutoCheckRunning_);
+    manager.mmsProxy_ = nullptr;
+}
+
+/**
+ * @tc.name: MMSClient_RunUpdateChecker_CallbackMayReenterSdk
+ * @tc.desc: the business callback is notified without holding MMSClient::mutex_ or
+ *           MmsModelStatusCallback::mutex_: calling Download and UnregisterStatusCallback from inside the
+ *           callback, on the thread that delivers it, does not deadlock.
+ * @tc.type: FUNC
+ */
+HWTEST_F(MmsSdkMockTest, MMSClient_RunUpdateChecker_CallbackMayReenterSdk, TestSize.Level1)
+{
+    MMSClient& client = MMSClient::GetInstance();
+    MMSManager& manager = MMSManager::GetInstance();
+    sptr<ConfigurableMmsStub> stub = sptr<ConfigurableMmsStub>::MakeSptr();
+    manager.mmsProxy_ = stub;
+    stub->checkUpdateResult_ = true;
+    // The download is rejected by the stub, so the call stays away from the account service.
+    stub->downloadRet_ = static_cast<int32_t>(MMSError::E_INVALID_PARAM);
+    stub->unregisterRet_ = static_cast<int32_t>(MMSError::E_OK);
+    ModelDownloadInfo info("msdp_bert_reentrant_check");
+    sptr<ReentrantStatusCallback> callback = new ReentrantStatusCallback();
+    callback->client_ = &client;
+    sptr<IModelStatusCallback> statusCallback = callback;
+    ASSERT_EQ(client.RegisterStatusCallback(info, statusCallback), static_cast<int32_t>(MMSError::E_OK));
+
+    client.RunUpdateChecker();
+    EXPECT_EQ(callback->notifyCount_, 1u);
+    EXPECT_EQ(callback->downloadRet_, static_cast<int32_t>(MMSError::E_INVALID_PARAM));
+    EXPECT_EQ(callback->unregisterRet_, static_cast<int32_t>(MMSError::E_OK));
+    // The callback unregistered itself during the check: nothing is left to check or to time.
+    EXPECT_TRUE(client.registeredModels_.empty());
     EXPECT_FALSE(client.isAutoCheckRunning_);
     manager.mmsProxy_ = nullptr;
 }
@@ -1133,6 +1190,47 @@ HWTEST_F(MmsSdkMockTest, MMSClient_Pause_ModelNotResumed, TestSize.Level1)
     // A new download started by the business clears the mark again.
     manager.SetModelIsAuthDownload(info, false);
     EXPECT_FALSE(it->second.isStoppedByBusiness);
+    manager.downloadInfo_.erase(MSDP_BERT_NAME);
+    manager.mmsProxy_ = nullptr;
+}
+
+/**
+ * @tc.name: MMSClient_DownloadByAuth_DeniedAfterAuthorized_NotResumed
+ * @tc.desc: a denial reported after an agreement drops the cached auth result and stops the SDK resume
+ *           like Pause does: a later download notification does not raise the recover flag, and a new
+ *           agreement enables the resume again.
+ * @tc.type: FUNC
+ */
+HWTEST_F(MmsSdkMockTest, MMSClient_DownloadByAuth_DeniedAfterAuthorized_NotResumed, TestSize.Level1)
+{
+    MMSClient& client = MMSClient::GetInstance();
+    MMSManager& manager = MMSManager::GetInstance();
+    sptr<ConfigurableMmsStub> stub = sptr<ConfigurableMmsStub>::MakeSptr();
+    manager.mmsProxy_ = stub;
+    ModelDownloadInfo info(MSDP_BERT_NAME);
+    manager.downloadInfo_.erase(MSDP_BERT_NAME);
+    stub->downloadByAuthRet_ = static_cast<int32_t>(MMSError::E_OK);
+
+    EXPECT_EQ(client.DownloadByAuth(info, DownloadAuthResult::AUTHORIZED_WLAN), static_cast<int32_t>(MMSError::E_OK));
+    EXPECT_EQ(client.DownloadByAuth(info, DownloadAuthResult::DENIED), static_cast<int32_t>(MMSError::E_OK));
+
+    auto it = manager.downloadInfo_.find(MSDP_BERT_NAME);
+    ASSERT_NE(it, manager.downloadInfo_.end());
+    EXPECT_FALSE(it->second.isAuthDownload);
+    EXPECT_EQ(it->second.authResult, DownloadAuthResult::DENIED);
+    EXPECT_TRUE(it->second.isStoppedByBusiness);
+    EXPECT_FALSE(it->second.isTriggerDownload);
+    // A late "downloading" notification of the still running task must not raise the flag.
+    manager.SetModelIsTriggerDownload(info, true);
+    EXPECT_FALSE(it->second.isTriggerDownload);
+
+    // The user agrees again later: the resume through DownloadByAuth is enabled again.
+    EXPECT_EQ(client.DownloadByAuth(info, DownloadAuthResult::AUTHORIZED), static_cast<int32_t>(MMSError::E_OK));
+    EXPECT_FALSE(it->second.isStoppedByBusiness);
+    EXPECT_TRUE(it->second.isAuthDownload);
+    EXPECT_EQ(it->second.authResult, DownloadAuthResult::AUTHORIZED);
+    EXPECT_TRUE(it->second.isTriggerDownload);
+
     manager.downloadInfo_.erase(MSDP_BERT_NAME);
     manager.mmsProxy_ = nullptr;
 }

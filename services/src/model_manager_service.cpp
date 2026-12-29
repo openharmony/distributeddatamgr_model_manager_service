@@ -301,6 +301,13 @@ int32_t ModelManagerService::DownloadByAuth(const ModelDownloadInfo &info,
         MMS_LOGE("Invalid authResult: %{public}d", authResult);
         return static_cast<int32_t>(MMSError::E_INVALID_PARAM);
     }
+    // Rejected here as well, before any authorization record is touched:
+    // ModelFileManager rejects it too, and the service entry must not depend
+    // on that for its own parameter check.
+    if (info.GetName().empty()) {
+        MMS_LOGE("DownloadByAuth failed: modelName is empty");
+        return static_cast<int32_t>(MMSError::E_INVALID_PARAM);
+    }
 
     // The auth result comes from the integrating business's own dialog and is
     // applied by ModelFileManager. ModelAuthManager::HandleAuthResult only

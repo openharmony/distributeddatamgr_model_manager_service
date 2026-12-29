@@ -41,6 +41,7 @@
 
 #include <fstream>
 #include <string>
+#include <vector>
 
 #include <gtest/gtest.h>
 
@@ -446,6 +447,23 @@ HWTEST_F(ModelAuthManagerBranchTest, ModelAuthManager_GrantAuthorization_MemoryO
     std::string path = mgr.GetAuthFilePath(model, userId);
     ASSERT_FALSE(path.empty());
     EXPECT_FALSE(FileUtils::IsExistPath(path));
+}
+
+/**
+ * @tc.name: ModelAuthManager_GrantAuthorization_InvalidName_NotGranted_001
+ * @tc.desc: an empty model name, or one containing a separator, is refused: no consent can be recorded
+ *           for it, whatever checks the caller has done before.
+ * @tc.type: FUNC
+ */
+HWTEST_F(ModelAuthManagerBranchTest, ModelAuthManager_GrantAuthorization_InvalidName_NotGranted_001, TestSize.Level1)
+{
+    ModelAuthManager &mgr = ModelAuthManager::GetInstance();
+    const int32_t userId = 501;
+    const std::vector<std::string> invalidNames = { "", "a/b", std::string("a\0b", 3) };
+    for (const auto &name : invalidNames) {
+        EXPECT_FALSE(mgr.GrantAuthorization(name, userId));
+        EXPECT_EQ(mgr.authCache_.count(ModelAuthManager::MakeAuthKey(name, userId)), static_cast<size_t>(0));
+    }
 }
 
 /**

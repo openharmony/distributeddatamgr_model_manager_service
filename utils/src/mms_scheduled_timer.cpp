@@ -60,14 +60,43 @@ int32_t MmsScheduledTimer::StartTimer(const std::string &name, uint64_t timeoutM
     {
         std::lock_guard<std::mutex> lock(mapMutex_);
         if (timerMap_.find(name) != timerMap_.end()) {
-            CancelInternal(name);  // Same name: the timer is reset
+            // Same name: the timer is reset. A timer that cannot be destroyed
+            // keeps its record so that it can be destroyed later; overwriting
+            // the id here would leave the old timer alive in the time service
+            // with no way left to destroy it.
+            int32_t ret = CancelInternal(name);
+            if (ret != static_cast<int32_t>(MMSError::E_OK)) {
+                MMS_LOGE("Reset timer failed, name: %{public}s, ret=%{public}d", name.c_str(), ret);
+                return ret;
+            }
         }
+        // The id is shared with the trigger callback below, which drops the
+        // record once the timer has fired. Both sides hold mapMutex_.
+        auto timerIdHolder = std::make_shared<uint64_t>(0);
+        auto triggerCallback = [this, name, timerIdHolder, callback]() {
+            {
+                std::lock_guard<std::mutex> triggerLock(mapMutex_);
+                // The timer does not repeat: once it has fired it is spent and
+                // the time service destroys it by itself. Dropping the record
+                // here lets a restart under the same name create a new timer,
+                // instead of failing on the destroy of a timer that no longer
+                // exists. The id is compared so that the record of a newer timer
+                // started under the same name is never dropped by mistake.
+                auto it = timerMap_.find(name);
+                if (it != timerMap_.end() && it->second == *timerIdHolder) {
+                    timerMap_.erase(it);
+                }
+            }
+            // The callback runs without mapMutex_: it may start or cancel a
+            // timer itself.
+            callback();
+        };
         auto timerInfo = std::make_shared<MmsTimerInfo>();
         // Type 1 (RTC): the trigger time below is a wall-clock time in ms.
         timerInfo->SetType(1);
         timerInfo->SetRepeat(false);
         timerInfo->SetInterval(0);
-        timerInfo->SetCallbackInfo(callback);
+        timerInfo->SetCallbackInfo(triggerCallback);
         auto wantAgent = std::shared_ptr<OHOS::AbilityRuntime::WantAgent::WantAgent>();
         timerInfo->SetWantAgent(wantAgent);
 
@@ -79,6 +108,7 @@ int32_t MmsScheduledTimer::StartTimer(const std::string &name, uint64_t timeoutM
             return static_cast<int32_t>(MMSError::E_INVALID_PARAM);
         }
         timerMap_[name] = timerId;
+        *timerIdHolder = timerId;
         uint64_t currentTime = GetCurrentTimeMs();
         if (currentTime == 0) {
             MMS_LOGE("Failed to get current time");
@@ -123,10 +153,11 @@ void MmsScheduledTimer::CancelAllTimer()
     for (const auto &name : timerNames) {
         int32_t ret = CancelInternal(name);
         if (ret != static_cast<int32_t>(MMSError::E_OK)) {
-            MMS_LOGW("CancelTimer %{public}s failed", name.c_str());
+            // A timer that could not be destroyed keeps its record here, so
+            // that a later cancel can still find and destroy it.
+            MMS_LOGW("CancelTimer %{public}s failed, ret=%{public}d", name.c_str(), ret);
         }
     }
-    timerMap_.clear();
 }
 
 int32_t MmsScheduledTimer::CancelInternal(const std::string &name)
