@@ -40,17 +40,11 @@ public:
     int32_t RequestAuthViaDialog(const ModelDownloadInfo &info, int32_t callerPid, uint64_t modelSize,
                                  uint32_t callerTokenId);
     int32_t HandleAuthResult(const std::string &reqKey, int32_t authResult);
-    int32_t AbortAuthRequest(const std::string &reqKey, int32_t errCode);
     int32_t HandleDialogDisconnected(const std::string &reqKey);
     bool IsAuthorized(const std::string &modelName, int32_t userId);
     int32_t RemoveAuthFile(const std::string &modelName, int32_t userId);
     void RemoveAllAuthFiles(const std::string &modelName);
     bool HasPendingAuthRequest();
-    // The small system never shows an authorization dialog, so no download is
-    // ever deferred; the call only keeps the business core linkable.
-    void RemoveDeferredDownload(const std::string &modelName);
-    // No download is ever deferred on the small system, see above.
-    bool HasDeferredDownload();
 
 private:
     ModelAuthManager() = default;

@@ -45,13 +45,7 @@ public:
     int32_t RegisterStatusCallback(const ModelDownloadInfo &info,
                                         const sptr<IModelStatusCallback> &statusCallback);
     int32_t UnregisterStatusCallback(const ModelDownloadInfo &info);
-    // Triggers the download behind the authorization dialog. The destination must
-    // have room for the package before the user is asked to agree.
     int32_t TriggerAuthDownload(const ModelDownloadInfo &info, int32_t callerPid, uint32_t callerTokenId);
-    // Whether the destination has room for the package of the model's download:
-    // E_NO_DISK_SPACE when it has not, E_OK otherwise or when the size of the package
-    // is unknown and nothing can be checked.
-    int32_t CheckDiskSpaceForDownload(const std::string &modelName);
     int32_t DownloadModelInner(const ModelDownloadInfo &info, bool skipAuth, int32_t callerPid,
                                uint32_t callerTokenId, bool checkDiskSpace = false);
 
@@ -61,11 +55,6 @@ private:
     ModelFileManager &operator=(const ModelFileManager &) = delete;
     ModelFileManager(ModelFileManager &&) = delete;
     ModelFileManager &operator=(ModelFileManager &&) = delete;
-
-    // Test injection point for the free space of the destination (tests cannot fill
-    // the disk): the error CheckDiskSpaceForDownload reports instead of probing.
-    // Negative by default, which probes the real free space.
-    static int32_t testDiskSpaceError_;
 
     int32_t DownLoadCallback(int32_t status, ModelDownloadInfo &info);
     // Wires the download manager to this manager: download progress goes through
@@ -173,13 +162,6 @@ private:
     void FillInstalledBaseline(ModelConfig &romConfig, const std::string &modelName);
     // Computes downloadPath/packagePath for a resolved download config.
     int32_t ResolveDownloadPaths(ModelConfig &romConfig, bool isHttpDownload);
-    // Fixes the target version and the paths of a download and, when asked for,
-    // checks that the destination has room for the package.
-    // Caller must hold mutex_.
-    int32_t ResolveDownloadTarget(const ModelDownloadInfo &info, ModelConfig &romConfig, bool checkDiskSpace);
-    // Asks the engine which version the model updates to and remembers it.
-    // Caller must hold mutex_.
-    int32_t LookUpTargetVersion(const std::string &modelName);
     // Starts a fresh download for ready-to-download states, otherwise resumes.
     int32_t StartDownloadOrResume(const ModelDownloadInfo &info, const ModelConfig &romConfig,
                                   ModelStatus currentStatus, bool skipAuth);

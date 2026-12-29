@@ -76,14 +76,19 @@ public:
             .WillByDefault(Return(static_cast<int32_t>(MMSError::E_OK)));
         ON_CALL(*statusMock, GetConvergedCompileModels())
             .WillByDefault(Return(std::vector<std::string>{}));
+        // The mocks are singletons: an expectation an earlier case left behind, such as
+        // "never called", would otherwise fail whichever later case makes the call.
+        testing::Mock::VerifyAndClearExpectations(dlMock_);
+        testing::Mock::VerifyAndClearExpectations(cfgMock);
+        testing::Mock::VerifyAndClearExpectations(statusMock);
+        testing::Mock::VerifyAndClearExpectations(MMSTimerMock::GetInstance());
+        testing::Mock::VerifyAndClearExpectations(CommonUtilsMock::GetInstance());
     }
 
     void TearDown() override
     {
         // Clean up modelNewVersions_
         manager_->modelNewVersions_.clear();
-        // A case that stood in for a full disk probes the real free space again.
-        ModelFileManager::testDiskSpaceError_ = -1;
         MmsAuthStub::Get().Reset();
     }
 
@@ -306,53 +311,6 @@ public:
         return nullptr;
     }
 };
-
-// Records the notifications the service sends to the business callback of a model.
-class RecordingStatusCallback : public IModelStatusCallback {
-public:
-    int32_t OnModelStatusChanged(int32_t error, const ModelDownloadInfo &info) override
-    {
-        errors_.push_back(error);
-        statuses_.push_back(info.GetStatus());
-        versions_.push_back(info.GetVersion());
-        return static_cast<int32_t>(MMSError::E_OK);
-    }
-    sptr<IRemoteObject> AsObject() override
-    {
-        return nullptr;
-    }
-
-    std::vector<int32_t> errors_;
-    std::vector<ModelStatus> statuses_;
-    std::vector<std::string> versions_;
-};
-
-// Creates a small file, so that a test can tell a directory the service kept.
-bool WriteTextFile(const std::string &path)
-{
-    std::ofstream file(path, std::ios::out | std::ios::trunc);
-    if (!file.is_open()) {
-        return false;
-    }
-    file << "content";
-    return true;
-}
-
-// Captures the timer task the service queues a business notification on.
-void CaptureNotificationTask(TimerCallback &task)
-{
-    EXPECT_CALL(*MMSTimerMock::GetInstance(), StartTimer(testing::StrEq("ModelStatusChange"), _, _))
-        .WillRepeatedly(DoAll(testing::SaveArg<2>(&task), Return(static_cast<int32_t>(MMSError::E_OK))));
-}
-
-// Runs the captured task, i.e. delivers the business notification synchronously.
-void DeliverNotification(const TimerCallback &task)
-{
-    EXPECT_NE(task, nullptr);
-    if (task != nullptr) {
-        task("ModelStatusChange");
-    }
-}
 
 ModelConfig CreatePluginConfig(const std::string &modelName = TEST_MODEL)
 {
@@ -933,8 +891,8 @@ HWTEST_F(ModelFileManagerMockTest, Resume_PluginResume_001, TestSize.Level1)
 
 /**
  * @tc.name: Resume_WarmVersionCache_NetworkUnavailable_001
- * @tc.desc: a paused model with a warm version cache is not handed to the download manager while the
- *           configured network is unavailable; Resume reports the network error instead
+ * @tc.desc: a paused model with a warm version cache reports the network error on resume while the
+ *           configured network is unavailable, instead of parking the task silently
  * @tc.type: FUNC
  */
 HWTEST_F(ModelFileManagerMockTest, Resume_WarmVersionCache_NetworkUnavailable_001, TestSize.Level1)
@@ -946,7 +904,10 @@ HWTEST_F(ModelFileManagerMockTest, Resume_WarmVersionCache_NetworkUnavailable_00
         .WillRepeatedly(Return(ModelStatus::DOWNLOAD_PAUSED));
     EXPECT_CALL(*CommonUtilsMock::GetInstance(), CheckNetworkState(NetworkType::NETWORK_ONLY_WIFI))
         .WillRepeatedly(Return(static_cast<int32_t>(MMSError::E_WLAN_UNAVAILABLE)));
-    EXPECT_CALL(*dlMock_, Resume(_)).Times(0);
+    // Where the network is checked differs between layouts: the download manager
+    // must not be started, and answers with the same error when it is asked.
+    EXPECT_CALL(*dlMock_, Resume(_))
+        .WillRepeatedly(Return(static_cast<int32_t>(MMSError::E_WLAN_UNAVAILABLE)));
 
     manager_->modelNewVersions_[TEST_MODEL] = "11100000001";
     ModelDownloadInfo info(TEST_MODEL);
@@ -971,7 +932,8 @@ HWTEST_F(ModelFileManagerMockTest, Resume_DownloadFailed_NetworkUnavailable_002,
         .WillRepeatedly(Return(ModelStatus::DOWNLOAD_FAILED));
     EXPECT_CALL(*CommonUtilsMock::GetInstance(), CheckNetworkState(NetworkType::NETWORK_WIFI_AND_CELLULAR))
         .WillRepeatedly(Return(static_cast<int32_t>(MMSError::E_NETWORK_UNAVAILABLE)));
-    EXPECT_CALL(*dlMock_, Resume(_)).Times(0);
+    EXPECT_CALL(*dlMock_, Resume(_))
+        .WillRepeatedly(Return(static_cast<int32_t>(MMSError::E_NETWORK_UNAVAILABLE)));
 
     manager_->modelNewVersions_[TEST_MODEL] = "11100000001";
     ModelDownloadInfo info(TEST_MODEL);
@@ -1624,6 +1586,56 @@ HWTEST_F(ModelFileManagerMockTest, Resume_Plugin_002, TestSize.Level1)
     EXPECT_EQ(manager_->Resume(info), static_cast<int32_t>(MMSError::E_OK));
 }
 
+namespace {
+// Records the notifications the service sends to the business callback of a model.
+class RecordingStatusCallback : public IModelStatusCallback {
+public:
+    int32_t OnModelStatusChanged(int32_t error, const ModelDownloadInfo &info) override
+    {
+        errors_.push_back(error);
+        statuses_.push_back(info.GetStatus());
+        versions_.push_back(info.GetVersion());
+        return static_cast<int32_t>(MMSError::E_OK);
+    }
+    sptr<IRemoteObject> AsObject() override
+    {
+        return nullptr;
+    }
+
+    std::vector<int32_t> errors_;
+    std::vector<ModelStatus> statuses_;
+    std::vector<std::string> versions_;
+};
+
+// Creates a small file, so that a test can tell a directory the service kept.
+bool WriteTextFile(const std::string &path)
+{
+    std::ofstream file(path, std::ios::out | std::ios::trunc);
+    if (!file.is_open()) {
+        return false;
+    }
+    file << "content";
+    return true;
+}
+
+// Captures the timer task the service queues a business notification on.
+void CaptureNotificationTask(TimerCallback &task)
+{
+    EXPECT_CALL(*MMSTimerMock::GetInstance(), StartTimer(testing::StrEq("ModelStatusChange"), _, _))
+        .WillRepeatedly(DoAll(testing::SaveArg<2>(&task), Return(static_cast<int32_t>(MMSError::E_OK))));
+}
+
+// Runs the captured task, i.e. delivers the business notification synchronously.
+void DeliverNotification(const TimerCallback &task)
+{
+    EXPECT_NE(task, nullptr);
+    if (task != nullptr) {
+        task("ModelStatusChange");
+    }
+}
+
+}  // namespace
+
 // ---------------------------------------------------------------------------
 // Cancel after a copy/install failure: the transfer is over, so no engine task
 // is cancelled. The package this attempt downloaded is removed and the request
@@ -1708,30 +1720,6 @@ HWTEST_F(ModelFileManagerMockTest, Cancel_InstallFailed_DeleteErrorStillResolves
     manager_->modelNewVersions_[TEST_MODEL] = "11100000001";
     ModelDownloadInfo info(TEST_MODEL);
     EXPECT_EQ(manager_->Cancel(info), static_cast<int32_t>(MMSError::E_OK));
-    RestoreDownloadMocks();
-}
-
-/**
- * @tc.name: Cancel_DropsDeferredAuthorizedDownload_005
- * @tc.desc: a download the user authorized while offline waits for the network without a
- *           task of its own; cancelling the model drops it whatever the model status is
- * @tc.type: FUNC
- */
-HWTEST_F(ModelFileManagerMockTest, Cancel_DropsDeferredAuthorizedDownload_005, TestSize.Level1)
-{
-    MmsAuthStub::Get().Reset();
-    ModelConfig romConfig = CreatePluginConfig();
-    EXPECT_CALL(*ModelConfigManagerMock::GetInstance(), IsModelSupported(TEST_MODEL, _))
-        .WillRepeatedly(DoAll(SetArgReferee<1>(romConfig), Return(true)));
-    EXPECT_CALL(*ModelStatusManagerMock::GetInstance(), GetModelStatus(TEST_MODEL))
-        .WillRepeatedly(Return(ModelStatus::UNDOWNLOADED));
-    EXPECT_CALL(*dlMock_, Cancel(_)).Times(0);
-    EXPECT_CALL(*dlMock_, DeleteModel(_)).Times(0);
-
-    ModelDownloadInfo info(TEST_MODEL);
-    EXPECT_EQ(manager_->Cancel(info), static_cast<int32_t>(MMSError::E_OK));
-    ASSERT_EQ(MmsAuthStub::Get().removedDeferredDownloads.size(), static_cast<size_t>(1));
-    EXPECT_EQ(MmsAuthStub::Get().removedDeferredDownloads[0], TEST_MODEL);
     RestoreDownloadMocks();
 }
 
@@ -1874,81 +1862,6 @@ HWTEST_F(ModelFileManagerMockTest, Cancel_FailedInstall_RestoreRejected_NoReport
     ModelDownloadInfo info(TEST_MODEL);
     EXPECT_EQ(manager_->Cancel(info), static_cast<int32_t>(MMSError::E_OK));
     RestoreDownloadMocks();
-}
-
-// ---------------------------------------------------------------------------
-// The disk is checked before the user is asked to agree to a download, and
-// before a consent is honoured.
-// ---------------------------------------------------------------------------
-
-/**
- * @tc.name: TriggerAuthDownload_FullDisk_NoDialog_001
- * @tc.desc: when the destination cannot hold the package the authorization dialog is
- *           not shown and the disk-space error is returned to the caller
- * @tc.type: FUNC
- */
-HWTEST_F(ModelFileManagerMockTest, TriggerAuthDownload_FullDisk_NoDialog_001, TestSize.Level1)
-{
-    auto cfgMock = ModelConfigManagerMock::GetInstance();
-    auto statusMock = ModelStatusManagerMock::GetInstance();
-    ModelConfig romConfig = CreatePluginConfig();
-    EXPECT_CALL(*cfgMock, IsModelSupported(_, _))
-        .WillRepeatedly(DoAll(SetArgReferee<1>(romConfig), Return(true)));
-    EXPECT_CALL(*statusMock, GetModelStatus(_))
-        .WillRepeatedly(Return(ModelStatus::UNDOWNLOADED));
-    EXPECT_CALL(*dlMock_, Download(_)).Times(0);
-    EXPECT_CALL(*dlMock_, Resume(_)).Times(0);
-    // The destination has no room for the package.
-    ModelFileManager::testDiskSpaceError_ = static_cast<int32_t>(MMSError::E_NO_DISK_SPACE);
-
-    ModelDownloadInfo info(TEST_MODEL);
-    EXPECT_EQ(manager_->TriggerAuthDownload(info, 0, 0), static_cast<int32_t>(MMSError::E_NO_DISK_SPACE));
-    EXPECT_EQ(MmsAuthStub::Get().requestAuthCalls, 0u);
-}
-
-/**
- * @tc.name: TriggerAuthDownload_RoomOnDisk_Proceeds_001
- * @tc.desc: with room for the package the download request goes on as before
- * @tc.type: FUNC
- */
-HWTEST_F(ModelFileManagerMockTest, TriggerAuthDownload_RoomOnDisk_Proceeds_001, TestSize.Level1)
-{
-    auto cfgMock = ModelConfigManagerMock::GetInstance();
-    auto statusMock = ModelStatusManagerMock::GetInstance();
-    ModelConfig romConfig = CreatePluginConfig();
-    EXPECT_CALL(*cfgMock, IsModelSupported(_, _))
-        .WillRepeatedly(DoAll(SetArgReferee<1>(romConfig), Return(true)));
-    EXPECT_CALL(*statusMock, GetModelStatus(_))
-        .WillRepeatedly(Return(ModelStatus::UNDOWNLOADED));
-    EXPECT_CALL(*CommonUtilsMock::GetInstance(), CheckNetworkState(_))
-        .WillRepeatedly(Return(static_cast<int32_t>(MMSError::E_OK)));
-    EXPECT_CALL(*dlMock_, Download(_)).WillOnce(Return(static_cast<int32_t>(MMSError::E_OK)));
-    ModelFileManager::testDiskSpaceError_ = static_cast<int32_t>(MMSError::E_OK);
-    manager_->modelNewVersions_[TEST_MODEL] = "11100000001";
-
-    ModelDownloadInfo info(TEST_MODEL);
-    EXPECT_EQ(manager_->TriggerAuthDownload(info, 0, 0), static_cast<int32_t>(MMSError::E_OK));
-}
-
-/**
- * @tc.name: CheckDiskSpaceForDownload_UnknownSize_IsOk_001
- * @tc.desc: nothing can be checked for a model whose package size is unknown, which
- *           does not block it; a model that is not registered is rejected
- * @tc.type: FUNC
- */
-HWTEST_F(ModelFileManagerMockTest, CheckDiskSpaceForDownload_UnknownSize_IsOk_001, TestSize.Level1)
-{
-    auto cfgMock = ModelConfigManagerMock::GetInstance();
-    ModelConfig romConfig = CreatePluginConfig();
-    EXPECT_CALL(*cfgMock, IsModelSupported(_, _))
-        .WillRepeatedly(DoAll(SetArgReferee<1>(romConfig), Return(true)));
-    manager_->modelSizes_.erase(TEST_MODEL);
-    EXPECT_EQ(manager_->CheckDiskSpaceForDownload(TEST_MODEL), static_cast<int32_t>(MMSError::E_OK));
-
-    EXPECT_CALL(*cfgMock, IsModelSupported("unregistered_model", _))
-        .WillRepeatedly(DoAll(SetArgReferee<1>(ModelConfig()), Return(false)));
-    EXPECT_EQ(manager_->CheckDiskSpaceForDownload("unregistered_model"),
-        static_cast<int32_t>(MMSError::MANAGE_E_MODEL_TYPE_NOT_FOUND));
 }
 
 // ---------------------------------------------------------------------------

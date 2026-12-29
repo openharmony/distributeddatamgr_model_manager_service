@@ -34,10 +34,6 @@ ModelAuthManager &ModelAuthManager::GetInstance()
     return instance;
 }
 
-// The real constructor subscribes to the network events of the common event
-// manager; the stub has no event source and stays inert.
-ModelAuthManager::ModelAuthManager() = default;
-
 bool ModelAuthManager::IsMmsDialogHap()
 {
     return false;
@@ -60,12 +56,6 @@ int32_t ModelAuthManager::HandleAuthResult(const std::string &reqKey, int32_t au
     return static_cast<int32_t>(MMSError::E_OK);
 }
 
-int32_t ModelAuthManager::AbortAuthRequest(const std::string &reqKey, int32_t errCode)
-{
-    (void)reqKey;
-    return errCode;
-}
-
 int32_t ModelAuthManager::HandleDialogDisconnected(const std::string &reqKey)
 {
     return static_cast<int32_t>(MMSError::E_OK);
@@ -86,16 +76,6 @@ void ModelAuthManager::RemoveAllAuthFiles(const std::string &modelName) {}
 bool ModelAuthManager::HasPendingAuthRequest()
 {
     return false;
-}
-
-void ModelAuthManager::RemoveDeferredDownload(const std::string &modelName)
-{
-    MmsAuthStub::Get().removedDeferredDownloads.push_back(modelName);
-}
-
-bool ModelAuthManager::HasDeferredDownload()
-{
-    return MmsAuthStub::Get().hasDeferredDownload;
 }
 
 int32_t ModelAuthManager::GetCallerWindowInfo(int32_t callerPid, uint32_t callerTokenId, int32_t userId,

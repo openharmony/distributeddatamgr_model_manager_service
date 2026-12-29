@@ -15,12 +15,10 @@
 
 #include "model_auth_manager.h"
 
-#include <cstdlib>
 #include <fstream>
 #include <filesystem>
 
 #include "ability_manager_client.h"
-#include "common_utils.h"
 #include "mms_error_code.h"
 #include "mms_logger.h"
 #include "mms_ffrt.h"
@@ -43,29 +41,9 @@ using namespace Security::AccessToken;
 static constexpr const char *AUTH_TO_DOWNLOAD = "authToDownload";
 static constexpr uint32_t SHORT_TIME = 1;  // 1ms
 
-// Timer names must be unique per running task, so that several authorized
-// downloads do not overwrite each other's timer.
-static std::string MakeAuthDownloadTimerName(const std::string &modelName)
-{
-    return std::string(AUTH_TO_DOWNLOAD) + "_" + modelName;
-}
-
 // Empty by default: read the real system parameter. Unit tests set a value to
 // override the read-only const.* parameter (see model_auth_manager.h).
 std::string ModelAuthManager::testOverseaParam_;
-
-// Negative by default: read the real network state (see model_auth_manager.h).
-int32_t ModelAuthManager::testDownloadNetworkError_ = -1;
-
-ModelAuthManager::ModelAuthManager()
-{
-    auto callback = [](MmsCommonEvent event) {
-        if (event == MmsCommonEvent::EVENT_NETWORK_CONNECTED) {
-            ModelAuthManager::GetInstance().ResumeDeferredDownloads();
-        }
-    };
-    MmsCommonEventManager::GetInstance().RegisterEvent(MmsCommonEvent::EVENT_NETWORK_CONNECTED, callback);
-}
 
 ModelAuthManager &ModelAuthManager::GetInstance()
 {
@@ -292,231 +270,56 @@ bool ModelAuthManager::CleanupAuthRequestLocked(std::map<std::string, AuthReques
     return true;
 }
 
-// Ends the request under the request lock and hands out its data. False when no
-// request waits for the key any more (already handled by the disconnect callback).
-bool ModelAuthManager::TakeAuthRequest(const std::string &reqKey, int32_t authResult, std::string &modelName,
-    ModelDownloadInfo &info, sptr<DialogConnection> &connection, bool &isAuthorized)
-{
-    std::lock_guard<std::mutex> lock(requestMutex_);
-    auto it = pendingRequests_.find(reqKey);
-    if (it == pendingRequests_.end()) {
-        MMS_LOGI("Auth result already handled for %{public}s, skip", reqKey.c_str());
-        return false;
-    }
-    modelName = it->second.modelName;
-    int32_t userId = it->second.userId;
-    // The notifications of the request name its model; the status is set by the cleanup.
-    info = ModelDownloadInfo(modelName);
-    if (!CleanupAuthRequestLocked(it, info, connection)) {
-        MMS_LOGI("Auth result already handled for %{public}s, skip", reqKey.c_str());
-        return false;
-    }
-    // Create auth file under lock to prevent concurrent duplicate dialog
-    isAuthorized = authResult == static_cast<int32_t>(DownloadAuthResult::AUTHORIZED) &&
-        CreateAuthFileLocked(userId, modelName);
-    return true;
-}
-
-// Disconnects the dialog ability outside the request lock, which its callbacks take.
-void ModelAuthManager::DisconnectDialog(const sptr<DialogConnection> &connection)
-{
-    if (connection == nullptr) {
-        return;
-    }
-    auto abilityManager = AAFwk::AbilityManagerClient::GetInstance();
-    if (abilityManager != nullptr) {
-        IN_PROCESS_CALL(abilityManager->DisconnectAbility(connection));
-    }
-}
-
 int32_t ModelAuthManager::HandleAuthResult(const std::string &reqKey, int32_t authResult)
 {
     std::string modelName;
     ModelDownloadInfo info;
     sptr<DialogConnection> connection = nullptr;
     bool isAuthorized = false;
+    int32_t userId = ERROR_USERID;
     // Mutual exclusion: skip if already handled by disconnect callback
-    if (!TakeAuthRequest(reqKey, authResult, modelName, info, connection, isAuthorized)) {
-        return authResult == static_cast<int32_t>(DownloadAuthResult::AUTHORIZED) ?
-            HandleConsentWithoutRequest(reqKey) : static_cast<int32_t>(MMSError::E_OK);
+    {
+        std::lock_guard<std::mutex> lock(requestMutex_);
+        auto it = pendingRequests_.find(reqKey);
+        if (it == pendingRequests_.end()) {
+            MMS_LOGI("Auth result already handled for %{public}s, skip", reqKey.c_str());
+            return static_cast<int32_t>(MMSError::E_OK);
+        }
+        modelName = it->second.modelName;
+        userId = it->second.userId;
+        info = ModelDownloadInfo(modelName);
+        if (!CleanupAuthRequestLocked(it, info, connection)) {
+            MMS_LOGI("Auth result already handled for %{public}s, skip", reqKey.c_str());
+            return static_cast<int32_t>(MMSError::E_OK);
+        }
+
+        // Create auth file under lock to prevent concurrent duplicate dialog
+        if (authResult == static_cast<int32_t>(DownloadAuthResult::AUTHORIZED)) {
+            isAuthorized = CreateAuthFileLocked(userId, modelName);
+        }
     }
-    DisconnectDialog(connection);
-    if (!isAuthorized) {
+
+    // Disconnect ability outside of lock to avoid potential deadlock
+    if (connection != nullptr) {
+        auto abilityManager = AAFwk::AbilityManagerClient::GetInstance();
+        if (abilityManager != nullptr) {
+            IN_PROCESS_CALL(abilityManager->DisconnectAbility(connection));
+        }
+    }
+
+    if (isAuthorized) {
+        ModelFileManager::GetInstance().NotifyDownloadStatusToBusiness(
+            static_cast<int32_t>(MMSError::MANAGE_USER_AGREE), info);
+        auto task = [info](const std::string &) {
+            ModelFileManager::GetInstance().DownloadModel(info);
+        };
+        MMSTimer::GetInstance().StartTimer(AUTH_TO_DOWNLOAD, SHORT_TIME, task);
+    } else {
         ModelFileManager::GetInstance().NotifyDownloadStatusToBusiness(
             static_cast<int32_t>(MMSError::MANAGE_E_USER_DENIED), info);
-        MMS_LOGI("Handle Auth result submitted async");
-        return static_cast<int32_t>(MMSError::E_OK);
-    }
-    return ScheduleAuthorizedDownload(info);
-}
-
-// The user agreed and the consent is recorded: the download starts through the timer,
-// or waits for its network. Returns what the caller of the authorization interface
-// is to learn about it.
-int32_t ModelAuthManager::ScheduleAuthorizedDownload(const ModelDownloadInfo &info)
-{
-    // The consent is announced, because a later download of the model must not ask again.
-    ModelFileManager::GetInstance().NotifyDownloadStatusToBusiness(
-        static_cast<int32_t>(MMSError::MANAGE_USER_AGREE), info);
-
-    // The download that follows the consent needs the model's network. Checking it here
-    // reports the reason to the caller (the authorization dialog); the business is told
-    // as well, because the model keeps its status and nothing else would.
-    int32_t networkErr = GetDownloadNetworkError(info.GetName());
-    if (networkErr != static_cast<int32_t>(MMSError::E_OK)) {
-        MMS_LOGE("Network not available for authorized download, model: %{public}s, ret=%{public}d",
-            info.GetName().c_str(), networkErr);
-        DeferAuthorizedDownload(info, networkErr);
-        return networkErr;
-    }
-    auto task = [info](const std::string &) {
-        ModelAuthManager::GetInstance().StartAuthorizedDownload(info);
-    };
-    int32_t timerRet = MMSTimer::GetInstance().StartTimer(MakeAuthDownloadTimerName(info.GetName()), SHORT_TIME,
-        task);
-    if (timerRet != static_cast<int32_t>(MMSError::E_OK)) {
-        // Nothing will start the download: report that instead of a request taken for granted.
-        MMS_LOGE("Start authorized download timer failed, model: %{public}s, ret=%{public}d",
-            info.GetName().c_str(), timerRet);
-        return timerRet;
     }
     MMS_LOGI("Handle Auth result submitted async");
     return static_cast<int32_t>(MMSError::E_OK);
-}
-
-int32_t ModelAuthManager::AbortAuthRequest(const std::string &reqKey, int32_t errCode)
-{
-    std::string modelName;
-    ModelDownloadInfo info;
-    sptr<DialogConnection> connection = nullptr;
-    bool isAuthorized = false;
-    // Taken without a consent: the download the user agreed to never starts, which the
-    // caller of the authorization interface reports; the business is not told.
-    if (!TakeAuthRequest(reqKey, static_cast<int32_t>(DownloadAuthResult::DENIED), modelName, info, connection,
-        isAuthorized)) {
-        return errCode;
-    }
-    DisconnectDialog(connection);
-    return errCode;
-}
-
-int32_t ModelAuthManager::HandleConsentWithoutRequest(const std::string &reqKey)
-{
-    // No dialog waits for this consent, so nothing is started on it. For a model the user it
-    // was given for is authorized for already, the network is the only thing that can hold
-    // its download back: that is reported instead of a success that starts nothing.
-    size_t separator = reqKey.find_last_of('/');
-    if (separator == std::string::npos) {
-        return static_cast<int32_t>(MMSError::E_OK);
-    }
-    std::string modelName = reqKey.substr(0, separator);
-    int32_t userId = static_cast<int32_t>(std::strtol(reqKey.c_str() + separator + 1, nullptr, 10));
-    if (!IsAuthorized(modelName, userId)) {
-        return static_cast<int32_t>(MMSError::E_OK);
-    }
-    int32_t networkErr = GetDownloadNetworkError(modelName);
-    if (networkErr != static_cast<int32_t>(MMSError::E_OK)) {
-        MMS_LOGE("Network not available for authorized model, model: %{public}s, ret=%{public}d",
-            modelName.c_str(), networkErr);
-    }
-    return networkErr;
-}
-
-int32_t ModelAuthManager::GetDownloadNetworkError(const std::string &modelName)
-{
-    if (testDownloadNetworkError_ >= 0) {
-        return testDownloadNetworkError_;
-    }
-    ModelConfig modelConfig;
-    if (!ModelConfigManager::GetInstance().IsModelSupported(modelName, modelConfig)) {
-        return static_cast<int32_t>(MMSError::E_OK);
-    }
-    return CommonUtils::CheckNetworkState(modelConfig.network);
-}
-
-void ModelAuthManager::NotifyDownloadNotStarted(const ModelDownloadInfo &info, int32_t errCode)
-{
-    // Same shape as any other download that fails to start: DOWNLOAD_FAILED plus the
-    // reason. The persisted status is left alone (it still describes the model).
-    ModelDownloadInfo failed = info;
-    failed.SetStatus(ModelStatus::DOWNLOAD_FAILED);
-    ModelFileManager::GetInstance().NotifyDownloadStatusToBusiness(errCode, failed);
-}
-
-void ModelAuthManager::DeferAuthorizedDownload(const ModelDownloadInfo &info, int32_t networkErr)
-{
-    {
-        std::lock_guard<std::mutex> lock(requestMutex_);
-        deferredDownloads_[info.GetName()] = info;
-    }
-    MMS_LOGI("Authorized download waits for the network, model: %{public}s, ret=%{public}d",
-        info.GetName().c_str(), networkErr);
-    // The business learns why nothing is downloading: the model keeps its status and the
-    // notification carries the unmet network condition.
-    ModelFileManager::GetInstance().NotifyDownloadStatusToBusiness(networkErr, info);
-}
-
-void ModelAuthManager::StartAuthorizedDownload(const ModelDownloadInfo &info)
-{
-    // The package needs room on the device: a download that is known to have none is
-    // rejected before it starts instead of failing later during the install.
-    int32_t ret = ModelFileManager::GetInstance().DownloadModel(info, true);
-    if (ret == static_cast<int32_t>(MMSError::E_OK)) {
-        return;
-    }
-    if (IsNetworkError(ret)) {
-        // The network went away between the check and the start, or does not satisfy the
-        // model after all: wait for it like a consent given offline.
-        DeferAuthorizedDownload(info, ret);
-        return;
-    }
-    MMS_LOGE("Authorized download did not start, model: %{public}s, ret=%{public}d",
-        info.GetName().c_str(), ret);
-    NotifyDownloadNotStarted(info, ret);
-}
-
-void ModelAuthManager::ResumeDeferredDownloads()
-{
-    std::map<std::string, ModelDownloadInfo> deferred;
-    {
-        std::lock_guard<std::mutex> lock(requestMutex_);
-        deferred = deferredDownloads_;
-    }
-    for (const auto &item : deferred) {
-        const std::string &modelName = item.first;
-        // The authorization belongs to the user who gave it: once another user is
-        // active the download must not start behind that user's back.
-        int32_t userId = MmsCommonEventManager::GetInstance().GetActiveUserId();
-        if (GetDownloadNetworkError(modelName) != static_cast<int32_t>(MMSError::E_OK) ||
-            !IsAuthorized(modelName, userId)) {
-            continue;
-        }
-        MMS_LOGI("Network available again, start authorized download, model: %{public}s", modelName.c_str());
-        auto task = [info = item.second](const std::string &) {
-            ModelAuthManager::GetInstance().StartAuthorizedDownload(info);
-        };
-        int32_t timerRet = MMSTimer::GetInstance().StartTimer(MakeAuthDownloadTimerName(modelName), SHORT_TIME,
-            task);
-        if (timerRet != static_cast<int32_t>(MMSError::E_OK)) {
-            // The start was not scheduled: keep the entry, the next network event tries again.
-            MMS_LOGE("Start deferred authorized download timer failed, model: %{public}s, ret=%{public}d",
-                modelName.c_str(), timerRet);
-            continue;
-        }
-        RemoveDeferredDownload(modelName);
-    }
-}
-
-bool ModelAuthManager::HasDeferredDownload()
-{
-    std::lock_guard<std::mutex> lock(requestMutex_);
-    return !deferredDownloads_.empty();
-}
-
-void ModelAuthManager::RemoveDeferredDownload(const std::string &modelName)
-{
-    std::lock_guard<std::mutex> lock(requestMutex_);
-    deferredDownloads_.erase(modelName);
 }
 
 bool ModelAuthManager::CreateAuthFileLocked(int32_t userId, const std::string &modelName)

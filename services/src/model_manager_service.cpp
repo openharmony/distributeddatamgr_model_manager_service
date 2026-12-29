@@ -303,27 +303,10 @@ int32_t ModelManagerService::DownloadByAuth(const ModelDownloadInfo &info,
         return static_cast<int32_t>(MMSError::E_INVALID_PARAM);
     }
 
-    // The result of an authorization dialog only makes sense for a registered model. Without
-    // this check an unregistered name finds no pending request and the call would succeed
-    // without having done anything.
-    ModelConfig modelConfig;
-    MMS_CHECK_RETURN_LOGE(ModelConfigManager::GetInstance().IsModelSupported(info.GetName(), modelConfig),
-        static_cast<int32_t>(MMSError::E_MODEL_NOT_SUPPORT), "Model not support, name=%{public}s",
-        info.GetName().c_str());
-
     MMS_LOGI("DownloadByAuth modelName=%{public}s, authResult=%{public}d",
         info.GetName().c_str(), authResult);
     int32_t userId = MmsCommonEventManager::GetInstance().GetActiveUserId();
     std::string reqKey = ModelAuthManager::MakeAuthKey(info.GetName(), userId);
-    if (authResult == static_cast<int32_t>(DownloadAuthResult::AUTHORIZED)) {
-        // The package needs room on the device: a consent that cannot be honoured is
-        // not recorded, nothing is started, and the disk-space error goes back to the
-        // caller.
-        int32_t diskRet = ModelFileManager::GetInstance().CheckDiskSpaceForDownload(info.GetName());
-        if (diskRet != static_cast<int32_t>(MMSError::E_OK)) {
-            return ModelAuthManager::GetInstance().AbortAuthRequest(reqKey, diskRet);
-        }
-    }
     return ModelAuthManager::GetInstance().HandleAuthResult(reqKey, authResult);
 }
 
@@ -427,14 +410,11 @@ void ModelManagerService::OnStart()
     MMSTimer::GetInstance().SetKeepAliveChecker(
         []() {
             bool hasPendingAuth = ModelAuthManager::GetInstance().HasPendingAuthRequest();
-            // An authorized download waiting for its network only lives in memory: it can
-            // continue by itself only for as long as the service stays loaded.
-            bool hasDeferredDownload = ModelAuthManager::GetInstance().HasDeferredDownload();
             bool isDownloading = ModelDownloadManager::GetInstance().IsDownloading();
             bool hasActiveDeployment = ModelStatusManager::GetInstance().HasActiveDeployment();
-            if (hasPendingAuth || hasDeferredDownload || isDownloading || hasActiveDeployment) {
-                MMS_LOGI("Keep alive: auth=%{public}d, deferred=%{public}d, downloading=%{public}d, "
-                    "deploying=%{public}d", hasPendingAuth, hasDeferredDownload, isDownloading, hasActiveDeployment);
+            if (hasPendingAuth || isDownloading || hasActiveDeployment) {
+                MMS_LOGI("Keep alive: auth=%{public}d, downloading=%{public}d, deploying=%{public}d",
+                    hasPendingAuth, isDownloading, hasActiveDeployment);
                 return true;
             }
             return false;

@@ -1197,31 +1197,8 @@ int32_t ModelFileManager::DownloadModel(const ModelDownloadInfo &info, bool chec
         checkDiskSpace);
 }
 
-// Negative by default: the free space of the destination is really probed (see
-// model_file_manager.h). Unit tests set a value to stand in for a full disk.
-int32_t ModelFileManager::testDiskSpaceError_ = -1;
-
-int32_t ModelFileManager::CheckDiskSpaceForDownload(const std::string &modelName)
-{
-    if (testDiskSpaceError_ >= 0) {
-        return testDiskSpaceError_;
-    }
-    std::lock_guard<std::recursive_mutex> lock(mutex_);
-    ModelConfig romConfig;
-    if (!ModelConfigManager::GetInstance().IsModelSupported(modelName, romConfig)) {
-        return static_cast<int32_t>(MMSError::MANAGE_E_MODEL_TYPE_NOT_FOUND);
-    }
-    (void)ResolveDownloadPaths(romConfig, romConfig.updateType == UpdateType::HTTPS);
-    return CheckDiskSpaceBeforeDownload(romConfig, modelName);
-}
-
 int32_t ModelFileManager::TriggerAuthDownload(const ModelDownloadInfo &info, int32_t callerPid, uint32_t callerTokenId)
 {
-    // The user is asked for a consent that cannot be honoured on a full disk: the
-    // destination is checked before the authorization dialog is shown.
-    int32_t ret = CheckDiskSpaceForDownload(info.GetName());
-    MMS_CHECK_RETURN_LOGE(ret == static_cast<int32_t>(MMSError::E_OK), ret,
-        "Insufficient disk space before authorization, model: %{public}s", info.GetName().c_str());
     return DownloadModelInner(info, false, callerPid, callerTokenId);
 }
 
@@ -1237,17 +1214,46 @@ int32_t ModelFileManager::DownloadModelInner(const ModelDownloadInfo &info, bool
         return static_cast<int32_t>(MMSError::E_OK);
     }
 
+    bool isHttpDownload = (romConfig.updateType == UpdateType::HTTPS);
     // Check the network against the configured download type before starting or
     // resuming, so the caller receives the error code instead of a silent queue.
     // HTTPS availability is enforced by the download manager (WiFi-only).
-    if (romConfig.updateType != UpdateType::HTTPS) {
+    if (!isHttpDownload) {
         ret = CommonUtils::CheckNetworkState(romConfig.network);
         MMS_CHECK_RETURN_LOGE(ret == static_cast<int32_t>(MMSError::E_OK), ret,
             "Network not available for model: %{public}s", info.GetName().c_str());
     }
-    ret = ResolveDownloadTarget(info, romConfig, checkDiskSpace);
-    MMS_CHECK_RETURN_LOGE(ret == static_cast<int32_t>(MMSError::E_OK), ret,
-        "Resolve download target failed, model: %{public}s", info.GetName().c_str());
+
+    ModelDownloadInfo modelInfo(info.GetName());
+    if (isHttpDownload) {
+        FillInstalledBaseline(romConfig, info.GetName());
+        ret = PrepareHttpsTarget(romConfig, info.GetName());
+        if (ret != static_cast<int32_t>(MMSError::E_OK)) {
+            return ret;
+        }
+    } else {
+        if (modelNewVersions_[info.GetName()].empty()) {
+            bool needUpdate = false;
+            ret = CheckModelNeedUpdate(modelInfo, needUpdate);
+            MMS_CHECK_RETURN_LOGE(ret == static_cast<int32_t>(MMSError::E_OK), ret,
+                "Check model update failed, ret=%{public}d", ret);
+            MMS_CHECK_RETURN_LOGE(needUpdate, static_cast<int32_t>(MMSError::MANAGE_E_MODEL_NO_NEW_VERSION),
+                "No new version model to download");
+        }
+    }
+
+    romConfig.modelVersionCode = modelNewVersions_[info.GetName()];
+    ret = ResolveDownloadPaths(romConfig, isHttpDownload);
+    MMS_CHECK_RETURN_LOGE(ret == static_cast<int32_t>(MMSError::E_OK), ret, "Resolve download paths failed");
+
+    // Reject up front when the destination has no room for the package, so the
+    // caller receives the disk-space error instead of only an asynchronous
+    // install failure.
+    if (checkDiskSpace) {
+        ret = CheckDiskSpaceBeforeDownload(romConfig, info.GetName());
+        MMS_CHECK_RETURN_LOGE(ret == static_cast<int32_t>(MMSError::E_OK), ret,
+            "Insufficient disk space for model: %{public}s", info.GetName().c_str());
+    }
 
     ret = CheckDownloadAuth(info, romConfig, skipAuth, callerPid, callerTokenId);
     if (ret == static_cast<int32_t>(MMSError::MANAGE_E_WAITING_AUTH)) {
@@ -1260,59 +1266,7 @@ int32_t ModelFileManager::DownloadModelInner(const ModelDownloadInfo &info, bool
     }
     MMS_CHECK_RETURN_LOGE(ret == static_cast<int32_t>(MMSError::E_OK), ret, "Download auth check failed");
 
-    ret = StartDownloadOrResume(info, romConfig, currentStatus, skipAuth);
-    if (ret == static_cast<int32_t>(MMSError::E_OK)) {
-        // The download is under way: an earlier consent that still waits for the
-        // network must not start it a second time.
-        ModelAuthManager::GetInstance().RemoveDeferredDownload(info.GetName());
-    }
-    return ret;
-}
-
-// Fixes what the download of the model fetches and where it lands: the target
-// version and the paths. When asked for, the destination is checked to have room
-// for the package, so that the caller receives the disk-space error instead of
-// only an asynchronous install failure.
-// Caller must hold mutex_.
-int32_t ModelFileManager::ResolveDownloadTarget(const ModelDownloadInfo &info, ModelConfig &romConfig,
-    bool checkDiskSpace)
-{
-    bool isHttpDownload = (romConfig.updateType == UpdateType::HTTPS);
-    if (isHttpDownload) {
-        FillInstalledBaseline(romConfig, info.GetName());
-        int32_t ret = PrepareHttpsTarget(romConfig, info.GetName());
-        MMS_CHECK_RETURN_LOGE(ret == static_cast<int32_t>(MMSError::E_OK), ret,
-            "Resolve HTTPS target failed, model: %{public}s", info.GetName().c_str());
-    } else if (modelNewVersions_[info.GetName()].empty()) {
-        int32_t ret = LookUpTargetVersion(info.GetName());
-        MMS_CHECK_RETURN_LOGE(ret == static_cast<int32_t>(MMSError::E_OK), ret,
-            "Look up target version failed, model: %{public}s", info.GetName().c_str());
-    }
-    romConfig.modelVersionCode = modelNewVersions_[info.GetName()];
-    int32_t ret = ResolveDownloadPaths(romConfig, isHttpDownload);
-    MMS_CHECK_RETURN_LOGE(ret == static_cast<int32_t>(MMSError::E_OK), ret, "Resolve download paths failed");
-    if (!checkDiskSpace) {
-        return static_cast<int32_t>(MMSError::E_OK);
-    }
-    ret = CheckDiskSpaceBeforeDownload(romConfig, info.GetName());
-    MMS_CHECK_RETURN_LOGE(ret == static_cast<int32_t>(MMSError::E_OK), ret,
-        "Insufficient disk space for model: %{public}s", info.GetName().c_str());
-    return static_cast<int32_t>(MMSError::E_OK);
-}
-
-// Asks the engine which version the model updates to and remembers it, when the
-// service does not know it yet (e.g. after a restart).
-// Caller must hold mutex_.
-int32_t ModelFileManager::LookUpTargetVersion(const std::string &modelName)
-{
-    ModelDownloadInfo updateInfo(modelName);
-    bool needUpdate = false;
-    int32_t ret = CheckModelNeedUpdate(updateInfo, needUpdate);
-    MMS_CHECK_RETURN_LOGE(ret == static_cast<int32_t>(MMSError::E_OK), ret,
-        "Check model update failed, model: %{public}s, ret=%{public}d", modelName.c_str(), ret);
-    MMS_CHECK_RETURN_LOGE(needUpdate, static_cast<int32_t>(MMSError::MANAGE_E_MODEL_NO_NEW_VERSION),
-        "No new version model to download, model: %{public}s", modelName.c_str());
-    return static_cast<int32_t>(MMSError::E_OK);
+    return StartDownloadOrResume(info, romConfig, currentStatus, skipAuth);
 }
 
 int32_t ModelFileManager::ValidateForDownload(const ModelDownloadInfo &info, ModelStatus &currentStatus,
@@ -1488,9 +1442,6 @@ int32_t ModelFileManager::ResolveDownloadPaths(ModelConfig &romConfig, bool isHt
 
 int32_t ModelFileManager::Cancel(const ModelDownloadInfo &info)
 {
-    // A download the user authorized while offline waits for the network without a task
-    // of its own; cancelling must drop it too, whatever the model status is.
-    ModelAuthManager::GetInstance().RemoveDeferredDownload(info.GetName());
     std::lock_guard<std::recursive_mutex> lock(mutex_);
     ModelStatus currentStatus;
     ModelConfig romConfig;
@@ -1753,15 +1704,6 @@ int32_t ModelFileManager::Resume(const ModelDownloadInfo &info)
         currentStatus == ModelStatus::DOWNLOADING) {
         MMS_LOGI("Model no need resume");
         return static_cast<int32_t>(MMSError::E_INVALID_STATE);
-    }
-    // Same contract as DownloadModelInner: check the network against the configured
-    // download type before resuming, so the caller receives the error code instead
-    // of a silent park in the pending queue. HTTPS availability is enforced by the
-    // download manager (WiFi-only).
-    if (romConfig.updateType != UpdateType::HTTPS) {
-        ret = CommonUtils::CheckNetworkState(romConfig.network);
-        MMS_CHECK_RETURN_LOGE(ret == static_cast<int32_t>(MMSError::E_OK), ret,
-            "Network not available for model: %{public}s", info.GetName().c_str());
     }
     // SA may restart while paused, leaving modelNewVersions_ empty; re-query the
     // version before resuming, otherwise the resume flow lacks version/task info.
