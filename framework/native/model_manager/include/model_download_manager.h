@@ -146,6 +146,8 @@ private:
     void FlushDownloadAndPendingQueue();
     bool IsPendingTaskReady(const ModelConfig &config, bool isNetworkOk);
     void ProcessDownloadOver(int32_t ret, ModelDownloadInfo &modelInfo);
+    // Frees the download slot of a finished report and schedules the next task.
+    void FinishDownloadReport(const std::string &modelName);
     void ProcessDownloadCancel(const ModelDownloadInfo &modelInfo);
     // Settles the model of a cancelled download: the status goes back to READY while a
     // version is still installed, otherwise to UNDOWNLOADED, and the business is told
@@ -162,7 +164,9 @@ private:
     void ProcessDownloadFail(ModelDownloadInfo &modelInfo, int32_t &ret);
     void ProcessDownloadPause(ModelDownloadInfo &modelInfo);
     // Handles the pause the adapter reports; pauseErr is the reason it paused for.
-    void ProcessPauseReport(ModelDownloadInfo &modelInfo, const ModelConfig &downloadConfig, int32_t &ret,
+    // False when the business is not to be told, because the service already
+    // reported this very pause.
+    bool ProcessPauseReport(ModelDownloadInfo &modelInfo, const ModelConfig &downloadConfig, int32_t &ret,
         int32_t pauseErr);
     void ProcessPackageTransFail(ModelDownloadInfo &modelInfo, int32_t &ret);
     void ProcessUnknownStatus(int32_t infoStatus, int32_t &ret);
@@ -201,11 +205,12 @@ private:
     // WITHOUT mapMutex_ held: the notification runs the business callback chain,
     // which takes locks that holders of mapMutex_ must never wait for.
     void ReportNetworkPauses(const std::vector<NetworkPause> &pauses);
-    // Keeps a download that the adapter itself paused due to the network so it
-    // can be resumed once the network matches its config again. Returns the
-    // network error that forced the pause, or E_OK when the business paused the
-    // task itself or the network currently matches.
-    int32_t HandleNetworkPausedTask(const ModelConfig &config);
+    // Keeps a download that the adapter reports paused so it can be resumed once
+    // the network matches its config again. Returns the network error that forced
+    // the pause, or E_OK when the business paused the task itself or the network
+    // currently matches. pausedByService tells that the service had paused the
+    // task itself and already told the business, so the report is only confirmed.
+    int32_t HandleNetworkPausedTask(const ModelConfig &config, bool &pausedByService);
     // Caller must hold mapMutex_. Keeps the queue FIFO: a task already queued
     // keeps its original position and only its config is refreshed.
     void EnqueueTask(std::deque<std::pair<std::string, ModelConfig>> &queue, const ModelConfig &config);
@@ -231,6 +236,9 @@ private:
     // Models paused by an explicit business Pause() call; these must never be
     // auto-resumed by network/pending-queue flushes.
     std::set<std::string> userPausedModels_;
+    // Tasks the service paused itself for the network and reported; the pause
+    // report of the adapter for them is only confirmed. Guarded by mapMutex_.
+    std::set<std::string> networkPausedModels_;
     mutable std::mutex cbMutex_;
     mutable std::recursive_mutex mapMutex_;
     DownloadCallbackFunc downloadCallback_;

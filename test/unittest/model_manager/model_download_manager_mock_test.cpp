@@ -84,6 +84,13 @@ public:
 private:
     std::future<bool> result_;
 };
+
+// Calls HandleNetworkPausedTask for a pause the service did not ask for.
+int32_t HandleAdapterPause(ModelDownloadManager *manager, const ModelConfig &config)
+{
+    bool pausedByService = false;
+    return manager->HandleNetworkPausedTask(config, pausedByService);
+}
 }  // namespace
 using ::testing::Return;
 using ::testing::_;
@@ -1572,6 +1579,158 @@ HWTEST_F(ModelDownloadManagerMockTest, NotifyDownloadCallback_RunsCallbackWithou
 }
 
 // ---------------------------------------------------------------------------
+// One network loss, one notification. The pause the service asks for and
+// the pause the adapter reports are the same pause, whichever comes first.
+// ---------------------------------------------------------------------------
+
+/**
+ * @tc.name: NetworkPause_WifiOnly_ServiceFirst_ReportedOnce_001
+ * @tc.desc: a Wi-Fi-only task loses the network: the service pauses it and reports it
+ *           with the unmet Wi-Fi condition; the pause the adapter reports afterwards
+ *           only confirms it and is not reported again
+ * @tc.type: FUNC
+ */
+HWTEST_F(ModelDownloadManagerMockTest, NetworkPause_WifiOnly_ServiceFirst_ReportedOnce_001, TestSize.Level1)
+{
+    ModelConfig config = CreateTestConfig(TEST_MODEL_NAME, true, NetworkType::NETWORK_ONLY_WIFI);
+    manager_->activeDownloads_[config.modelName] = DownloadingTask{config, true};
+    std::vector<int32_t> callbackErrs;
+    manager_->downloadCallback_ = [&](int32_t err, ModelDownloadInfo &info) {
+        EXPECT_EQ(info.GetStatus(), ModelStatus::DOWNLOAD_PAUSED);
+        callbackErrs.push_back(err);
+        return static_cast<int32_t>(MMSError::E_OK);
+    };
+    EXPECT_CALL(downloadAdapterMock_, Pause(_))
+        .WillOnce(Return(static_cast<int32_t>(MMSError::E_OK)));
+    EXPECT_CALL(*timerMock_, StartTimer(_, _, _))
+        .WillRepeatedly(Return(static_cast<int32_t>(MMSError::E_OK)));
+
+    // The service learns of the network loss first.
+    manager_->ProcessNetworkDisConnected();
+    ASSERT_EQ(callbackErrs.size(), static_cast<size_t>(1));
+    EXPECT_EQ(callbackErrs[0], static_cast<int32_t>(MMSError::E_WLAN_UNAVAILABLE));
+
+    // Then the adapter reports the pause it was asked for.
+    EXPECT_CALL(*commonUtilsMock_, CheckNetworkState(_))
+        .WillRepeatedly(Return(static_cast<int32_t>(MMSError::E_WLAN_UNAVAILABLE)));
+    ModelUpdateCallbackInfo info;
+    info.pluginName = TEST_MODEL_NAME;
+    info.status = ModelUpgradeStatus::DOWNLOAD_PAUSE;
+    info.progress = 30;
+    manager_->DownloadCallback(info);
+
+    EXPECT_EQ(callbackErrs.size(), static_cast<size_t>(1));
+    // The report still ends the task's use of the download slot and keeps it for a resume.
+    EXPECT_TRUE(manager_->activeDownloads_.empty());
+    EXPECT_EQ(DequeCount(manager_->pendingDownloadQueue_, TEST_MODEL_NAME), 1);
+    RestoreNetworkMock();
+}
+
+/**
+ * @tc.name: NetworkPause_WifiOnly_AdapterFirst_ReportedOnce_002
+ * @tc.desc: the adapter reports the network pause before the service handles the network
+ *           event: the business is told once, and the network event adds nothing
+ * @tc.type: FUNC
+ */
+HWTEST_F(ModelDownloadManagerMockTest, NetworkPause_WifiOnly_AdapterFirst_ReportedOnce_002, TestSize.Level1)
+{
+    ModelConfig config = CreateTestConfig(TEST_MODEL_NAME, true, NetworkType::NETWORK_ONLY_WIFI);
+    manager_->activeDownloads_[config.modelName] = DownloadingTask{config, true};
+    std::vector<int32_t> callbackErrs;
+    manager_->downloadCallback_ = [&](int32_t err, ModelDownloadInfo &) {
+        callbackErrs.push_back(err);
+        return static_cast<int32_t>(MMSError::E_OK);
+    };
+    EXPECT_CALL(*commonUtilsMock_, CheckNetworkState(_))
+        .WillRepeatedly(Return(static_cast<int32_t>(MMSError::E_WLAN_UNAVAILABLE)));
+    EXPECT_CALL(*timerMock_, StartTimer(_, _, _))
+        .WillRepeatedly(Return(static_cast<int32_t>(MMSError::E_OK)));
+
+    ModelUpdateCallbackInfo info;
+    info.pluginName = TEST_MODEL_NAME;
+    info.status = ModelUpgradeStatus::DOWNLOAD_PAUSE;
+    manager_->DownloadCallback(info);
+    ASSERT_EQ(callbackErrs.size(), static_cast<size_t>(1));
+    EXPECT_EQ(callbackErrs[0], static_cast<int32_t>(MMSError::E_WLAN_UNAVAILABLE));
+
+    // The network event of the service arrives afterwards.
+    EXPECT_CALL(downloadAdapterMock_, Pause(_)).Times(0);
+    manager_->ProcessNetworkDisConnected();
+    EXPECT_EQ(callbackErrs.size(), static_cast<size_t>(1));
+    RestoreNetworkMock();
+}
+
+/**
+ * @tc.name: NetworkPause_CellularModel_NoNetwork_ReportedOnce_003
+ * @tc.desc: a task allowed over Wi-Fi and cellular loses every network: it is reported
+ *           once, with the network-unavailable condition
+ * @tc.type: FUNC
+ */
+HWTEST_F(ModelDownloadManagerMockTest, NetworkPause_CellularModel_NoNetwork_ReportedOnce_003, TestSize.Level1)
+{
+    ModelConfig config = CreateTestConfig(TEST_MODEL_NAME, true, NetworkType::NETWORK_WIFI_AND_CELLULAR);
+    manager_->activeDownloads_[config.modelName] = DownloadingTask{config, true};
+    std::vector<int32_t> callbackErrs;
+    manager_->downloadCallback_ = [&](int32_t err, ModelDownloadInfo &) {
+        callbackErrs.push_back(err);
+        return static_cast<int32_t>(MMSError::E_OK);
+    };
+    EXPECT_CALL(downloadAdapterMock_, Pause(_))
+        .WillOnce(Return(static_cast<int32_t>(MMSError::E_OK)));
+    EXPECT_CALL(*timerMock_, StartTimer(_, _, _))
+        .WillRepeatedly(Return(static_cast<int32_t>(MMSError::E_OK)));
+
+    manager_->ProcessNetworkDisConnected();
+    ASSERT_EQ(callbackErrs.size(), static_cast<size_t>(1));
+    EXPECT_EQ(callbackErrs[0], static_cast<int32_t>(MMSError::E_NETWORK_UNAVAILABLE));
+
+    EXPECT_CALL(*commonUtilsMock_, CheckNetworkState(_))
+        .WillRepeatedly(Return(static_cast<int32_t>(MMSError::E_NETWORK_UNAVAILABLE)));
+    ModelUpdateCallbackInfo info;
+    info.pluginName = TEST_MODEL_NAME;
+    info.status = ModelUpgradeStatus::DOWNLOAD_PAUSE;
+    manager_->DownloadCallback(info);
+    EXPECT_EQ(callbackErrs.size(), static_cast<size_t>(1));
+    RestoreNetworkMock();
+}
+
+/**
+ * @tc.name: AuthPause_AdapterReport_NotReportedAgain_004
+ * @tc.desc: a task the service paused because the active user lost the cellular
+ *           authorization is reported once; the pause the adapter reports afterwards is
+ *           not reported again
+ * @tc.type: FUNC
+ */
+HWTEST_F(ModelDownloadManagerMockTest, AuthPause_AdapterReport_NotReportedAgain_004, TestSize.Level1)
+{
+    ModelConfig config = CreateTestConfig(TEST_MODEL_NAME, true, NetworkType::NETWORK_WIFI_AND_CELLULAR);
+    manager_->activeDownloads_[config.modelName] = DownloadingTask{config, true};
+    manager_->authCheckFunc_ = [](const std::string &) { return false; };
+    std::vector<int32_t> callbackErrs;
+    manager_->downloadCallback_ = [&](int32_t err, ModelDownloadInfo &) {
+        callbackErrs.push_back(err);
+        return static_cast<int32_t>(MMSError::E_OK);
+    };
+    EXPECT_CALL(downloadAdapterMock_, Pause(_))
+        .WillOnce(Return(static_cast<int32_t>(MMSError::E_OK)));
+    EXPECT_CALL(*commonUtilsMock_, CheckNetworkState(_))
+        .WillRepeatedly(Return(static_cast<int32_t>(MMSError::E_OK)));
+    EXPECT_CALL(*timerMock_, StartTimer(_, _, _))
+        .WillRepeatedly(Return(static_cast<int32_t>(MMSError::E_OK)));
+
+    manager_->PauseCellularDownloadIfUnauthorized(config, 20);
+    ASSERT_EQ(callbackErrs.size(), static_cast<size_t>(1));
+    EXPECT_EQ(callbackErrs[0], static_cast<int32_t>(MMSError::MANAGE_E_USER_SWITCH_PAUSED));
+
+    ModelUpdateCallbackInfo info;
+    info.pluginName = TEST_MODEL_NAME;
+    info.status = ModelUpgradeStatus::DOWNLOAD_PAUSE;
+    manager_->DownloadCallback(info);
+    EXPECT_EQ(callbackErrs.size(), static_cast<size_t>(1));
+    EXPECT_TRUE(manager_->activeDownloads_.empty());
+}
+
+// ---------------------------------------------------------------------------
 // A report for a model that owns no task any more (e.g. the queues were lost
 // with a service restart) is dropped, except for the cancel result, which
 // still settles the model.
@@ -2149,7 +2308,9 @@ HWTEST_F(ModelDownloadManagerMockTest, HandleNetworkPausedTask_EmptyName_001, Te
 {
     ModelConfig config;
     config.modelName = "";
-    manager_->HandleNetworkPausedTask(config);
+    bool pausedByService = true;
+    manager_->HandleNetworkPausedTask(config, pausedByService);
+    EXPECT_FALSE(pausedByService);
     EXPECT_TRUE(manager_->pendingDownloadQueue_.empty());
 }
 
@@ -2162,7 +2323,7 @@ HWTEST_F(ModelDownloadManagerMockTest, HandleNetworkPausedTask_UserPaused_001, T
 {
     ModelConfig config = CreateTestConfig();
     manager_->userPausedModels_.insert(TEST_MODEL_NAME);
-    manager_->HandleNetworkPausedTask(config);
+    HandleAdapterPause(manager_, config);
     EXPECT_TRUE(manager_->pendingDownloadQueue_.empty());
 }
 
@@ -2176,7 +2337,7 @@ HWTEST_F(ModelDownloadManagerMockTest, HandleNetworkPausedTask_NetworkOk_001, Te
     ModelConfig config = CreateTestConfig();
     EXPECT_CALL(*commonUtilsMock_, CheckNetworkState(_))
         .WillRepeatedly(Return(static_cast<int32_t>(MMSError::E_OK)));
-    manager_->HandleNetworkPausedTask(config);
+    HandleAdapterPause(manager_, config);
     EXPECT_TRUE(manager_->pendingDownloadQueue_.empty());
 }
 
@@ -2190,7 +2351,7 @@ HWTEST_F(ModelDownloadManagerMockTest, HandleNetworkPausedTask_KeepForResume_001
     ModelConfig config = CreateTestConfig();
     EXPECT_CALL(*commonUtilsMock_, CheckNetworkState(_))
         .WillRepeatedly(Return(static_cast<int32_t>(MMSError::E_WLAN_UNAVAILABLE)));
-    manager_->HandleNetworkPausedTask(config);
+    HandleAdapterPause(manager_, config);
     EXPECT_EQ(DequeCount(manager_->pendingDownloadQueue_, TEST_MODEL_NAME), 1);
 }
 
@@ -2374,8 +2535,9 @@ HWTEST_F(ModelDownloadManagerMockTest, ProcessNetworkDisConnected_TransferNotAct
 
 /**
  * @tc.name: ProcessNetworkDisConnected_ReportsPauseReason_001
- * @tc.desc: a transfer paused because the network is lost is reported to the business as
- *           DOWNLOAD_PAUSED carrying E_NETWORK_UNAVAILABLE, so the pause reason is observable
+ * @tc.desc: a Wi-Fi-only transfer paused because the network is lost is reported to the business
+ *           as DOWNLOAD_PAUSED carrying the unmet Wi-Fi condition E_WLAN_UNAVAILABLE, so the
+ *           pause reason is observable
  * @tc.type: FUNC
  */
 HWTEST_F(ModelDownloadManagerMockTest, ProcessNetworkDisConnected_ReportsPauseReason_001, TestSize.Level1)
@@ -2399,7 +2561,7 @@ HWTEST_F(ModelDownloadManagerMockTest, ProcessNetworkDisConnected_ReportsPauseRe
 
     EXPECT_EQ(cbCount, 1);
     EXPECT_EQ(cbStatus, ModelStatus::DOWNLOAD_PAUSED);
-    EXPECT_EQ(cbErr, static_cast<int32_t>(MMSError::E_NETWORK_UNAVAILABLE));
+    EXPECT_EQ(cbErr, static_cast<int32_t>(MMSError::E_WLAN_UNAVAILABLE));
     EXPECT_EQ(DequeCount(manager_->pendingDownloadQueue_, config.modelName), 1);
 }
 
@@ -2429,7 +2591,7 @@ HWTEST_F(ModelDownloadManagerMockTest, ProcessNetworkDisConnected_PauseRejected_
     manager_->ProcessNetworkDisConnected();
 
     EXPECT_EQ(cbCount, 1);
-    EXPECT_EQ(cbErr, static_cast<int32_t>(MMSError::E_NETWORK_UNAVAILABLE));
+    EXPECT_EQ(cbErr, static_cast<int32_t>(MMSError::E_WLAN_UNAVAILABLE));
     EXPECT_EQ(manager_->activeDownloads_.count(config.modelName), 0u);
     EXPECT_EQ(DequeCount(manager_->pendingDownloadQueue_, config.modelName), 1);
 }
@@ -3884,7 +4046,7 @@ HWTEST_F(ModelDownloadManagerMockTest, PauseCellularDownloadIfUnauthorized_Autho
 HWTEST_F(ModelDownloadManagerMockTest, HandleNetworkPausedTask_EmptyName_311, TestSize.Level1)
 {
     ModelConfig config = CreateTestConfig("");
-    manager_->HandleNetworkPausedTask(config);
+    HandleAdapterPause(manager_, config);
     EXPECT_TRUE(manager_->pendingDownloadQueue_.empty());
 }
 
@@ -3897,7 +4059,7 @@ HWTEST_F(ModelDownloadManagerMockTest, HandleNetworkPausedTask_UserPaused_312, T
 {
     ModelConfig config = CreateTestConfig("r3_userpaused");
     manager_->userPausedModels_.insert(config.modelName);
-    manager_->HandleNetworkPausedTask(config);
+    HandleAdapterPause(manager_, config);
     EXPECT_TRUE(manager_->pendingDownloadQueue_.empty());
 }
 
@@ -3911,7 +4073,7 @@ HWTEST_F(ModelDownloadManagerMockTest, HandleNetworkPausedTask_NetworkOk_313, Te
     ModelConfig config = CreateTestConfig("r3_netok");
     EXPECT_CALL(*commonUtilsMock_, CheckNetworkState(_))
         .WillRepeatedly(Return(static_cast<int32_t>(MMSError::E_OK)));
-    manager_->HandleNetworkPausedTask(config);
+    HandleAdapterPause(manager_, config);
     EXPECT_TRUE(manager_->pendingDownloadQueue_.empty());
 }
 
@@ -3925,7 +4087,7 @@ HWTEST_F(ModelDownloadManagerMockTest, HandleNetworkPausedTask_Enqueue_314, Test
     ModelConfig config = CreateTestConfig("r3_netbad");
     EXPECT_CALL(*commonUtilsMock_, CheckNetworkState(_))
         .WillRepeatedly(Return(static_cast<int32_t>(MMSError::E_WLAN_UNAVAILABLE)));
-    manager_->HandleNetworkPausedTask(config);
+    HandleAdapterPause(manager_, config);
     EXPECT_EQ(DequeCount(manager_->pendingDownloadQueue_, config.modelName), 1u);
 }
 
