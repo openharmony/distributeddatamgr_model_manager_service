@@ -75,6 +75,8 @@
 | `Resume(const ModelDownloadInfo &info)` | `info.name` | 恢复已暂停的下载，同样只需 `name`。 |
 | `Cancel(const ModelDownloadInfo &info)` | `info.name` | 取消下载并清理该任务的暂存文件。 |
 | `GetInstallInfo(const std::string &modelName, ModelDownloadInfo &info)` | `modelName`（独立字符串参数） | `info` 为出参，服务端回填已安装版本 `version`、状态 `status`、安装路径 `path`等。 |
+| `GetModelList(std::vector<ModelDownloadInfo> &infos)` | — | `infos` 为出参列表，服务端按 OTA 下载交付（updateType 为 `PLUGIN`）模型逐个回填。不包含云 ROM、HTTPS 与 ROM 预置模型；未下载模型以状态 `UNDOWNLOADED`、`modelSize` 为 0 返回。 |
+| `CleanModel(const ModelDownloadInfo &info)` | `info.name` | 删除整个 `models/<modelName>/` 目录（含残留版本目录）、移除 OTA 配置条目、清除安装大小/安装版本记录并将状态收敛为 `UNDOWNLOADED`。模型目录被已加载的运行态持锁时拒绝清理（`E_MODEL_IN_USE`）。 |
 | `RegisterStatusCallback(const ModelDownloadInfo &info, const sptr<IModelStatusCallback> &statusCallback)` | `info.name`、`statusCallback`（非空） | 注册后，该模型的下载/安装状态变更会回调 `statusCallback`。 |
 | `UnregisterStatusCallback(const ModelDownloadInfo &info)` | `info.name` | 移除该模型在当前调用方名下注册的状态回调。 |
 
@@ -158,7 +160,10 @@ import { modelManager } from '@kit.ModelManagerSystemKit';
 
 | 权限 | 关联接口 |
 |---|---|
-| `ohos.permission.AUTH_MODEL_DOWNLOAD` | `downloadModel`、`checkModelUpdate`、`pauseDownload`、`resumeDownload`、`cancelDownload`、`getInstallModelInfo`、`onModelStatusChange`、`offModelStatusChange`、`reportModelUsage`、`downloadWithAuthorization` |
+| `ohos.permission.AUTH_MODEL_DOWNLOAD` | `getModelList`、`downloadModel`、`checkModelUpdate`、`pauseDownload`、`resumeDownload`、`cancelDownload`、`getInstallModelInfo`、`onModelStatusChange`、`offModelStatusChange`、`reportModelUsage`、`downloadWithAuthorization` |
+| `ohos.permission.DELETE_MODEL_FILE` | `cleanModel` |
+
+> 原生侧（`MMSClient`）的 `GetModelList` 及下载/查询类接口同时接受 `ohos.permission.AUTH_MODEL_DOWNLOAD` 或历史 `ohos.permission.DCAS_OTA_PERMISSION`；`CleanModel` 仅接受 `ohos.permission.DELETE_MODEL_FILE`。
 
 
 ### 示例

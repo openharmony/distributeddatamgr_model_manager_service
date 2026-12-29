@@ -38,7 +38,7 @@ namespace {
 enum class AsyncOp {
     CHECK_UPDATE,
     GET_INSTALL_INFO,
-    GET_MODEL_INFOS,
+    GET_MODEL_LIST,
     CLEAN_MODEL,
     DOWNLOAD,
     DOWNLOAD_BY_AUTH,
@@ -146,8 +146,8 @@ void ExecuteAsyncOp(napi_env env, void *data)
         case AsyncOp::GET_INSTALL_INFO:
             ctx->err = MMSClient::GetInstance().GetInstallInfo(ctx->info.GetName(), ctx->info);
             break;
-        case AsyncOp::GET_MODEL_INFOS:
-            ctx->err = MMSClient::GetInstance().GetModelInfos(ctx->infos);
+        case AsyncOp::GET_MODEL_LIST:
+            ctx->err = MMSClient::GetInstance().GetModelList(ctx->infos);
             break;
         case AsyncOp::CLEAN_MODEL:
             ctx->err = MMSClient::GetInstance().CleanModel(ctx->info);
@@ -198,7 +198,7 @@ void OnAsyncWorkDone(napi_env env, napi_status status, void *data)
         napi_get_boolean(env, ctx->isUpdateAvailable, &result);
     } else if (ctx->op == AsyncOp::GET_INSTALL_INFO) {
         result = ConvertModelStatusInfo2Js(env, ctx->info, static_cast<int32_t>(MMSError::E_OK));
-    } else if (ctx->op == AsyncOp::GET_MODEL_INFOS) {
+    } else if (ctx->op == AsyncOp::GET_MODEL_LIST) {
         result = ConvertModelStatusInfoList2Js(env, ctx->infos);
     } else {
         napi_get_undefined(env, &result);
@@ -228,7 +228,7 @@ napi_value StartAsyncWork(napi_env env, AsyncContext *context, const std::string
 // checkModelUpdate(modelInfo: ModelInfo): Promise<boolean>
 napi_value CheckModelUpdate(napi_env env, napi_callback_info info)
 {
-    if (!CheckEntryConditions(env, PERMISSION_MMS_OTA)) {
+    if (!CheckEntryConditions(env, PERMISSION_MMS_AUTH_MODEL)) {
         return nullptr;
     }
     AsyncContext *context = new (std::nothrow) AsyncContext();
@@ -249,7 +249,7 @@ napi_value CheckModelUpdate(napi_env env, napi_callback_info info)
 // getInstallModelInfo(modelName: string): Promise<ModelStatusInfo>
 napi_value GetInstallModelInfo(napi_env env, napi_callback_info info)
 {
-    if (!CheckEntryConditions(env, PERMISSION_MMS_OTA)) {
+    if (!CheckEntryConditions(env, PERMISSION_MMS_AUTH_MODEL)) {
         return nullptr;
     }
     std::string modelName;
@@ -268,8 +268,8 @@ napi_value GetInstallModelInfo(napi_env env, napi_callback_info info)
     return StartAsyncWork(env, context, "getInstallModelInfo");
 }
 
-// getModelInfos(): Promise<ModelStatusInfo[]>
-napi_value GetModelInfos(napi_env env, napi_callback_info info)
+// getModelList(): Promise<ModelStatusInfo[]>
+napi_value GetModelList(napi_env env, napi_callback_info info)
 {
     (void)info;
     if (!CheckEntryConditions(env, PERMISSION_MMS_AUTH_MODEL)) {
@@ -282,8 +282,8 @@ napi_value GetModelInfos(napi_env env, napi_callback_info info)
         return nullptr;
     }
     context->env = env;
-    context->op = AsyncOp::GET_MODEL_INFOS;
-    return StartAsyncWork(env, context, "getModelInfos");
+    context->op = AsyncOp::GET_MODEL_LIST;
+    return StartAsyncWork(env, context, "getModelList");
 }
 
 // cleanModel(modelInfo: ModelInfo): Promise<void>
@@ -310,7 +310,7 @@ napi_value CleanModel(napi_env env, napi_callback_info info)
 // downloadModel(modelInfo: ModelInfo): Promise<void>
 napi_value DownloadModel(napi_env env, napi_callback_info info)
 {
-    if (!CheckEntryConditions(env, PERMISSION_MMS_OTA)) {
+    if (!CheckEntryConditions(env, PERMISSION_MMS_AUTH_MODEL)) {
         return nullptr;
     }
     size_t argc = 1;
@@ -374,7 +374,7 @@ napi_value DownloadWithAuthorization(napi_env env, napi_callback_info info)
 // pauseDownload(modelInfo: ModelInfo): Promise<void>
 napi_value PauseDownload(napi_env env, napi_callback_info info)
 {
-    if (!CheckEntryConditions(env, PERMISSION_MMS_OTA)) {
+    if (!CheckEntryConditions(env, PERMISSION_MMS_AUTH_MODEL)) {
         return nullptr;
     }
     AsyncContext *context = new (std::nothrow) AsyncContext();
@@ -395,7 +395,7 @@ napi_value PauseDownload(napi_env env, napi_callback_info info)
 // resumeDownload(modelInfo: ModelInfo): Promise<void>
 napi_value ResumeDownload(napi_env env, napi_callback_info info)
 {
-    if (!CheckEntryConditions(env, PERMISSION_MMS_OTA)) {
+    if (!CheckEntryConditions(env, PERMISSION_MMS_AUTH_MODEL)) {
         return nullptr;
     }
     AsyncContext *context = new (std::nothrow) AsyncContext();
@@ -416,7 +416,7 @@ napi_value ResumeDownload(napi_env env, napi_callback_info info)
 // cancelDownload(modelInfo: ModelInfo): Promise<void>
 napi_value CancelDownload(napi_env env, napi_callback_info info)
 {
-    if (!CheckEntryConditions(env, PERMISSION_MMS_OTA)) {
+    if (!CheckEntryConditions(env, PERMISSION_MMS_AUTH_MODEL)) {
         return nullptr;
     }
     AsyncContext *context = new (std::nothrow) AsyncContext();
@@ -437,7 +437,7 @@ napi_value CancelDownload(napi_env env, napi_callback_info info)
 // reportModelUsage(modelName: string): Promise<void>
 napi_value ReportModelUsage(napi_env env, napi_callback_info info)
 {
-    if (!CheckEntryConditions(env, PERMISSION_MMS_OTA)) {
+    if (!CheckEntryConditions(env, PERMISSION_MMS_AUTH_MODEL)) {
         return nullptr;
     }
     std::string modelName;
@@ -459,7 +459,7 @@ napi_value ReportModelUsage(napi_env env, napi_callback_info info)
 // onModelStatusChange(modelName: string, callback: Callback<ModelStatusInfo>): void
 napi_value OnModelStatusChange(napi_env env, napi_callback_info info)
 {
-    if (!CheckEntryConditions(env, PERMISSION_MMS_OTA)) {
+    if (!CheckEntryConditions(env, PERMISSION_MMS_AUTH_MODEL)) {
         return nullptr;
     }
     size_t argc = 2;
@@ -488,7 +488,7 @@ napi_value OnModelStatusChange(napi_env env, napi_callback_info info)
 // offModelStatusChange(modelName?: string, callback?: Callback<ModelStatusInfo>): void
 napi_value OffModelStatusChange(napi_env env, napi_callback_info info)
 {
-    if (!CheckEntryConditions(env, PERMISSION_MMS_OTA)) {
+    if (!CheckEntryConditions(env, PERMISSION_MMS_AUTH_MODEL)) {
         return nullptr;
     }
     size_t argc = 2;
@@ -541,7 +541,7 @@ napi_value Init(napi_env env, napi_value exports)
     napi_property_descriptor properties[] = {
         DECLARE_NAPI_FUNCTION("checkModelUpdate", CheckModelUpdate),
         DECLARE_NAPI_FUNCTION("getInstallModelInfo", GetInstallModelInfo),
-        DECLARE_NAPI_FUNCTION("getModelInfos", GetModelInfos),
+        DECLARE_NAPI_FUNCTION("getModelList", GetModelList),
         DECLARE_NAPI_FUNCTION("cleanModel", CleanModel),
         DECLARE_NAPI_FUNCTION("downloadModel", DownloadModel),
         DECLARE_NAPI_FUNCTION("downloadWithAuthorization", DownloadWithAuthorization),

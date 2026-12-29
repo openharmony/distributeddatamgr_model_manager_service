@@ -1251,6 +1251,7 @@ ohos_unittest("MmsModelAgingManagerTest") {
     "${mms_frameworks_native_path}/model_utils/src/preference_manager.cpp",
     "${mms_frameworks_native_path}/model_telemetry_manager/src/model_telemetry_manager.cpp",
     "${mms_frameworks_native_path}/model_telemetry_manager/src/telemetry_cache_store.cpp",
+    "${mms_frameworks_native_path}/model_telemetry_manager/src/model_install_size_store.cpp",
     "${mms_utils_path}/src/file_utils.cpp",
   ]
   include_dirs = [
@@ -1612,7 +1613,7 @@ ohos_unittest("MmsFileManagerStaleRecordTest") {
   ]
 }
 
-# 端侧模型主动清理（cleanModel）与全量安装信息查询（getModelInfos）行为用例：
+# 端侧模型主动清理（cleanModel）与全量安装信息查询（getModelList）行为用例：
 # 真实文件系统 + 真实 ModelConfigManager/ModelStatusManager/ModelInstallSizeStore，
 # 仅 download/auth 打桩。
 ohos_unittest("ModelFileManagerCleanTest") {

@@ -46,8 +46,23 @@
             ],
             "when": "inuse"
           }
+        },
+        {
+          "name": "ohos.permission.DELETE_MODEL_FILE",
+          "reason": "",
+          "usedScene": {
+            "ability": [
+              ".MainAbility"
+            ],
+            "when": "inuse"
+          }
         }
       ],
+      "testRunner": {
+        "name": "OpenHarmonyTestRunner",
+        "srcPath": "testrunner/OpenHarmonyTestRunner",
+        "srcLanguage": "js"
+      },
       "abilities": [
         {
           "visible": true,

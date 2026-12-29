@@ -37,7 +37,7 @@ ErrCode ModelManagerServiceProxy::GetInstallInfo(const std::string &modelName, M
     return ERR_OK;
 }
 
-ErrCode ModelManagerServiceProxy::GetModelInfos(std::vector<ModelDownloadInfo> &modelInfos)
+ErrCode ModelManagerServiceProxy::GetModelList(std::vector<ModelDownloadInfo> &modelInfos)
 {
     (void)modelInfos;
     return ERR_OK;

@@ -13,7 +13,7 @@
  * limitations under the License.
  */
 
-#define private public
+#define private public  // NOLINT
 #include <fstream>
 #include <string>
 #include <vector>
@@ -37,8 +37,9 @@ namespace ModelManagerService {
 
 constexpr const char* MMS_MODEL_ROOT = "/data/service/el1/public/dcas_service/models/";
 constexpr const char* CLEAN_TEST_VERSION = "1110001000";
+constexpr int CLEAN_TEST_DIR_PERMISSION = 0700;
 
-// CleanModel / GetModelInfos behaviour tests (SR20261008072054). Real filesystem
+// CleanModel / GetModelList behaviour tests (SR20261008072054). Real filesystem
 // with the real ModelConfigManager/ModelStatusManager/ModelInstallSizeStore so
 // the delete -> config/status convergence path is exercised end to end.
 class ModelFileManagerCleanTest : public ::testing::Test {
@@ -77,7 +78,7 @@ protected:
     {
         std::string versionDir = std::string(MMS_MODEL_ROOT) + name + "/" + CLEAN_TEST_VERSION;
         FileUtils::DeleteDir(std::string(MMS_MODEL_ROOT) + name);
-        FileUtils::CreateDirectory(versionDir, 0700);
+        FileUtils::CreateDirectory(versionDir, CLEAN_TEST_DIR_PERMISSION);
         createdModelDirs_.push_back(std::string(MMS_MODEL_ROOT) + name);
     }
 
@@ -267,12 +268,12 @@ HWTEST_F(ModelFileManagerCleanTest, CleanUnknownModelRejected001, TestSize.Level
 }
 
 /**
- * @tc.name: GetModelInfosOnlyPlugin001
- * @tc.desc: GetModelInfos returns only OTA PLUGIN models, excluding HTTPS, CLOUD_ROM
+ * @tc.name: GetModelListOnlyPlugin001
+ * @tc.desc: GetModelList returns only OTA PLUGIN models, excluding HTTPS, CLOUD_ROM
  *           and romInstall records, and reports modelId/modelSize (AC-3.1)
  * @tc.type: FUNC
  */
-HWTEST_F(ModelFileManagerCleanTest, GetModelInfosOnlyPlugin001, TestSize.Level1)
+HWTEST_F(ModelFileManagerCleanTest, GetModelListOnlyPlugin001, TestSize.Level1)
 {
     ModelConfig pluginConfig = MakeConfig("infos_plugin_model");
     SeedOtaRecord(pluginConfig);
@@ -287,7 +288,7 @@ HWTEST_F(ModelFileManagerCleanTest, GetModelInfosOnlyPlugin001, TestSize.Level1)
     SeedOtaRecord(MakeConfig("infos_rom_model", UpdateType::PLUGIN, true));
 
     std::vector<ModelDownloadInfo> infos;
-    ASSERT_EQ(ModelFileManager::GetInstance().GetModelInfos(infos), static_cast<int32_t>(MMSError::E_OK));
+    ASSERT_EQ(ModelFileManager::GetInstance().GetModelList(infos), static_cast<int32_t>(MMSError::E_OK));
 
     const ModelDownloadInfo *found = nullptr;
     for (const auto &info : infos) {
@@ -302,6 +303,68 @@ HWTEST_F(ModelFileManagerCleanTest, GetModelInfosOnlyPlugin001, TestSize.Level1)
     ASSERT_NE(found, nullptr);
     EXPECT_EQ(found->GetModelId(), pluginConfig.modelId);
     EXPECT_GT(found->GetModelSize(), 0U);
+}
+
+/**
+ * @tc.name: GetModelListUndownloadSizeZero001
+ * @tc.desc: UNDOWNLOADED models are reported with modelSize 0 even when a stale
+ *           install-size record is still present in the store (AC-3.1)
+ * @tc.type: FUNC
+ */
+HWTEST_F(ModelFileManagerCleanTest, GetModelListUndownloadSizeZero001, TestSize.Level1)
+{
+    ModelConfig config = MakeConfig("infos_undownload_model");
+    SeedOtaRecord(config);
+    // No model directory is created: the model has never been downloaded.
+    // Seed a stale size record as if a previous install/clean left a residue.
+    ASSERT_EQ(ModelInstallSizeStore::GetInstance().SetInstallSize(config.modelName, 4096),
+        static_cast<int32_t>(MMSError::E_OK));
+    ASSERT_EQ(ModelStatusManager::GetInstance().SetModelStatus(config.modelName, ModelStatus::UNDOWNLOADED),
+        static_cast<int32_t>(MMSError::E_OK));
+
+    std::vector<ModelDownloadInfo> infos;
+    ASSERT_EQ(ModelFileManager::GetInstance().GetModelList(infos), static_cast<int32_t>(MMSError::E_OK));
+
+    const ModelDownloadInfo *found = nullptr;
+    for (const auto &info : infos) {
+        if (info.GetName() == config.modelName) {
+            found = &info;
+        }
+    }
+    ASSERT_NE(found, nullptr);
+    // 未下载模型即使存储里残留旧值也必须上报 0
+    EXPECT_EQ(found->GetStatus(), ModelStatus::UNDOWNLOADED);
+    EXPECT_EQ(found->GetModelSize(), 0U);
+}
+
+/**
+ * @tc.name: CleanReclaimsResidualVersionDirs001
+ * @tc.desc: CleanModel removes the whole models/<modelName>/ root, reclaiming
+ *           residual version directories left by interrupted installs (AC-2.1)
+ * @tc.type: FUNC
+ */
+HWTEST_F(ModelFileManagerCleanTest, CleanReclaimsResidualVersionDirs001, TestSize.Level1)
+{
+    ModelConfig config = MakeConfig("clean_residual_model");
+    SeedOtaRecord(config);
+    MakeModelDirTree(config.modelName);
+    // A residual version directory not referenced by the config (for example from
+    // an interrupted install) must also be reclaimed by the root deletion.
+    std::string residualDir = std::string(MMS_MODEL_ROOT) + config.modelName + "/9999999999";
+    ASSERT_TRUE(FileUtils::CreateDirectory(residualDir, CLEAN_TEST_DIR_PERMISSION));
+    ASSERT_TRUE(TouchFile(InstallDirOf(config) + "/file1.bin"));
+    ASSERT_EQ(ModelStatusManager::GetInstance().SetModelStatus(config.modelName, ModelStatus::READY),
+        static_cast<int32_t>(MMSError::E_OK));
+
+    ModelDownloadInfo info(config.modelName);
+    EXPECT_EQ(ModelFileManager::GetInstance().CleanModel(info), static_cast<int32_t>(MMSError::E_OK));
+
+    // The whole model root must be gone, including the residual version dir.
+    EXPECT_FALSE(FileUtils::IsExistPath(InstallDirOf(config)));
+    EXPECT_FALSE(FileUtils::IsExistPath(residualDir));
+    EXPECT_FALSE(FileUtils::IsExistPath(std::string(MMS_MODEL_ROOT) + config.modelName));
+    EXPECT_EQ(OtaRecordCount(config.modelName), 0U);
+    EXPECT_EQ(ModelStatusManager::GetInstance().GetModelStatus(config.modelName), ModelStatus::UNDOWNLOADED);
 }
 
 }  // namespace ModelManagerService

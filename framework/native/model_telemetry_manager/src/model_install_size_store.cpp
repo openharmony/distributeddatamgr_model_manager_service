@@ -118,12 +118,18 @@ int32_t ModelInstallSizeStore::RemoveInstallSize(const std::string &modelName)
         MMS_LOGE("RemoveInstallSize failed: modelName is empty.");
         return static_cast<int32_t>(MMSError::E_INVALID_PARAM);
     }
-    cache_.erase(modelName);
+    // 先持久化删除并 FlushSync，两者都成功后才清除内存缓存：删除失败时缓存与存储保持一致，
+    // 避免“存储已删但缓存残留旧值”导致查询路径继续返回已失效的大小
     int32_t ret = store_->Delete(modelName);
     if (ret != static_cast<int32_t>(MMSError::E_OK)) {
         return ret;
     }
-    return store_->FlushSync();
+    ret = store_->FlushSync();
+    if (ret != static_cast<int32_t>(MMSError::E_OK)) {
+        return ret;
+    }
+    cache_.erase(modelName);
+    return static_cast<int32_t>(MMSError::E_OK);
 }
 
 }  // namespace ModelManagerService

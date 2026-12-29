@@ -22,13 +22,16 @@
 #include <new>
 
 #include "mms_logger.h"
+#include "model_dir_lock_protocol.h"
 
 namespace OHOS {
 namespace ModelManagerService {
 
 namespace {
-constexpr const char* LOCK_FILE_NAME = ".lock";
-constexpr mode_t LOCK_FILE_PERMISSION = 0644;
+// 锁文件名与权限来自共享协议头 model_dir_lock_protocol.h（本仓库与运行态仓库共用），
+// 不得在本仓库单独修改
+constexpr const char *LOCK_FILE_NAME = MODEL_DIR_LOCK_FILE_NAME;
+constexpr mode_t LOCK_FILE_PERMISSION = MODEL_DIR_LOCK_FILE_PERMISSION;
 }  // namespace
 
 int32_t ModelLockGuard::CreateLockFile(const std::string &modelDir)

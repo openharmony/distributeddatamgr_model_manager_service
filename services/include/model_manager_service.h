@@ -46,7 +46,7 @@ public:
                                                 const sptr<IModelStatusCallback> &statusCallback) override;
     virtual int32_t UnregisterStatusCallback(const ModelDownloadInfo &info) override;
     virtual int32_t GetInstallInfo(const std::string &modelName, ModelDownloadInfo &modelInfo) override;
-    virtual int32_t GetModelInfos(std::vector<ModelDownloadInfo> &modelInfos) override;
+    virtual int32_t GetModelList(std::vector<ModelDownloadInfo> &modelInfos) override;
     virtual int32_t CleanModel(const ModelDownloadInfo &modelInfo) override;
     virtual int32_t Download(const ModelDownloadInfo &info) override;
     virtual int32_t DownloadByCaller(const ModelDownloadInfo &info, int32_t callerPid,

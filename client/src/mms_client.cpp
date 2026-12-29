@@ -141,15 +141,15 @@ int32_t MMSClient::GetInstallInfo(const std::string &modelName, ModelDownloadInf
     return static_cast<int32_t>(MMSError::E_OK);
 }
 
-int32_t MMSClient::GetModelInfos(std::vector<ModelDownloadInfo> &infos)
+int32_t MMSClient::GetModelList(std::vector<ModelDownloadInfo> &infos)
 {
     auto proxy = MMSManager::GetInstance().GetMMSProxy();
     MMS_CHECK_NULL_RETURN(proxy, static_cast<int32_t>(MMSError::E_NULL_POINTER));
 
     infos.clear();
-    int32_t ret = proxy->GetModelInfos(infos);
+    int32_t ret = proxy->GetModelList(infos);
     MMS_CHECK_RETURN_LOGE(ret == static_cast<int32_t>(MMSError::E_OK), ret,
-        "GetModelInfos failed, ret=%{public}d", ret);
+        "GetModelList failed, ret=%{public}d", ret);
     return static_cast<int32_t>(MMSError::E_OK);
 }
 

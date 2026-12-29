@@ -320,7 +320,7 @@ int32_t ModelFileManager::DownLoadCallback(int32_t errCode, ModelDownloadInfo &i
             return ret;
         }
         // The model is READY and its install config is flushed: record the
-        // installed size served by getModelInfos (no disk scan at query time).
+        // installed size served by getModelList (no disk scan at query time).
         RecordInstallSize(info);
         // Download/install success counts as one usage: refresh the last-used
         // time so the aging scan starts a fresh agingDays countdown (BR-7).
@@ -554,6 +554,10 @@ int32_t ModelFileManager::Init()
         MMS_LOGW("Init model telemetry manager failed, ret=%{public}d", telemetryRet);
     }
 
+    // 初始化安装大小存储：DeleteUnusedModel / CleanStaleOtaRecords 的清理路径要同步
+    // 删除安装大小记录，必须先于目录清理完成初始化；Init 失败只打日志并跳过启动回填
+    InitInstallSizeStore();
+
     DeleteUnusedModel();
     // EX-15: remove model_ota_config.json records whose install dir is
     // unambiguously gone (delete/flush races, external dir removal); only
@@ -589,13 +593,6 @@ int32_t ModelFileManager::Init()
         MMS_LOGE("Init last used time store failed, ret=%{public}d", ret);
         return ret;
     }
-    ret = ModelInstallSizeStore::GetInstance().Init();
-    if (ret != static_cast<int32_t>(MMSError::E_OK)) {
-        MMS_LOGE("Init model install size store failed, ret=%{public}d", ret);
-        return ret;
-    }
-    // Backfill install sizes asynchronously so getModelInfos never touches disk.
-    SubmitInstallSizeRefresh();
     // Version/status refresh is submitted asynchronously inside this method, so
     // Init() does not block on update service requests.
     CheckAllModelsNeedUpdate();
@@ -631,6 +628,12 @@ void ModelFileManager::DeleteSingleUnusedModel(const std::filesystem::directory_
         }
     } else {
         MMS_LOGW("Failed to delete unused model: %{public}s", modelName.c_str());
+    }
+    // 目录删除路径同步清除安装大小记录：失败只打告警，不影响目录清理结果
+    int32_t sizeRet = ModelInstallSizeStore::GetInstance().RemoveInstallSize(modelName);
+    if (sizeRet != static_cast<int32_t>(MMSError::E_OK)) {
+        MMS_LOGW("Remove install size for unused model: %{public}s failed, ret=%{public}d",
+            modelName.c_str(), sizeRet);
     }
     (void)PreferenceManager::GetInstance().RemovePreference(PREF_KEY_INSTALL_VERSION_PREFIX + modelName);
     (void)PreferenceManager::GetInstance().RemovePreference(modelName);
@@ -669,8 +672,15 @@ void ModelFileManager::SubmitRetriggerCompile()
     }
 }
 
-void ModelFileManager::SubmitInstallSizeRefresh()
+void ModelFileManager::InitInstallSizeStore()
 {
+    int32_t ret = ModelInstallSizeStore::GetInstance().Init();
+    if (ret != static_cast<int32_t>(MMSError::E_OK)) {
+        // 初始化失败不中断 SA 启动：安装大小查询退化为返回 0，下次启动再试
+        MMS_LOGE("Init model install size store failed, ret=%{public}d, skip startup refresh", ret);
+        return;
+    }
+    // Backfill install sizes asynchronously so getModelList never touches disk.
     auto task = [](const std::string &) {
         ModelFileManager::GetInstance().RefreshInstallSizeOnStartup();
     };
@@ -718,7 +728,7 @@ void ModelFileManager::RefreshInstallSizeOnStartup()
 void ModelFileManager::CheckAllModelsNeedUpdate()
 {
     // Version comparison hits the update service, so run it once asynchronously
-    // after SA startup instead of on the getModelInfos query path.
+    // after SA startup instead of on the getModelList query path.
     auto task = [](const std::string &) {
         std::vector<ModelConfig> otaConfigs;
         ModelConfigManager::GetInstance().GetOtaModelConfigs(otaConfigs);
@@ -734,9 +744,13 @@ void ModelFileManager::CheckAllModelsNeedUpdate()
             bool needUpdate = false;
             ret = ModelFileManager::GetInstance().CheckModelNeedUpdate(info, needUpdate);
             if (ret != static_cast<int32_t>(MMSError::E_OK)) {
-                MMS_LOGW("Refresh update status for %{public}s failed, ret=%{public}d",
+                // 检测失败（如开机无网络）不覆盖状态：跳过同步，保留已持久化的 NEED_UPDATE，
+                // 待下次启动或网络恢复后的检测再收敛
+                MMS_LOGW("Refresh update status for %{public}s failed, ret=%{public}d, skip sync",
                     config.modelName.c_str(), ret);
+                continue;
             }
+            ModelFileManager::GetInstance().SyncModelUpdateStatus(config.modelName, needUpdate);
         }
     };
     if (MMSTimer::GetInstance().StartTimer(CHECK_ALL_MODELS_UPDATE, SHORT_TIME, task) !=
@@ -814,7 +828,11 @@ void ModelFileManager::RetriggerCompileModel(const std::string &modelName)
             modelConfig.modelName.c_str(), ret);
         (void)ModelStatusManager::GetInstance().SetModelStatus(modelConfig.modelName,
             ModelStatus::INSTALL_FAILED);
+        return;
     }
+    // 重编译成功后重新记录安装目录大小：重编译可能改变目录体积（源文件删除/产物生成），
+    // 使 getModelList 读到最新值；失败只打日志
+    RecordInstallSize(info);
 }
 
 void ModelFileManager::NotifyRetriggerFailed(const std::string &modelName, const ModelConfig &modelConfig)
@@ -956,6 +974,12 @@ void ModelFileManager::CleanStaleOtaRecords()
     }
     for (const auto &modelConfig : staleRecords) {
         (void)ModelStatusManager::GetInstance().SetModelStatus(modelConfig.modelName, ModelStatus::UNDOWNLOADED);
+        // 目录已确认不存在，同步清除安装大小记录：失败只打告警
+        int32_t sizeRet = ModelInstallSizeStore::GetInstance().RemoveInstallSize(modelConfig.modelName);
+        if (sizeRet != static_cast<int32_t>(MMSError::E_OK)) {
+            MMS_LOGW("Remove install size for stale record: %{public}s failed, ret=%{public}d",
+                modelConfig.modelName.c_str(), sizeRet);
+        }
     }
     MMS_LOGI("Clean stale ota records success, count: %{public}zu", staleRecords.size());
 }
@@ -1118,7 +1142,8 @@ int32_t ModelFileManager::GetInstallModelInfo(const std::string &modelName, Mode
     modelInfo.SetName(modelConfig.modelName)
         .SetVersion(modelConfig.modelVersionCode)
         .SetIsEnabled(modelConfig.modelEnable)
-        .SetStatus(businessStatus);
+        .SetStatus(businessStatus)
+        .SetModelId(modelConfig.modelId);
 
     std::string path;
     if (modelConfig.romInstall) {
@@ -1145,7 +1170,7 @@ int32_t ModelFileManager::GetInstallModelInfo(const std::string &modelName, Mode
     return static_cast<int32_t>(MMSError::E_OK);
 }
 
-int32_t ModelFileManager::GetModelInfos(std::vector<ModelDownloadInfo> &modelInfos)
+int32_t ModelFileManager::GetModelList(std::vector<ModelDownloadInfo> &modelInfos)
 {
     std::lock_guard<std::recursive_mutex> lock(mutex_);
     modelInfos.clear();
@@ -1174,7 +1199,7 @@ int32_t ModelFileManager::GetModelInfos(std::vector<ModelDownloadInfo> &modelInf
         }
         info.SetModelId(config.modelId);
 
-        // Read the cached size only: getModelInfos must stay fast and must not scan
+        // Read the cached size only: getModelList must stay fast and must not scan
         // the model directory. The size is refreshed asynchronously at SA startup.
         uint64_t installSize = 0;
         bool hasRecord = false;
@@ -1188,6 +1213,11 @@ int32_t ModelFileManager::GetModelInfos(std::vector<ModelDownloadInfo> &modelInf
             // Not refreshed yet: report 0 until the startup async task fills the store.
             installSize = 0;
         }
+        if (info.GetStatus() == ModelStatus::UNDOWNLOADED) {
+            // 未下载模型强制返回 0：即使缓存/存储中还残留旧值（例如清理后未同步），
+            // 未安装模型也不得上报体积
+            installSize = 0;
+        }
         info.SetModelSize(installSize);
         modelInfos.push_back(info);
     }
@@ -1198,7 +1228,7 @@ int32_t ModelFileManager::CleanModel(const ModelDownloadInfo &modelInfo)
 {
     const std::string &modelName = modelInfo.GetName();
     MMS_CHECK_RETURN_LOGE(!modelName.empty(), static_cast<int32_t>(MMSError::E_INVALID_PARAM), "ModelName is empty");
-    MMS_CHECK_RETURN_LOGE(modelName.size() <= 256,
+    MMS_CHECK_RETURN_LOGE(modelName.size() <= ModelTelemetryManager::MAX_MODEL_NAME_LENGTH,
         static_cast<int32_t>(MMSError::E_INVALID_PARAM), "ModelName is too long");
 
     std::lock_guard<std::recursive_mutex> lock(mutex_);
@@ -1231,6 +1261,14 @@ int32_t ModelFileManager::CleanModel(const ModelDownloadInfo &modelInfo)
         return ret;
     }
 
+    // 记录清除提前到状态收敛之前：即使后续收敛失败，安装大小与安装版本记录也已清除，
+    // 避免残留旧值影响下一次安装/查询；清除安装大小记录失败只打告警
+    int32_t sizeRet = ModelInstallSizeStore::GetInstance().RemoveInstallSize(modelName);
+    if (sizeRet != static_cast<int32_t>(MMSError::E_OK)) {
+        MMS_LOGW("Clean model: remove install size for %{public}s failed, ret=%{public}d",
+            modelName.c_str(), sizeRet);
+    }
+    (void)PreferenceManager::GetInstance().RemovePreference(PREF_KEY_INSTALL_VERSION_PREFIX + modelName);
     return ConvergeCleanedModelStatus(modelName);
 }
 
@@ -1329,24 +1367,32 @@ int32_t ModelFileManager::DeleteCleanedModelFiles(const std::string &modelName, 
     if (telemetryRet != static_cast<int32_t>(MMSError::E_OK)) {
         MMS_LOGW("Record delete telemetry for %{public}s failed, ret=%{public}d", modelName.c_str(), telemetryRet);
     }
-    RemoveEmptyModelRoot(modelName, modelConfig);
+    RemoveModelRootSafely(modelName, modelConfig);
     return static_cast<int32_t>(MMSError::E_OK);
 }
 
-void ModelFileManager::RemoveEmptyModelRoot(const std::string &modelName, const ModelConfig &modelConfig)
+void ModelFileManager::RemoveModelRootSafely(const std::string &modelName, const ModelConfig &modelConfig)
 {
-    // The version sub-directory is gone; remove the now-empty model root
-    // (models/<modelName>/) so the install path is fully deleted.
+    // Delete the whole model root (models/<modelName>/) directly, so residual
+    // version directories left by interrupted installs are reclaimed as well.
     if (modelConfig.updateType != UpdateType::PLUGIN || modelConfig.otaPath.empty()) {
         return;
     }
-    std::error_code iterEc;
-    auto it = std::filesystem::directory_iterator(modelConfig.otaPath, iterEc);
-    if (iterEc || it != std::filesystem::directory_iterator()) {
+    // 保护：otaPath 必须以 /<modelName> 结尾才允许删除，防止畸形路径误删 models 根目录。
+    // 先去掉尾部斜杠再比对（otaPath 可能是 ".../models/<modelName>/" 或 ".../models/<modelName>"）
+    std::string basePath = modelConfig.otaPath;
+    while (basePath.size() > 1 && basePath.back() == '/') {
+        basePath.pop_back();
+    }
+    std::string nameSuffix = "/" + modelName;
+    if (basePath.size() <= nameSuffix.size() ||
+        basePath.compare(basePath.size() - nameSuffix.size(), nameSuffix.size(), nameSuffix) != 0) {
+        MMS_LOGW("Clean model: refuse to remove model root for %{public}s, otaPath does not end with /<modelName>",
+            modelName.c_str());
         return;
     }
     if (!FileUtils::DeleteDir(modelConfig.otaPath)) {
-        MMS_LOGW("Clean model: remove empty model root for %{public}s failed", modelName.c_str());
+        MMS_LOGW("Clean model: remove model root for %{public}s failed", modelName.c_str());
     }
 }
 
@@ -1374,7 +1420,9 @@ int32_t ModelFileManager::RemoveCleanedModelConfig(const std::string &modelName,
 int32_t ModelFileManager::ConvergeCleanedModelStatus(const std::string &modelName)
 {
     // The OTA entry is gone; converge the deployment status so a later download
-    // starts from a clean UNDOWNLOADED baseline.
+    // starts from a clean UNDOWNLOADED baseline. Install-size / install-version
+    // records are cleared earlier in CleanModel (before this convergence), so a
+    // convergence failure never leaves stale size records behind.
     int32_t finalStatusRet = ModelStatusManager::GetInstance().SetModelStatus(modelName, ModelStatus::UNDOWNLOADED);
     if (finalStatusRet != static_cast<int32_t>(MMSError::E_OK)) {
         MMS_LOGE("Clean model: set UNDOWNLOADED for %{public}s failed, ret=%{public}d",
@@ -1382,8 +1430,6 @@ int32_t ModelFileManager::ConvergeCleanedModelStatus(const std::string &modelNam
         (void)ModelStatusManager::GetInstance().SetModelStatus(modelName, ModelStatus::DELETE_FAILED);
         return static_cast<int32_t>(MMSError::E_FAULT);
     }
-    (void)ModelInstallSizeStore::GetInstance().RemoveInstallSize(modelName);
-    (void)PreferenceManager::GetInstance().RemovePreference(PREF_KEY_INSTALL_VERSION_PREFIX + modelName);
     return static_cast<int32_t>(MMSError::E_OK);
 }
 
@@ -1425,8 +1471,8 @@ int32_t ModelFileManager::CheckModelNeedUpdate(ModelDownloadInfo &info, bool &ne
         return ret;
     }
 
-    SyncModelUpdateStatus(modelName, needUpdate);
-
+    // 状态同步（SyncModelUpdateStatus）已移到 SA 启动时的 CheckAllModelsNeedUpdate 任务：
+    // 这里只做检测，不直接修改本地状态；检测失败时由调用方决定是否同步
     modelSizes_[modelName] = info.GetModelSize();
     return static_cast<int32_t>(MMSError::E_OK);
 }
@@ -1656,9 +1702,11 @@ int32_t ModelFileManager::StartDownloadOrResume(const ModelDownloadInfo &info, c
 {
     MMS_LOGI("[DownloadModel] currentStatus = %{public}d, skipAuth = %{public}d", currentStatus, skipAuth);
     int32_t ret = static_cast<int32_t>(MMSError::E_OK);
-    // COMPILE_FAILED 视为可修复状态：重新下载即可重走编译
+    // COMPILE_FAILED 视为可修复状态：重新下载即可重走编译；
+    // DELETE_FAILED 同样可重试：清理失败后直接重新下载覆盖残留
     if (currentStatus == ModelStatus::UNDOWNLOADED || currentStatus == ModelStatus::READY ||
-        currentStatus == ModelStatus::NEED_UPDATE || currentStatus == ModelStatus::COMPILE_FAILED) {
+        currentStatus == ModelStatus::NEED_UPDATE || currentStatus == ModelStatus::COMPILE_FAILED ||
+        currentStatus == ModelStatus::DELETE_FAILED) {
         ret = ModelDownloadManager::GetInstance().Download(romConfig);
         MMS_CHECK_RETURN_LOGE(ret == static_cast<int32_t>(MMSError::E_OK), ret, "Download model failed");
         return static_cast<int32_t>(MMSError::E_OK);

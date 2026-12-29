@@ -78,8 +78,8 @@ enum DownloadAuthResult : i32 {
  * 返回全量PLUGIN模型列表，包含尚未下载的模型（状态UNDOWNLOADED，modelSize为0）；
  * 只要存在PLUGIN模型配置，结果即非空。
  */
-@rename("getModelInfos")
-@promise function GetModelInfosSync(): Array<ModelStatusInfo>;
+@rename("getModelList")
+@promise function GetModelListSync(): Array<ModelStatusInfo>;
 
 /**
  * Cleans the model identified by modelInfo.modelName.

@@ -37,8 +37,8 @@ public:
     ModelStatus TransitionTo(const ModelStatus &currentState, const ModelStatus &targetStatus);
     // Snapshot by value: callers hold it outside the manager lock, so a reference would dangle on later writes.
     std::vector<std::string> GetConvergedCompileModels();
-    // True when any model is in an active deployment status (DOWNLOADING/COPYING/INSTALLING/COMPILING), so the SA
-    // must not be unloaded while a model is being delivered or compiled.
+    // True when any model is in an active deployment status (DOWNLOADING/COPYING/INSTALLING/COMPILING/DELETING),
+    // so the SA must not be unloaded while a model is being delivered, compiled or cleaned.
     bool HasActiveDeployment() const;
 private:
     ModelStatusManager();

@@ -45,7 +45,7 @@ public:
                                                 const sptr<IModelStatusCallback> &statusCallback) = 0;
     virtual ErrCode UnregisterStatusCallback(const ModelDownloadInfo &info) = 0;
     virtual ErrCode GetInstallInfo(const std::string &modelName, ModelDownloadInfo &modelInfo) = 0;
-    virtual ErrCode GetModelInfos(std::vector<ModelDownloadInfo> &modelInfos)
+    virtual ErrCode GetModelList(std::vector<ModelDownloadInfo> &modelInfos)
     {
         (void)modelInfos;
         return ERR_OK;

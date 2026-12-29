@@ -513,6 +513,7 @@ HWTEST_F(ModelFileManagerMockTest, GetInstallModelInfo_PluginPath_001, TestSize.
     ModelConfig config = CreatePluginConfig();
     config.romInstall = false;
     config.updateType = UpdateType::PLUGIN;
+    config.modelId = "test_plugin_model_id";
     EXPECT_CALL(*ModelConfigManagerMock::GetInstance(), GetInstallModelConfig(TEST_MODEL, _))
         .WillRepeatedly(DoAll(SetArgReferee<1>(config), Return(static_cast<int32_t>(MMSError::E_OK))));
     EXPECT_CALL(*ModelStatusManagerMock::GetInstance(), GetModelStatus(TEST_MODEL))
@@ -523,6 +524,7 @@ HWTEST_F(ModelFileManagerMockTest, GetInstallModelInfo_PluginPath_001, TestSize.
     EXPECT_EQ(ret, static_cast<int32_t>(MMSError::E_OK));
     EXPECT_FALSE(info.GetPath().empty());
     EXPECT_NE(info.GetPath().find("11100000001"), std::string::npos);
+    EXPECT_EQ(info.GetModelId(), "test_plugin_model_id");
 }
 
 /**

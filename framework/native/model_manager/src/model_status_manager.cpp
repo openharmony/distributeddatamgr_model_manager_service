@@ -41,11 +41,12 @@ ModelStatusManager &ModelStatusManager::GetInstance()
 void ModelStatusManager::BuildValidTransitions()
 {
     validStateTrans_ = {
-        // 首启空表为 UNKNOWN，须能接收失败终态；NEED_UPDATE 为重启后恢复的持久化状态
+        // 首启空表为 UNKNOWN，须能接收失败终态；NEED_UPDATE 为重启后恢复的持久化状态；
+        // DELETE_FAILED 为清理中断后重启收敛（DELETING → DELETE_FAILED）写入的持久化状态
         {ModelStatus::UNKNOWN,
          {ModelStatus::READY, ModelStatus::UNDOWNLOADED, ModelStatus::DOWNLOAD_FAILED, ModelStatus::DOWNLOAD_PAUSED,
           ModelStatus::INSTALL_FAILED, ModelStatus::COPY_FAILED, ModelStatus::COMPILE_FAILED,
-          ModelStatus::NEED_UPDATE}},
+          ModelStatus::NEED_UPDATE, ModelStatus::DELETE_FAILED}},
         // NEED_UPDATE → READY：检测结果显示已无新版本时回退；→ UNDOWNLOADED：老化/云端移除
         {ModelStatus::NEED_UPDATE,
          {ModelStatus::READY, ModelStatus::UNDOWNLOADED, ModelStatus::DOWNLOADING, ModelStatus::DELETING}},
@@ -63,9 +64,10 @@ void ModelStatusManager::BuildValidTransitions()
          {ModelStatus::READY, ModelStatus::INSTALL_FAILED, ModelStatus::UNDOWNLOADED}},
         // COMPILE_FAILED 可重试编译或重新下载；不设 → COPYING/INSTALLING（无代码可达路径）
         // COMPILE_FAILED → UNDOWNLOADED 为重触发失败收敛终态；缺此边状态会滞留 COMPILING 导致 SA 无法卸载
+        // COMPILE_FAILED → DELETING 为主动清理入口（cleanModel 允许清理编译失败模型）
         {ModelStatus::COMPILE_FAILED,
          {ModelStatus::COMPILING, ModelStatus::DOWNLOADING, ModelStatus::READY, ModelStatus::DOWNLOAD_FAILED,
-          ModelStatus::DOWNLOAD_PAUSED, ModelStatus::UNDOWNLOADED}},
+          ModelStatus::DOWNLOAD_PAUSED, ModelStatus::UNDOWNLOADED, ModelStatus::DELETING}},
         {ModelStatus::DOWNLOAD_PAUSED,
          {ModelStatus::DOWNLOADING, ModelStatus::UNDOWNLOADED, ModelStatus::DOWNLOAD_FAILED}},
         {ModelStatus::DOWNLOAD_FAILED,
@@ -187,8 +189,11 @@ bool ModelStatusManager::HasActiveDeployment() const
     std::lock_guard<std::recursive_mutex> lock(mutex_);
     for (const auto &item : modelStatus_) {
         // COMPILE_FAILED / UNDOWNLOADED are terminal statuses, they must not keep the SA alive.
+        // DELETING is an in-flight cleanup: the directory is still being removed, so it must keep
+        // the SA alive until the delete converges (DELETE_FAILED / UNDOWNLOADED).
         if (item.second == ModelStatus::DOWNLOADING || item.second == ModelStatus::COPYING ||
-            item.second == ModelStatus::INSTALLING || item.second == ModelStatus::COMPILING) {
+            item.second == ModelStatus::INSTALLING || item.second == ModelStatus::COMPILING ||
+            item.second == ModelStatus::DELETING) {
             MMS_LOGI("Model: %{public}s is in active status: %{public}s", item.first.c_str(),
                       ModelStatus2Str(item.second).c_str());
             return true;

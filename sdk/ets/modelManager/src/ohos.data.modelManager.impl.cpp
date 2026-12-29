@@ -222,7 +222,7 @@ mm::ModelInfo MakeModelInfo(const ModelDownloadInfo &info)
 
 // Placeholder result for the failure paths of GetInstallModelInfoSync (ModelStatus
 // has no default constructor, so an empty aggregate cannot be returned directly).
-// Empty result array for GetModelInfosSync failure paths. taihe::array has no default
+// Empty result array for GetModelListSync failure paths. taihe::array has no default
 // or from-rvalue-vector constructor (and array(size) default-constructs elements, which
 // ModelStatusInfo does not support), so copy from a non-const empty lvalue vector.
 taihe::array<mm::ModelStatusInfo> MakeEmptyModelStatusInfoArray()
@@ -288,7 +288,7 @@ int32_t UnregisterBridge(const std::string &model)
 
 bool CheckModelUpdateSync(mm::ModelInfo const &modelInfo)
 {
-    if (!CheckEntryConditions(PERMISSION_MMS_OTA)) {
+    if (!CheckEntryConditions(PERMISSION_MMS_AUTH_MODEL)) {
         return false;
     }
     ModelDownloadInfo info;
@@ -305,7 +305,7 @@ bool CheckModelUpdateSync(mm::ModelInfo const &modelInfo)
 
 mm::ModelStatusInfo GetInstallModelInfoSync(taihe::string_view modelName)
 {
-    if (!CheckEntryConditions(PERMISSION_MMS_OTA)) {
+    if (!CheckEntryConditions(PERMISSION_MMS_AUTH_MODEL)) {
         return MakeEmptyStatusInfo();
     }
     std::string name(modelName.c_str());
@@ -320,13 +320,13 @@ mm::ModelStatusInfo GetInstallModelInfoSync(taihe::string_view modelName)
     return ConvertModelStatusInfo(info);
 }
 
-taihe::array<mm::ModelStatusInfo> GetModelInfosSync()
+taihe::array<mm::ModelStatusInfo> GetModelListSync()
 {
     if (!CheckEntryConditions(PERMISSION_MMS_AUTH_MODEL)) {
         return MakeEmptyModelStatusInfoArray();
     }
     std::vector<ModelDownloadInfo> infos;
-    if (ReportClientError(MMSClient::GetInstance().GetModelInfos(infos), "getModelInfos failed")) {
+    if (ReportClientError(MMSClient::GetInstance().GetModelList(infos), "getModelList failed")) {
         return MakeEmptyModelStatusInfoArray();
     }
     std::vector<mm::ModelStatusInfo> result;
@@ -351,7 +351,7 @@ void CleanModelSync(mm::ModelInfo const &modelInfo)
 
 void DownloadModelSync(mm::ModelInfo const &modelInfo)
 {
-    if (!CheckEntryConditions(PERMISSION_MMS_OTA)) {
+    if (!CheckEntryConditions(PERMISSION_MMS_AUTH_MODEL)) {
         return;
     }
     ModelDownloadInfo info;
@@ -377,7 +377,7 @@ void DownloadWithAuthorizationSync(mm::ModelInfo const &modelInfo, mm::DownloadA
 
 void PauseDownloadSync(mm::ModelInfo const &modelInfo)
 {
-    if (!CheckEntryConditions(PERMISSION_MMS_OTA)) {
+    if (!CheckEntryConditions(PERMISSION_MMS_AUTH_MODEL)) {
         return;
     }
     ModelDownloadInfo info;
@@ -389,7 +389,7 @@ void PauseDownloadSync(mm::ModelInfo const &modelInfo)
 
 void ResumeDownloadSync(mm::ModelInfo const &modelInfo)
 {
-    if (!CheckEntryConditions(PERMISSION_MMS_OTA)) {
+    if (!CheckEntryConditions(PERMISSION_MMS_AUTH_MODEL)) {
         return;
     }
     ModelDownloadInfo info;
@@ -401,7 +401,7 @@ void ResumeDownloadSync(mm::ModelInfo const &modelInfo)
 
 void CancelDownloadSync(mm::ModelInfo const &modelInfo)
 {
-    if (!CheckEntryConditions(PERMISSION_MMS_OTA)) {
+    if (!CheckEntryConditions(PERMISSION_MMS_AUTH_MODEL)) {
         return;
     }
     ModelDownloadInfo info;
@@ -414,7 +414,7 @@ void CancelDownloadSync(mm::ModelInfo const &modelInfo)
 // reportModelUsage(modelName: string): Promise<void>
 void ReportModelUsageSync(taihe::string_view modelName)
 {
-    if (!CheckEntryConditions(PERMISSION_MMS_OTA)) {
+    if (!CheckEntryConditions(PERMISSION_MMS_AUTH_MODEL)) {
         return;
     }
     std::string name(modelName.c_str());
@@ -427,7 +427,7 @@ void ReportModelUsageSync(taihe::string_view modelName)
 void OnModelStatusChange(taihe::string_view modelName,
     taihe::callback_view<void(mm::ModelStatusInfo const &)> callback)
 {
-    if (!CheckEntryConditions(PERMISSION_MMS_OTA)) {
+    if (!CheckEntryConditions(PERMISSION_MMS_AUTH_MODEL)) {
         return;
     }
     std::string name(modelName.c_str());
@@ -473,7 +473,7 @@ void OnModelStatusChange(taihe::string_view modelName,
 void OffModelStatusChange(taihe::optional_view<taihe::string> modelName,
     taihe::optional_view<taihe::callback<void(mm::ModelStatusInfo const &)>> callback)
 {
-    if (!CheckEntryConditions(PERMISSION_MMS_OTA)) {
+    if (!CheckEntryConditions(PERMISSION_MMS_AUTH_MODEL)) {
         return;
     }
     std::vector<std::string> modelsToUnregister;
@@ -527,7 +527,7 @@ void OffModelStatusChange(taihe::optional_view<taihe::string> modelName,
 TH_EXPORT_CPP_API_CheckModelUpdateSync(OHOS::ModelManagerService::ModelManagerAni::CheckModelUpdateSync);
 TH_EXPORT_CPP_API_GetInstallModelInfoSync(
     OHOS::ModelManagerService::ModelManagerAni::GetInstallModelInfoSync);
-TH_EXPORT_CPP_API_GetModelInfosSync(OHOS::ModelManagerService::ModelManagerAni::GetModelInfosSync);
+TH_EXPORT_CPP_API_GetModelListSync(OHOS::ModelManagerService::ModelManagerAni::GetModelListSync);
 TH_EXPORT_CPP_API_CleanModelSync(OHOS::ModelManagerService::ModelManagerAni::CleanModelSync);
 TH_EXPORT_CPP_API_DownloadModelSync(OHOS::ModelManagerService::ModelManagerAni::DownloadModelSync);
 TH_EXPORT_CPP_API_DownloadWithAuthorizationSync(

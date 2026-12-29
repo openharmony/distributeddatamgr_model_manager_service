@@ -205,7 +205,7 @@ int32_t MMSClient::GetInstallInfo(const std::string &modelName, ModelDownloadInf
     return state.nextError;
 }
 
-int32_t MMSClient::GetModelInfos(std::vector<ModelDownloadInfo> &infos)
+int32_t MMSClient::GetModelList(std::vector<ModelDownloadInfo> &infos)
 {
     auto &state = State();
     if (state.nextError == 0) {
@@ -1442,7 +1442,7 @@ HWTEST_F(ModelManagerNapiTest, DuplicateSubscribeDeliversOnce, TestSize.Level1)
     EXPECT_EQ(State().unregisterCallback.load(), 1);
 }
 
-// OTA permission is required for off too: a system app without the permission
+// AUTH_MODEL_DOWNLOAD permission is required for off too: a system app without the permission
 // must get 201 and the client must not be touched.
 HWTEST_F(ModelManagerNapiTest, OffWithoutOtaPermissionRejected, TestSize.Level1)
 {

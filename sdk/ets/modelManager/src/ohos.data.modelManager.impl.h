@@ -28,7 +28,7 @@ namespace mm = ohos::data::modelManager;
 // The entry checks and the client dispatch mirror the dynamic (NAPI) side entry by entry.
 bool CheckModelUpdateSync(mm::ModelInfo const &modelInfo);
 mm::ModelStatusInfo GetInstallModelInfoSync(taihe::string_view modelName);
-taihe::array<mm::ModelStatusInfo> GetModelInfosSync();
+taihe::array<mm::ModelStatusInfo> GetModelListSync();
 void CleanModelSync(mm::ModelInfo const &modelInfo);
 void DownloadModelSync(mm::ModelInfo const &modelInfo);
 void DownloadWithAuthorizationSync(mm::ModelInfo const &modelInfo,
