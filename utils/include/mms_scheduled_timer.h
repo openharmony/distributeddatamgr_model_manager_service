@@ -40,6 +40,15 @@ private:
     ~MmsScheduledTimer();
     int32_t CancelInternal(const std::string &name);
     uint64_t GetCurrentTimeMs();
+    // The four methods below are called with mapMutex_ held.
+    int32_t ResetTimerLocked(const std::string &name);
+    int32_t StartTimerInService(uint64_t timerId, uint64_t timeoutMs);
+    std::shared_ptr<MmsTimerInfo> CreateTimerInfo(const TimerServiceCallback &triggerCallback);
+    // Wraps the callback so that the record of the timer is dropped when it
+    // has fired, before the callback runs.
+    TimerServiceCallback MakeTriggerCallback(const std::string &name, const TimerServiceCallback &callback,
+        const std::shared_ptr<uint64_t> &timerId);
+    void DropFiredTimerRecord(const std::string &name, uint64_t timerId);
     std::unordered_map<std::string, std::uint64_t> timerMap_;
     std::mutex mapMutex_;
 };
