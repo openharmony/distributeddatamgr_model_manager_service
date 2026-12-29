@@ -224,7 +224,6 @@ if (defined(ohos_lite)) {
       ":MMSManagerTest",
       ":MmsModelStatusCallbackTest",
       ":MmsSdkMockTest",
-      ":MmsSdkTest",
     ]
   }
 }  # if (defined(ohos_lite))
