@@ -61,8 +61,8 @@ public:
                                  uint32_t callerTokenId);
     int32_t HandleAuthResult(const std::string &reqKey, int32_t authResult);
     // Ends the authorization request of reqKey without a consent, because the download
-    // the user agreed to cannot start for errCode: the request is cleaned up, the
-    // business is told DOWNLOAD_FAILED with errCode, and errCode is returned.
+    // the user agreed to cannot start for errCode: the request is cleaned up and
+    // errCode is returned. Nothing started, so the business is not told.
     int32_t AbortAuthRequest(const std::string &reqKey, int32_t errCode);
     int32_t HandleDialogDisconnected(const std::string &reqKey);
     bool IsAuthorized(const std::string &modelName, int32_t userId);

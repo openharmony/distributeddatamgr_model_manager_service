@@ -390,13 +390,13 @@ int32_t ModelAuthManager::AbortAuthRequest(const std::string &reqKey, int32_t er
     ModelDownloadInfo info;
     sptr<DialogConnection> connection = nullptr;
     bool isAuthorized = false;
-    // Taken without a consent: the download the user agreed to cannot start.
+    // Taken without a consent: the download the user agreed to never starts, which the
+    // caller of the authorization interface reports; the business is not told.
     if (!TakeAuthRequest(reqKey, static_cast<int32_t>(DownloadAuthResult::DENIED), modelName, info, connection,
         isAuthorized)) {
         return errCode;
     }
     DisconnectDialog(connection);
-    NotifyDownloadNotStarted(info, errCode);
     return errCode;
 }
 

@@ -672,13 +672,12 @@ HWTEST_F(ModelAuthManagerBranchTest, ModelAuthManager_HandleAuthResult_Authorize
 }
 
 /**
- * @tc.name: ModelAuthManager_AbortAuthRequest_ReportsReason_001
- * @tc.desc: a consent that cannot be honoured ends its request without being recorded:
- *           the request is cleaned up, the model goes back to its previous status, the
- *           business is told DOWNLOAD_FAILED with the reason, and the reason is returned
+ * @tc.name: ModelAuthManager_AbortAuthRequest_Silent_001
+ * @tc.desc: a consent that cannot be honoured ends its request without being recorded.
+ *           Nothing started, so the business is not told anything; the reason is returned
  * @tc.type: FUNC
  */
-HWTEST_F(ModelAuthManagerBranchTest, ModelAuthManager_AbortAuthRequest_ReportsReason_001, TestSize.Level1)
+HWTEST_F(ModelAuthManagerBranchTest, ModelAuthManager_AbortAuthRequest_Silent_001, TestSize.Level1)
 {
     ModelAuthManager &mgr = ModelAuthManager::GetInstance();
     mgr.pendingRequests_.clear();
@@ -699,10 +698,10 @@ HWTEST_F(ModelAuthManagerBranchTest, ModelAuthManager_AbortAuthRequest_ReportsRe
     // The consent is not recorded: the user is asked again once there is room.
     EXPECT_FALSE(mgr.IsAuthorized(AUTH_TEST_MODEL, AUTHORIZED_USER));
 
-    for (int i = 0; i < 200 && !business->Has(noDiskSpace, ModelStatus::DOWNLOAD_FAILED); ++i) {
-        std::this_thread::sleep_for(std::chrono::milliseconds(10));
-    }
-    EXPECT_TRUE(business->Has(noDiskSpace, ModelStatus::DOWNLOAD_FAILED));
+    // Notifications travel through timers: give them time before checking there is none.
+    std::this_thread::sleep_for(std::chrono::milliseconds(300));
+    EXPECT_FALSE(business->Has(noDiskSpace, ModelStatus::DOWNLOAD_FAILED));
+    EXPECT_FALSE(business->Has(static_cast<int32_t>(MMSError::MANAGE_E_USER_DENIED), ModelStatus::UNDOWNLOADED));
     EXPECT_FALSE(business->Has(static_cast<int32_t>(MMSError::MANAGE_USER_AGREE), ModelStatus::UNDOWNLOADED));
 
     fileManager.callbacks_.erase(AUTH_TEST_MODEL);
