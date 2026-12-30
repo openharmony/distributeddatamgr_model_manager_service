@@ -64,6 +64,20 @@ int32_t MMSTimer::StartTimer(const std::string &name, int32_t timeoutMs, TimerCa
     }
     MMS_LOGI("MMSTimer start name: %{public}s", name.c_str());
     std::lock_guard<ffrt::mutex> locker(timerMutex_);
+    // A pending timer of the same name is replaced: it is cancelled first, so
+    // that it neither fires next to the new one nor stays behind as a task
+    // that can no longer be cancelled by its name.
+    auto existing = timerMap_.find(name);
+    if (existing != timerMap_.end()) {
+        if (existing->second != nullptr && queue_ != nullptr) {
+            int32_t ret = queue_->cancel(existing->second);
+            if (ret != 0) {
+                MMS_LOGW("Cancel existing timer failed, name: %{public}s, errCode: %{public}d.",
+                    name.c_str(), ret);
+            }
+        }
+        timerMap_.erase(existing);
+    }
     auto taskFunc = [callback, name]() { callback(name); };
     ffrt::task_handle handle =
         queue_->submit_h(taskFunc, ffrt::task_attr().delay(timeoutMs * MILLISECOND_TO_MICROSECOND));
