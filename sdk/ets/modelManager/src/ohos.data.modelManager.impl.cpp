@@ -284,6 +284,23 @@ int32_t UnregisterBridge(const std::string &model)
 {
     return ModelStatusDispatcher::GetInstance()->Unsubscribe(model, GetAniStatusBridge());
 }
+
+// Unregisters every model of the list and returns the first failure, if any.
+int32_t UnregisterAllBridges(const std::vector<std::string> &models)
+{
+    int32_t result = static_cast<int32_t>(MMSError::E_OK);
+    for (const auto &model : models) {
+        int32_t ret = UnregisterBridge(model);
+        if (ret != static_cast<int32_t>(MMSError::E_OK)) {
+            MMS_LOGE("Unregister status callback failed, modelName=%{public}s, ret=%{public}d",
+                model.c_str(), ret);
+            if (result == static_cast<int32_t>(MMSError::E_OK)) {
+                result = ret;
+            }
+        }
+    }
+    return result;
+}
 } // namespace
 
 bool CheckModelUpdateSync(mm::ModelInfo const &modelInfo)
@@ -477,6 +494,9 @@ void OffModelStatusChange(taihe::optional_view<taihe::string> modelName,
         return;
     }
     std::vector<std::string> modelsToUnregister;
+    // Empty when every subscription is removed; otherwise the model being unsubscribed.
+    std::string name;
+    bool hadSubscription = false;
     {
         std::lock_guard<std::mutex> lock(g_subscriptionsMutex);
         if (!modelName.has_value()) {
@@ -489,10 +509,11 @@ void OffModelStatusChange(taihe::optional_view<taihe::string> modelName,
                 RemoveMatchingLocked(model, nullptr, modelsToUnregister);
             }
         } else {
-            std::string name(modelName.value().c_str());
+            name.assign(modelName.value().c_str());
             if (!IsValidModelName(name)) {
                 return;
             }
+            hadSubscription = g_subscriptions.count(name) > 0;
             if (callback.has_value()) {
                 auto view = callback.value();
                 RemoveMatchingLocked(name, &view, modelsToUnregister);
@@ -503,19 +524,19 @@ void OffModelStatusChange(taihe::optional_view<taihe::string> modelName,
     }
     // Unregister outside the mutex: this is a synchronous cross-process call and must not
     // block Dispatch or other off calls waiting on the lock.
-    int32_t result = static_cast<int32_t>(MMSError::E_OK);
-    for (const auto &model : modelsToUnregister) {
-        int32_t ret = UnregisterBridge(model);
-        if (ret != static_cast<int32_t>(MMSError::E_OK)) {
-            MMS_LOGE("Unregister status callback failed, modelName=%{public}s, ret=%{public}d",
-                model.c_str(), ret);
-            if (result == static_cast<int32_t>(MMSError::E_OK)) {
-                result = ret;
-            }
-        }
-    }
+    int32_t result = UnregisterAllBridges(modelsToUnregister);
     if (result != static_cast<int32_t>(MMSError::E_OK)) {
         SetBusinessError(NapiErr::MapMmsErrorToPublic(result), result, "unsubscribe failed");
+        return;
+    }
+    // This process never subscribed to the model. For a registered model that is a harmless
+    // no-op, but an unregistered model must be reported instead of a hollow success; only
+    // the service knows which models are registered.
+    if (!name.empty() && !hadSubscription) {
+        ModelDownloadInfo info;
+        int32_t ret = MMSClient::GetInstance().GetInstallInfo(name, info);
+        ReportClientError(ret == static_cast<int32_t>(MMSError::MANAGE_E_MODEL_NOT_PRE_INSTALL) ?
+            static_cast<int32_t>(MMSError::E_OK) : ret, "unsubscribe failed, model=" + name);
     }
 }
 } // namespace ModelManagerAni

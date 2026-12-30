@@ -111,6 +111,9 @@ int32_t ModelDownloadManager::RegisterModelAutoUpgrade(const ModelConfig &modelC
 
 int32_t ModelDownloadManager::DeleteModel(const ModelConfig &modelConfig)
 {
+    if (auto mock = ModelDownloadManagerMock::GetMock()) {
+        return mock->DeleteModel(modelConfig);
+    }
     return static_cast<int32_t>(MMSError::E_OK);
 }
 
@@ -123,6 +126,15 @@ void ModelDownloadManager::RegisterDownloadCallback(
 {
     if (auto mock = ModelDownloadManagerMock::GetMock()) {
         mock->RegisterDownloadCallback(callback);
+        return;
+    }
+}
+
+void ModelDownloadManager::RegisterStatusRestoredCallback(
+    const std::function<int32_t(int32_t, ModelDownloadInfo&)> &callback)
+{
+    if (auto mock = ModelDownloadManagerMock::GetMock()) {
+        mock->RegisterStatusRestoredCallback(callback);
         return;
     }
 }

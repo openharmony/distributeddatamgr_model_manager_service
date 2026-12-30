@@ -72,13 +72,13 @@
 | `Download(const ModelDownloadInfo &info)` | `info.name` | **异步**：返回 `E_OK` 仅代表下载任务已入队，不代表下载完成；下载进度与最终结果通过 `RegisterStatusCallback` 注册的回调上报。 |
 | `DownloadByAuth(const ModelDownloadInfo &info, DownloadAuthResult authResult)` | `info.name`、`authResult` | 基于授权结果下载：在用户选择后调用，`authResult` 取 `AUTHORIZED`（同意：记录授权，通过 WLAN 和蜂窝网络下载；该授权仅保存在模型管理服务的内存中，服务重启后失效。服务重启后，SDK 会用相同的授权结果重新调用 `DownloadByAuth` 恢复未完成的下载，最多 3 次）、`DENIED`（拒绝：删除该模型已有的授权，仅通知业务，不下载；SDK 不再自动恢复该模型，直到业务重新发起下载）或 `AUTHORIZED_WLAN`（同意：仅通过 WLAN 下载，不受 WLAN 自动下载开关限制）。同意时不会向业务回调授权结果；模型状态和网络检查同步返回错误码，下载任务异步执行。 |
 | `Pause(const ModelDownloadInfo &info)` | `info.name` | 暂停指定模型的下载，目标版本由服务端按已存清单解析，调用方无需提供 `version`。 |
-| `Resume(const ModelDownloadInfo &info)` | `info.name` | 恢复已暂停的下载，同样只需 `name`。 |
-| `Cancel(const ModelDownloadInfo &info)` | `info.name` | 取消下载并清理该任务的暂存文件。 |
+| `Resume(const ModelDownloadInfo &info)` | `info.name` | 恢复已暂停的下载，同样只需 `name`。模型配置的网络不可用时，调用失败并返回网络错误码（`E_WLAN_UNAVAILABLE` / `E_NETWORK_UNAVAILABLE`），下载保持暂停。 |
+| `Cancel(const ModelDownloadInfo &info)` | `info.name` | 取消下载并清理该任务的暂存文件。拷贝失败或安装失败后取消同样返回成功，并删除本次下载的模型包。取消使模型状态发生变化时，业务会收到一条携带恢复后状态、错误码为 0 的状态回调；这样恢复出的 READY 不代表安装完成。 |
 | `GetInstallInfo(const std::string &modelName, ModelDownloadInfo &info)` | `modelName`（独立字符串参数） | `info` 为出参，服务端回填已安装版本 `version`、状态 `status`、安装路径 `path`等。 |
 | `GetModelList(std::vector<ModelDownloadInfo> &infos)` | — | `infos` 为出参列表，服务端按 OTA 下载交付（updateType 为 `PLUGIN`）模型逐个回填。不包含云 ROM、HTTPS 与 ROM 预置模型；未下载模型以状态 `UNDOWNLOADED`、`modelSize` 为 0 返回。 |
 | `CleanModel(const ModelDownloadInfo &info)` | `info.name` | 删除整个 `models/<modelName>/` 目录（含残留版本目录）、移除 OTA 配置条目、清除安装大小/安装版本记录并将状态收敛为 `UNDOWNLOADED`。模型目录被已加载的运行态持锁时拒绝清理（`E_MODEL_IN_USE`）。 |
 | `RegisterStatusCallback(const ModelDownloadInfo &info, const sptr<IModelStatusCallback> &statusCallback)` | `info.name`、`statusCallback`（非空） | 注册后，该模型的下载/安装状态变更会回调 `statusCallback`。 |
-| `UnregisterStatusCallback(const ModelDownloadInfo &info)` | `info.name` | 移除该模型在当前调用方名下注册的状态回调。 |
+| `UnregisterStatusCallback(const ModelDownloadInfo &info)` | `info.name` | 移除该模型在当前调用方名下注册的状态回调。未在任何配置中登记的模型返回 `E_MODEL_NOT_FOUND`。 |
 
 > `ModelDownloadInfo` 含 `name / path / version / status / isEnabled / progress / modelSize / extParam` 共 8 个字段。调用上述接口时调用方只需按“必填字段”列填写，其余字段由服务端解析或回填，不必预置。
 
@@ -190,6 +190,10 @@ const statusCallback = (info: modelManager.ModelStatusInfo): void => {
     case 37004003: // 用户同意下载授权（信息性通知，送达后服务自行继续下载）
       console.info('User authorized the download.');
       break;
+    case 37003004: // 网络不可用：下载等待网络，网络恢复后自动继续
+    case 37003006: // WLAN 不可用：仅 Wi-Fi 模型的同一场景
+      console.warn(`Download waiting for the network: ${info.errorCode}`);
+      break;
     case 37003005: // 解压过程中磁盘空间不足
     case 37001002: // 下载、拷贝或安装失败
       console.error(`Model processing failed: ${info.errorCode}`);
@@ -295,7 +299,7 @@ async function updateFlow(): Promise<void> {
 | 模型包完整性 | 仅做模型包 ZIP SHA-256 校验，无包签名/证书验证；校验值与模型包来自同一云端仓，只能防传输损坏，不能防源被篡改。 |
 | 并发 | 并发下载上限为编译期常量（`MAX_CONCURRENT_DOWNLOADS = 3`），不支持运行时配置。 |
 | 云端服务器 | `mms_cloud_server.json` 仅含单一 `serverBaseUrl`：支持清单、版本描述与模型包均从该单一地址获取。 |
-| 可观察性 | `GetInstallInfo` 仅对已安装模型返回信息；中间态（`DOWNLOADING`、`DOWNLOAD_PAUSED`）只能通过状态回调观察；取消成功与无更新的 `Download` 不推送回调事件。 |
+| 可观察性 | `GetInstallInfo` 仅对已安装模型返回信息；中间态（`DOWNLOADING`、`DOWNLOAD_PAUSED`）只能通过状态回调观察；取消成功仅在模型状态发生变化时推送回调事件；无更新的 `Download` 不推送回调事件。 |
 
 ## 日志
 

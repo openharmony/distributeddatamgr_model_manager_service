@@ -59,6 +59,8 @@ using OHOS::Security::AccessToken::TokenIdKit;
 
 constexpr int32_t MMS_MANAGE_BASE = 28192768;                        // 0x01AE3000
 constexpr int32_t MANAGE_E_MODEL_NO_NEW_VERSION_CODE = MMS_MANAGE_BASE + 6; // 28192774
+constexpr int32_t MANAGE_E_MODEL_TYPE_NOT_FOUND_CODE = MMS_MANAGE_BASE + 3; // 28192771
+constexpr int32_t MANAGE_E_MODEL_NOT_PRE_INSTALL_CODE = MMS_MANAGE_BASE + 5; // 28192773
 
 struct MockClientState {
     std::atomic<int> checkUpdate{0};
@@ -996,6 +998,38 @@ HWTEST_F(ModelManagerAniTest, OffModelStatusChangeInvalidNameRejected, TestSize.
 
     CleanupAllSubscriptions();
     EXPECT_EQ(state.unregisterCallback.load(), 1);
+}
+
+// Scenario: Off names a model this process never subscribed to. Expected: the service
+// is asked whether the model is registered; an unregistered model is rejected with the
+// public "model not found" code and nothing is unregistered.
+HWTEST_F(ModelManagerAniTest, OffModelStatusChangeUnregisteredModelRejected, TestSize.Level1)
+{
+    auto &state = State();
+    namespace Ani = OHOS::ModelManagerService::ModelManagerAni;
+
+    state.nextError = MANAGE_E_MODEL_TYPE_NOT_FOUND_CODE;
+    taihe::string name("no_such_model");
+    Ani::OffModelStatusChange(taihe::optional_view<taihe::string>(&name), std::nullopt);
+    EXPECT_TRUE(ErrorWasSet());
+    EXPECT_EQ(LastErrorCode(), NapiErr::MMS_MODEL_NOT_FOUND);
+    EXPECT_EQ(state.getInstallInfo.load(), 1);
+    EXPECT_EQ(state.unregisterCallback.load(), 0);
+}
+
+// Scenario: the model is registered but not installed yet. Expected: Off without a
+// subscription of this process stays a no-op.
+HWTEST_F(ModelManagerAniTest, OffModelStatusChangeRegisteredModelWithoutSubscriptionNoOp, TestSize.Level1)
+{
+    auto &state = State();
+    namespace Ani = OHOS::ModelManagerService::ModelManagerAni;
+
+    state.nextError = MANAGE_E_MODEL_NOT_PRE_INSTALL_CODE;
+    taihe::string name("registered_not_installed");
+    Ani::OffModelStatusChange(taihe::optional_view<taihe::string>(&name), std::nullopt);
+    EXPECT_FALSE(ErrorWasSet());
+    EXPECT_EQ(state.getInstallInfo.load(), 1);
+    EXPECT_EQ(state.unregisterCallback.load(), 0);
 }
 
 // Scenario: the service reports a model status change with an internal error.

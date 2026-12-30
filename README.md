@@ -72,13 +72,13 @@ MMS exposes its capabilities to system services through the `MMSClient` singleto
 | `Download(const ModelDownloadInfo &info)` | `info.name` | **Asynchronous**: `E_OK` only means the task was enqueued, not that the download finished. Progress and the final result are delivered through the callback registered with `RegisterStatusCallback`. |
 | `DownloadByAuth(const ModelDownloadInfo &info, DownloadAuthResult authResult)` | `info.name`, `authResult` | Download based on the authorization result: called after the user chooses. `authResult` is `AUTHORIZED` (consent; the authorization is recorded and the model downloads over WLAN and cellular; that consent is held in the model manager service memory only and is lost when the service restarts. After a service restart the SDK re-triggers an interrupted download through `DownloadByAuth` with the same result, at most 3 times), `DENIED` (the existing authorization of the model is removed, the business is notified and nothing is downloaded; the SDK no longer resumes the model until the business downloads it again), or `AUTHORIZED_WLAN` (consent, download over WLAN only regardless of the WLAN auto-download switch). No consent is reported back to the business; model-state and network checks return their error code synchronously and the download task runs asynchronously. |
 | `Pause(const ModelDownloadInfo &info)` | `info.name` | Pauses the download. The target version is resolved by the service from its stored list; the caller does not need to provide `version`. |
-| `Resume(const ModelDownloadInfo &info)` | `info.name` | Resumes a paused download; only `name` is needed. |
-| `Cancel(const ModelDownloadInfo &info)` | `info.name` | Cancels the download and removes its staged files. |
+| `Resume(const ModelDownloadInfo &info)` | `info.name` | Resumes a paused download; only `name` is needed. When the network configured for the model is unavailable the call fails with the network error code (`E_WLAN_UNAVAILABLE` / `E_NETWORK_UNAVAILABLE`) and the download stays paused. |
+| `Cancel(const ModelDownloadInfo &info)` | `info.name` | Cancels the download and removes its staged files. After a copy or install failure the request also succeeds and removes the package downloaded by that attempt. When the cancel changes the model status, the business receives one status callback event carrying the restored status and error code 0; a READY restored this way is not an install completion. |
 | `GetInstallInfo(const std::string &modelName, ModelDownloadInfo &info)` | `modelName` (a separate string parameter) | `info` is an output parameter; the service fills the installed `version`, `status`, install `path`, etc. |
 | `GetModelList(std::vector<ModelDownloadInfo> &infos)` | — | `infos` is an output list; the service fills one entry per OTA download-delivered (updateType `PLUGIN`) model. Cloud ROM, HTTPS and ROM-preinstalled models are excluded; not-yet-downloaded models are returned with status `UNDOWNLOADED` and `modelSize` 0. |
 | `CleanModel(const ModelDownloadInfo &info)` | `info.name` | Deletes the whole `models/<modelName>/` directory (including residual version directories), removes the OTA config entry, clears the install-size / install-version records and converges the status to `UNDOWNLOADED`. Refused (`E_MODEL_IN_USE`) while the model directory is held by a loaded runtime. |
 | `RegisterStatusCallback(const ModelDownloadInfo &info, const sptr<IModelStatusCallback> &statusCallback)` | `info.name`, `statusCallback` (non-null) | Once registered, download/install state changes for the model are delivered to `statusCallback`. |
-| `UnregisterStatusCallback(const ModelDownloadInfo &info)` | `info.name` | Removes the status callback registered by this caller for the model. |
+| `UnregisterStatusCallback(const ModelDownloadInfo &info)` | `info.name` | Removes the status callback registered by this caller for the model. A model that is not registered in any config is rejected with `E_MODEL_NOT_FOUND`. |
 
 > `ModelDownloadInfo` has 8 fields: `name / path / version / status / isEnabled / progress / modelSize / extParam`. Callers only need to fill the fields listed under "Required fields"; the rest are resolved or filled by the service and need not be preset.
 
@@ -191,6 +191,10 @@ const statusCallback = (info: modelManager.ModelStatusInfo): void => {
     case 37004003: // User authorized the download (informational; the service resumes automatically)
       console.info('User authorized the download.');
       break;
+    case 37003004: // Network unavailable: the download waits for the network and continues when it is back
+    case 37003006: // WLAN unavailable: same for Wi-Fi-only models
+      console.warn(`Download waiting for the network: ${info.errorCode}`);
+      break;
     case 37003005: // Insufficient disk space during extraction
     case 37001002: // Download, copy or install failed
       console.error(`Model processing failed: ${info.errorCode}`);
@@ -296,7 +300,7 @@ The following constraints apply to the current version; each item reflects the a
 | Model package integrity | Only model-package ZIP SHA-256 checksum verification is performed; there is no package signature/certificate verification. The checksum and the package come from the same cloud repository, so this protects against transport corruption, not against a compromised source. |
 | Concurrency | The concurrent download limit is a compile-time constant (`MAX_CONCURRENT_DOWNLOADS = 3`); it is not runtime-configurable. |
 | Cloud server | `mms_cloud_server.json` contains a single `serverBaseUrl`; the support list, version descriptors and packages are all fetched from this single address. |
-| Observation | `GetInstallInfo` reports only installed models; intermediate states (`DOWNLOADING`, `DOWNLOAD_PAUSED`) are observable only through the registered status callback. A successful `Cancel` and a no-update `Download` push no callback event. |
+| Observation | `GetInstallInfo` reports only installed models; intermediate states (`DOWNLOADING`, `DOWNLOAD_PAUSED`) are observable only through the registered status callback. A successful `Cancel` pushes a callback event only when it changed the model status; a no-update `Download` pushes no callback event. |
 
 ## Logs
 

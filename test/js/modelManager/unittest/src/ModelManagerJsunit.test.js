@@ -2086,6 +2086,74 @@ describe('ModelManagerJsTest', function () {
     }, 240000)
 
     /**
+     * @tc.name   SUB_DCAS_ModelManager_API_4250
+     * @tc.number SUB_DCAS_ModelManager_API_4250
+     * @tc.desc   downloadWithAuthorization on the unregistered model no_such_model_xyz rejects
+     *            with 37002003 for both AUTHORIZED and DENIED: the SDK registers the status
+     *            callback first, which fails for a model the service does not know
+     * @tc.type   FUNCTION
+     * @tc.size   MEDIUMTEST
+     * @tc.level  LEVEL1
+     */
+    it('SUB_DCAS_ModelManager_API_4250', 0, async function (done) {
+        console.info('SUB_DCAS_ModelManager_API_4250 enter');
+        if (!isDeviceTypeSupported()) {
+            console.info('SUB_DCAS_ModelManager_API_4250 device type not supported, skip');
+            done();
+            return;
+        }
+        let authorized = await callPromiseCase(() => {
+            return modelManager.downloadWithAuthorization(
+                { modelName: MODEL_UNREGISTERED }, modelManager.DownloadAuthResult.AUTHORIZED);
+        });
+        expect(authorized.ok).assertFalse();
+        expect(authorized.code).assertEqual(MMS_MODEL_NOT_SUPPORTED);
+        let denied = await callPromiseCase(() => {
+            return modelManager.downloadWithAuthorization(
+                { modelName: MODEL_UNREGISTERED }, modelManager.DownloadAuthResult.DENIED);
+        });
+        expect(denied.ok).assertFalse();
+        expect(denied.code).assertEqual(MMS_MODEL_NOT_SUPPORTED);
+        console.info(`SUB_DCAS_ModelManager_API_4250 rejected: ${authorized.code}, ${denied.code}`);
+        done();
+    })
+
+    /**
+     * @tc.name   SUB_DCAS_ModelManager_API_4260
+     * @tc.number SUB_DCAS_ModelManager_API_4260
+     * @tc.desc   offModelStatusChange on the unregistered model no_such_model_xyz rejects with
+     *            37002001, with and without a callback
+     * @tc.type   FUNCTION
+     * @tc.size   MEDIUMTEST
+     * @tc.level  LEVEL1
+     */
+    it('SUB_DCAS_ModelManager_API_4260', 0, async function (done) {
+        console.info('SUB_DCAS_ModelManager_API_4260 enter');
+        if (!isDeviceTypeSupported()) {
+            console.info('SUB_DCAS_ModelManager_API_4260 device type not supported, skip');
+            done();
+            return;
+        }
+        for (let withCallback of [false, true]) {
+            let rejected = false;
+            try {
+                if (withCallback) {
+                    modelManager.offModelStatusChange(MODEL_UNREGISTERED, (statusInfo) => {});
+                } else {
+                    modelManager.offModelStatusChange(MODEL_UNREGISTERED);
+                }
+            } catch (error) {
+                rejected = true;
+                console.info(`SUB_DCAS_ModelManager_API_4260 rejected: ${
+                    JSON.stringify(error, ['code', 'message'])}`);
+                expect(error.code).assertEqual(MMS_MODEL_NOT_FOUND);
+            }
+            expect(rejected).assertTrue();
+        }
+        done();
+    })
+
+    /**
      * @tc.name   SUB_DCAS_ModelManager_API_4300
      * @tc.number SUB_DCAS_ModelManager_API_4300
      * @tc.desc   Full download flow without authorization dialog (per moduletest

@@ -357,5 +357,88 @@ HWTEST_F(MmsModelStatusCallbackTest, MmsModelStatusCallback_OnModelStatusChanged
     EXPECT_EQ(ret, static_cast<int32_t>(MMSError::E_OK));
 }
 
+/**
+ * @tc.name: MmsModelStatusCallback_OnModelStatusChanged_NetworkPaused
+ * @tc.desc: A DOWNLOAD_PAUSED notification carrying a network error reports a transient pause:
+ *           the trigger-download flag is kept so the SDK can resume the download once the
+ *           network is available again.
+ * @tc.type: FUNC
+ */
+HWTEST_F(MmsModelStatusCallbackTest, MmsModelStatusCallback_OnModelStatusChanged_NetworkPaused, TestSize.Level1)
+{
+    MMSManager::GetInstance().downloadInfo_.erase("test_model");
+    MmsModelStatusCallback callback;
+    sptr<MockModelStatusCallback> mockCallback = new MockModelStatusCallback();
+    EXPECT_CALL(*mockCallback, OnModelStatusChanged).WillOnce(testing::Return(ERR_OK));
+    callback.RegisterCallback("test_model", mockCallback);
+    MMSManager::GetInstance().SetModelIsTriggerDownload(ModelDownloadInfo("test_model"), true);
+
+    ModelDownloadInfo info("test_model");
+    info.SetStatus(ModelStatus::DOWNLOAD_PAUSED);
+    int32_t ret = callback.OnModelStatusChanged(static_cast<int32_t>(MMSError::E_NETWORK_UNAVAILABLE), info);
+    EXPECT_EQ(ret, static_cast<int32_t>(MMSError::E_OK));
+
+    MMSManager &manager = MMSManager::GetInstance();
+    auto it = manager.downloadInfo_.find("test_model");
+    ASSERT_NE(it, manager.downloadInfo_.end());
+    EXPECT_TRUE(it->second.isTriggerDownload);
+    manager.downloadInfo_.erase("test_model");
+}
+
+/**
+ * @tc.name: MmsModelStatusCallback_OnModelStatusChanged_NetworkHoldsDownload
+ * @tc.desc: A network error reported while the model is not in a failed status (for example a
+ *           download the user authorized while offline, which has not started yet) means the
+ *           service continues the download itself: the trigger-download flag is kept.
+ * @tc.type: FUNC
+ */
+HWTEST_F(MmsModelStatusCallbackTest, MmsModelStatusCallback_OnModelStatusChanged_NetworkHoldsDownload, TestSize.Level1)
+{
+    MMSManager::GetInstance().downloadInfo_.erase("test_model");
+    MmsModelStatusCallback callback;
+    sptr<MockModelStatusCallback> mockCallback = new MockModelStatusCallback();
+    EXPECT_CALL(*mockCallback, OnModelStatusChanged).WillOnce(testing::Return(ERR_OK));
+    callback.RegisterCallback("test_model", mockCallback);
+    MMSManager::GetInstance().SetModelIsTriggerDownload(ModelDownloadInfo("test_model"), true);
+
+    ModelDownloadInfo info("test_model");
+    info.SetStatus(ModelStatus::UNDOWNLOADED);
+    int32_t ret = callback.OnModelStatusChanged(static_cast<int32_t>(MMSError::E_NETWORK_UNAVAILABLE), info);
+    EXPECT_EQ(ret, static_cast<int32_t>(MMSError::E_OK));
+
+    MMSManager &manager = MMSManager::GetInstance();
+    auto it = manager.downloadInfo_.find("test_model");
+    ASSERT_NE(it, manager.downloadInfo_.end());
+    EXPECT_TRUE(it->second.isTriggerDownload);
+    manager.downloadInfo_.erase("test_model");
+}
+
+/**
+ * @tc.name: MmsModelStatusCallback_OnModelStatusChanged_NetworkErrorOnFailure
+ * @tc.desc: The same network error reported on a failed download is still a failure: the
+ *           trigger-download flag is cleared.
+ * @tc.type: FUNC
+ */
+HWTEST_F(MmsModelStatusCallbackTest, MmsModelStatusCallback_OnModelStatusChanged_NetworkErrorOnFailure, TestSize.Level1)
+{
+    MMSManager::GetInstance().downloadInfo_.erase("test_model");
+    MmsModelStatusCallback callback;
+    sptr<MockModelStatusCallback> mockCallback = new MockModelStatusCallback();
+    EXPECT_CALL(*mockCallback, OnModelStatusChanged).WillOnce(testing::Return(ERR_OK));
+    callback.RegisterCallback("test_model", mockCallback);
+    MMSManager::GetInstance().SetModelIsTriggerDownload(ModelDownloadInfo("test_model"), true);
+
+    ModelDownloadInfo info("test_model");
+    info.SetStatus(ModelStatus::DOWNLOAD_FAILED);
+    int32_t ret = callback.OnModelStatusChanged(static_cast<int32_t>(MMSError::E_NETWORK_UNAVAILABLE), info);
+    EXPECT_EQ(ret, static_cast<int32_t>(MMSError::E_OK));
+
+    MMSManager &manager = MMSManager::GetInstance();
+    auto it = manager.downloadInfo_.find("test_model");
+    ASSERT_NE(it, manager.downloadInfo_.end());
+    EXPECT_FALSE(it->second.isTriggerDownload);
+    manager.downloadInfo_.erase("test_model");
+}
+
 } // namespace ModelManagerService
 } // namespace OHOS

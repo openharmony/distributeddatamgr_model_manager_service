@@ -15,6 +15,8 @@
 
 #include "modelmanager_napi_status.h"
 
+#include <iterator>
+
 #include "mms_client.h"
 #include "mms_error_code.h"
 #include "mms_logger.h"
@@ -77,6 +79,18 @@ NapiSubscriptionManager &NapiSubscriptionManager::GetInstance()
 }
 
 namespace {
+// Whether the service knows the model, installed or not. Any other answer, including
+// "model not found" for an unregistered model, is returned to the caller.
+int32_t CheckModelRegistered(const std::string &modelName)
+{
+    ModelDownloadInfo info;
+    int32_t ret = MMSClient::GetInstance().GetInstallInfo(modelName, info);
+    if (ret == static_cast<int32_t>(MMSError::MANAGE_E_MODEL_NOT_PRE_INSTALL)) {
+        return static_cast<int32_t>(MMSError::E_OK);
+    }
+    return ret;
+}
+
 // Compare the JS callback stored in the subscription ref with the given callback value.
 bool IsCallbackMatched(napi_env env, napi_ref ref, napi_value callback)
 {
@@ -120,24 +134,57 @@ int32_t NapiSubscriptionManager::SubscribeInner(napi_env env, const std::string 
         return static_cast<int32_t>(MMSError::E_INIT_FAILED);
     }
 
+    Subscription subscription;
+    subscription.ref = ref;
+    subscription.tsfn = tsfn;
+    // The subscription is recorded before the service learns about it: the service may
+    // push the current status as soon as it is registered, and Dispatch only reaches
+    // recorded subscriptions. A registration that fails withdraws the record again.
+    {
+        std::lock_guard<std::mutex> lock(mutex_);
+        subscriptions_[env][modelName].push_back(subscription);
+    }
+
     int32_t ret = ModelStatusDispatcher::GetInstance()->Subscribe(modelName, GetNapiStatusBridge());
     if (ret != static_cast<int32_t>(MMSError::E_OK)) {
         MMS_LOGE("Register status callback failed, modelName=%{public}s, ret=%{public}d",
             modelName.c_str(), ret);
+        WithdrawSubscription(env, modelName, subscription);
         napi_delete_reference(env, ref);
         napi_release_threadsafe_function(tsfn, napi_tsfn_release);
         return ret;
     }
 
-    Subscription subscription;
-    subscription.ref = ref;
-    subscription.tsfn = tsfn;
-    {
-        std::lock_guard<std::mutex> lock(mutex_);
-        subscriptions_[env][modelName].push_back(subscription);
-    }
     MMS_LOGI("Subscribe success, modelName=%{public}s", modelName.c_str());
     return static_cast<int32_t>(MMSError::E_OK);
+}
+
+void NapiSubscriptionManager::WithdrawSubscription(napi_env env, const std::string &modelName,
+    const Subscription &subscription)
+{
+    std::lock_guard<std::mutex> lock(mutex_);
+    auto envIt = subscriptions_.find(env);
+    if (envIt == subscriptions_.end()) {
+        return;
+    }
+    auto modelIt = envIt->second.find(modelName);
+    if (modelIt != envIt->second.end()) {
+        auto &subs = modelIt->second;
+        // The record just added is the last one; compare by identity so an older
+        // subscription of the same model is never taken by mistake.
+        for (auto it = subs.rbegin(); it != subs.rend(); ++it) {
+            if (it->tsfn == subscription.tsfn && it->ref == subscription.ref) {
+                subs.erase(std::next(it).base());
+                break;
+            }
+        }
+        if (subs.empty()) {
+            envIt->second.erase(modelIt);
+        }
+    }
+    if (envIt->second.empty()) {
+        subscriptions_.erase(envIt);
+    }
 }
 
 bool NapiSubscriptionManager::HasMatchingSubscription(napi_env env, const std::string &modelName,
@@ -206,20 +253,21 @@ int32_t NapiSubscriptionManager::Unsubscribe(napi_env env, const std::string &mo
     napi_value callback, bool hasCallback)
 {
     std::vector<std::string> modelsToUnregister;
+    bool hadSubscription = false;
     {
         std::lock_guard<std::mutex> lock(mutex_);
         auto envIt = subscriptions_.find(env);
-        if (envIt == subscriptions_.end() || envIt->second.empty()) {
-            return static_cast<int32_t>(MMSError::E_OK);
-        }
-        if (modelName.empty()) {
-            // Off all: remove every model subscription of this env.
-            RemoveAll(env, envIt->second, modelsToUnregister);
-        } else {
-            RemoveMatching(env, envIt->second, modelName, callback, hasCallback, modelsToUnregister);
-        }
-        if (envIt->second.empty()) {
-            subscriptions_.erase(envIt);
+        if (envIt != subscriptions_.end() && !envIt->second.empty()) {
+            if (modelName.empty()) {
+                // Off all: remove every model subscription of this env.
+                RemoveAll(env, envIt->second, modelsToUnregister);
+            } else {
+                hadSubscription = envIt->second.count(modelName) > 0;
+                RemoveMatching(env, envIt->second, modelName, callback, hasCallback, modelsToUnregister);
+            }
+            if (envIt->second.empty()) {
+                subscriptions_.erase(envIt);
+            }
         }
     }
     // Unregister outside mutex_: this is a synchronous cross-process call and must not block
@@ -234,6 +282,12 @@ int32_t NapiSubscriptionManager::Unsubscribe(napi_env env, const std::string &mo
                 result = ret;
             }
         }
+    }
+    // This env never subscribed to the model. For a registered model that is a harmless
+    // no-op, but an unregistered model must be reported instead of a hollow success; only
+    // the service knows which models are registered.
+    if (result == static_cast<int32_t>(MMSError::E_OK) && !modelName.empty() && !hadSubscription) {
+        result = CheckModelRegistered(modelName);
     }
     return result;
 }

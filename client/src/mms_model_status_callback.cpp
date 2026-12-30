@@ -20,6 +20,14 @@
 
 namespace OHOS {
 namespace ModelManagerService {
+namespace {
+// Statuses in which a download attempt has definitively failed.
+bool IsFailureStatus(ModelStatus status)
+{
+    return status == ModelStatus::DOWNLOAD_FAILED || status == ModelStatus::COPY_FAILED ||
+           status == ModelStatus::INSTALL_FAILED || status == ModelStatus::COMPILE_FAILED;
+}
+}  // namespace
 
 MmsModelStatusCallback::MmsModelStatusCallback()
 {
@@ -57,8 +65,11 @@ int32_t MmsModelStatusCallback::OnModelStatusChanged(int32_t error, const ModelD
     callback->OnModelStatusChanged(error, info);
     // Download failed or success, no need set recover flag
     // User-switch pause is transient; keep the recover flag so the SDK can resume later.
+    // A network error on a status that is not a failure is a hold the service ends by itself
+    // once the network allows it, like a pause the user switched away from.
+    bool networkHold = IsNetworkError(error) && !IsFailureStatus(info.GetStatus());
     if ((error != static_cast<int32_t>(MMSError::E_OK) &&
-         error != static_cast<int32_t>(MMSError::MANAGE_E_USER_SWITCH_PAUSED)) ||
+         error != static_cast<int32_t>(MMSError::MANAGE_E_USER_SWITCH_PAUSED) && !networkHold) ||
         info.GetStatus() == ModelStatus::READY) {
         MMS_LOGI("Download fail or Download success, set model no triger");
         MMSManager::GetInstance().SetModelIsTriggerDownload(info, false);

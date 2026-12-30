@@ -990,6 +990,9 @@ ohos_unittest("ModelAuthManagerTest") {
     "ability_base:want",
     "ability_runtime:ability_connect_callback_stub",
     "access_token:libaccesstoken_sdk",
+    "common_event_service:cesfwk_innerkits",
+    "ffrt:libffrt",
+    "ability_runtime:wantagent_innerkits",
     "samgr:samgr_proxy",
   ]
 }

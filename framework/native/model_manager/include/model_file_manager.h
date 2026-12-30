@@ -85,6 +85,10 @@ private:
     ModelFileManager &operator=(ModelFileManager &&) = delete;
 
     int32_t DownLoadCallback(int32_t status, ModelDownloadInfo &info);
+    // Wires the download manager to this manager: download progress goes through
+    // DownLoadCallback, a status restored by the service after a cancel is only reported
+    // to the business because nothing was installed for it.
+    void RegisterDownloadCallbacks();
     // 判定与编译输入均取 ROM 白名单声明
     bool IsPendingCompile(const ModelDownloadInfo &info, ModelConfig &modelConfig);
     // READY 状态安装收尾：在线编译（可选）→ 配置落盘 → 授权清理 → 通知；
@@ -160,6 +164,33 @@ private:
     void InitAllModelUpdateStatus();
     void RebuildModelLockFiles();
     int32_t CheckDownloadParam(const ModelDownloadInfo &info);
+    // Cancel of a COPY_FAILED / INSTALL_FAILED model: the transfer is over, so
+    // only the package this attempt downloaded is removed and the model settles
+    // back to its previous state (READY while a version is still installed,
+    // otherwise UNDOWNLOADED). Always resolves; a cleanup failure only logs. The
+    // business is told once when the status changed.
+    // Caller must hold mutex_.
+    int32_t CancelFailedInstall(const std::string &modelName, ModelConfig config);
+    // Removes what a failed attempt staged when its target version is unknown: the
+    // HTTPS package, and every version directory under the model root other than the
+    // directory of installedConfig (all of them when no version is installed). When an
+    // installed version has no directory to name, every version directory stays.
+    // Anything outside the service's model root stays as well.
+    // Caller must hold mutex_.
+    void RemoveStagedVersions(const std::string &modelName, const ModelConfig &config,
+        const ModelConfig &installedConfig);
+    // The package of an HTTPS model, staged next to the model roots.
+    void RemoveStagedPackageFile(const std::string &modelName);
+    // The directory of the installed version; false when it cannot be named.
+    bool LocateInstalledDir(const ModelConfig &installedConfig, std::string &installedDir);
+    // Removes one staged version directory and the package the engine keeps for it.
+    void RemoveStagedVersionDir(const std::string &modelName, const ModelConfig &config,
+        const std::string &version, const std::string &stagedDir);
+    // Removes the files a failed attempt staged under the service box: the HTTPS
+    // package and the version directory (which holds the staged plugin package).
+    // The directory of installedVersion and anything outside the model root stay.
+    void RemoveStagedPackage(const std::string &modelName, const ModelConfig &config,
+        const std::string &installedVersion);
     int32_t GetCloudRomDownloadPath(const std::string &modelName, std::string &downloadPath);
     int32_t CheckDiskSpaceBeforeDownload(const ModelConfig &romConfig, const std::string &modelName);
     int32_t CheckDownloadAuth(const ModelDownloadInfo &info, const ModelConfig &romConfig, bool skipAuth,

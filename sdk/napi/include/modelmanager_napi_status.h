@@ -82,6 +82,10 @@ private:
     // Remove every model subscription of an env; collect bridge models as above.
     // Must be called with mutex_ held.
     void RemoveAll(napi_env env, EnvSubscriptions &envSubs, std::vector<std::string> &modelsToUnregister);
+    // Withdraw a subscription that was recorded ahead of its service registration
+    // because that registration failed. Only that record goes: a concurrent
+    // unsubscribe may have released it already. Must be called WITHOUT mutex_ held.
+    void WithdrawSubscription(napi_env env, const std::string &modelName, const Subscription &subscription);
     void ClearEnv(napi_env env);
 
     std::mutex mutex_;

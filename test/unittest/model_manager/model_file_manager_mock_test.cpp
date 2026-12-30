@@ -78,6 +78,13 @@ public:
             .WillByDefault(Return(static_cast<int32_t>(MMSError::E_OK)));
         ON_CALL(*statusMock, GetConvergedCompileModels())
             .WillByDefault(Return(std::vector<std::string>{}));
+        // The mocks are singletons: an expectation an earlier case left behind, such as
+        // "never called", would otherwise fail whichever later case makes the call.
+        testing::Mock::VerifyAndClearExpectations(dlMock_);
+        testing::Mock::VerifyAndClearExpectations(cfgMock);
+        testing::Mock::VerifyAndClearExpectations(statusMock);
+        testing::Mock::VerifyAndClearExpectations(MMSTimerMock::GetInstance());
+        testing::Mock::VerifyAndClearExpectations(CommonUtilsMock::GetInstance());
     }
 
     void TearDown() override
@@ -351,6 +358,27 @@ ModelConfig CreatePluginConfig(const std::string &modelName = TEST_MODEL)
     config.updateType = UpdateType::PLUGIN;
     config.network = NetworkType::NETWORK_ONLY_WIFI;
     return config;
+}
+
+// The mocks are singletons shared by every case of this file. A case that
+// constrains them restores the fixture defaults when it ends, so later cases
+// do not inherit its network, status or download-manager answers.
+void RestoreDownloadMocks()
+{
+    EXPECT_CALL(*ModelStatusManagerMock::GetInstance(), GetModelStatus(_))
+        .WillRepeatedly(Return(ModelStatus::UNKNOWN));
+    EXPECT_CALL(*ModelStatusManagerMock::GetInstance(), SetModelStatus(_, _))
+        .WillRepeatedly(Return(static_cast<int32_t>(MMSError::E_OK)));
+    EXPECT_CALL(*ModelConfigManagerMock::GetInstance(), GetInstallModelConfig(_, _))
+        .WillRepeatedly(Return(static_cast<int32_t>(MMSError::E_OK)));
+    EXPECT_CALL(*CommonUtilsMock::GetInstance(), CheckNetworkState(_))
+        .WillRepeatedly(Return(static_cast<int32_t>(MMSError::E_OK)));
+    EXPECT_CALL(*ModelDownloadManagerMock::GetInstance(), Cancel(_))
+        .WillRepeatedly(Return(static_cast<int32_t>(MMSError::E_OK)));
+    EXPECT_CALL(*ModelDownloadManagerMock::GetInstance(), DeleteModel(_))
+        .WillRepeatedly(Return(static_cast<int32_t>(MMSError::E_OK)));
+    EXPECT_CALL(*ModelDownloadManagerMock::GetInstance(), Resume(_))
+        .WillRepeatedly(Return(static_cast<int32_t>(MMSError::E_OK)));
 }
 }  // namespace
 
@@ -1283,6 +1311,9 @@ HWTEST_F(ModelFileManagerMockTest, Resume_PluginResume_001, TestSize.Level1)
         .WillRepeatedly(DoAll(SetArgReferee<1>(romConfig), Return(true)));
     EXPECT_CALL(*ModelStatusManagerMock::GetInstance(), GetModelStatus(TEST_MODEL))
         .WillRepeatedly(Return(ModelStatus::DOWNLOAD_PAUSED));
+    // Resume checks the configured network before dispatching; the network is available here.
+    EXPECT_CALL(*CommonUtilsMock::GetInstance(), CheckNetworkState(_))
+        .WillRepeatedly(Return(static_cast<int32_t>(MMSError::E_OK)));
     EXPECT_CALL(*dlMock_, Resume(_))
         .WillRepeatedly(Return(static_cast<int32_t>(MMSError::E_OK)));
 
@@ -1290,6 +1321,58 @@ HWTEST_F(ModelFileManagerMockTest, Resume_PluginResume_001, TestSize.Level1)
     ModelDownloadInfo info(TEST_MODEL);
     int32_t ret = manager_->Resume(info);
     EXPECT_EQ(ret, static_cast<int32_t>(MMSError::E_OK));
+}
+
+/**
+ * @tc.name: Resume_WarmVersionCache_NetworkUnavailable_001
+ * @tc.desc: a paused model with a warm version cache reports the network error on resume while the
+ *           configured network is unavailable, instead of parking the task silently
+ * @tc.type: FUNC
+ */
+HWTEST_F(ModelFileManagerMockTest, Resume_WarmVersionCache_NetworkUnavailable_001, TestSize.Level1)
+{
+    ModelConfig romConfig = CreatePluginConfig();
+    EXPECT_CALL(*ModelConfigManagerMock::GetInstance(), IsModelSupported(TEST_MODEL, _))
+        .WillRepeatedly(DoAll(SetArgReferee<1>(romConfig), Return(true)));
+    EXPECT_CALL(*ModelStatusManagerMock::GetInstance(), GetModelStatus(TEST_MODEL))
+        .WillRepeatedly(Return(ModelStatus::DOWNLOAD_PAUSED));
+    EXPECT_CALL(*CommonUtilsMock::GetInstance(), CheckNetworkState(NetworkType::NETWORK_ONLY_WIFI))
+        .WillRepeatedly(Return(static_cast<int32_t>(MMSError::E_WLAN_UNAVAILABLE)));
+    // Where the network is checked differs between layouts: the download manager
+    // must not be started, and answers with the same error when it is asked.
+    EXPECT_CALL(*dlMock_, Resume(_))
+        .WillRepeatedly(Return(static_cast<int32_t>(MMSError::E_WLAN_UNAVAILABLE)));
+
+    manager_->modelNewVersions_[TEST_MODEL] = "11100000001";
+    ModelDownloadInfo info(TEST_MODEL);
+    EXPECT_EQ(manager_->Resume(info), static_cast<int32_t>(MMSError::E_WLAN_UNAVAILABLE));
+    // The rejected resume leaves the model paused with its target version kept for a later retry.
+    EXPECT_EQ(manager_->modelNewVersions_[TEST_MODEL], "11100000001");
+    RestoreDownloadMocks();
+}
+
+/**
+ * @tc.name: Resume_DownloadFailed_NetworkUnavailable_002
+ * @tc.desc: a download-failed model reports the unmet cellular network condition on resume
+ * @tc.type: FUNC
+ */
+HWTEST_F(ModelFileManagerMockTest, Resume_DownloadFailed_NetworkUnavailable_002, TestSize.Level1)
+{
+    ModelConfig romConfig = CreatePluginConfig();
+    romConfig.network = NetworkType::NETWORK_WIFI_AND_CELLULAR;
+    EXPECT_CALL(*ModelConfigManagerMock::GetInstance(), IsModelSupported(TEST_MODEL, _))
+        .WillRepeatedly(DoAll(SetArgReferee<1>(romConfig), Return(true)));
+    EXPECT_CALL(*ModelStatusManagerMock::GetInstance(), GetModelStatus(TEST_MODEL))
+        .WillRepeatedly(Return(ModelStatus::DOWNLOAD_FAILED));
+    EXPECT_CALL(*CommonUtilsMock::GetInstance(), CheckNetworkState(NetworkType::NETWORK_WIFI_AND_CELLULAR))
+        .WillRepeatedly(Return(static_cast<int32_t>(MMSError::E_NETWORK_UNAVAILABLE)));
+    EXPECT_CALL(*dlMock_, Resume(_))
+        .WillRepeatedly(Return(static_cast<int32_t>(MMSError::E_NETWORK_UNAVAILABLE)));
+
+    manager_->modelNewVersions_[TEST_MODEL] = "11100000001";
+    ModelDownloadInfo info(TEST_MODEL);
+    EXPECT_EQ(manager_->Resume(info), static_cast<int32_t>(MMSError::E_NETWORK_UNAVAILABLE));
+    RestoreDownloadMocks();
 }
 
 /**
@@ -1352,10 +1435,35 @@ HWTEST_F(ModelFileManagerMockTest, UnregisterStatusCallback_EmptyName_001, TestS
  */
 HWTEST_F(ModelFileManagerMockTest, UnregisterStatusCallback_NotFound_001, TestSize.Level1)
 {
+    // The model is registered in the config; only its callback is absent.
+    ModelConfig romConfig = CreatePluginConfig();
+    EXPECT_CALL(*ModelConfigManagerMock::GetInstance(), IsModelSupported(TEST_MODEL, _))
+        .WillRepeatedly(DoAll(SetArgReferee<1>(romConfig), Return(true)));
     manager_->callbacks_.erase(TEST_MODEL);
     ModelDownloadInfo info(TEST_MODEL);
     int32_t ret = manager_->UnregisterStatusCallback(info);
     EXPECT_EQ(ret, static_cast<int32_t>(MMSError::E_OK));
+}
+
+/**
+ * @tc.name: UnregisterStatusCallback_NotRegisteredModel_002
+ * @tc.desc: a model that is not registered in any config has nothing to unsubscribe from and
+ *           is reported as not found instead of a hollow success
+ * @tc.type: FUNC
+ */
+HWTEST_F(ModelFileManagerMockTest, UnregisterStatusCallback_NotRegisteredModel_002, TestSize.Level1)
+{
+    EXPECT_CALL(*ModelConfigManagerMock::GetInstance(), IsModelSupported(TEST_MODEL, _))
+        .WillRepeatedly(Return(false));
+    ModelDownloadInfo info(TEST_MODEL);
+    int32_t ret = manager_->UnregisterStatusCallback(info);
+    EXPECT_EQ(ret, static_cast<int32_t>(MMSError::E_MODEL_NOT_FOUND));
+
+    // The config mock is a singleton shared by later cases: restore the supported answer
+    // the preceding registration cases left behind.
+    ModelConfig romConfig = CreatePluginConfig();
+    EXPECT_CALL(*ModelConfigManagerMock::GetInstance(), IsModelSupported(TEST_MODEL, _))
+        .WillRepeatedly(DoAll(SetArgReferee<1>(romConfig), Return(true)));
 }
 
 /**
@@ -1903,10 +2011,683 @@ HWTEST_F(ModelFileManagerMockTest, Resume_Plugin_002, TestSize.Level1)
         .WillRepeatedly(DoAll(SetArgReferee<1>(romCfg), Return(true)));
     EXPECT_CALL(*ModelStatusManagerMock::GetInstance(), GetModelStatus(_))
         .WillRepeatedly(Return(ModelStatus::DOWNLOAD_PAUSED));
+    // Resume checks the configured network before dispatching; the network is available here.
+    EXPECT_CALL(*CommonUtilsMock::GetInstance(), CheckNetworkState(_))
+        .WillRepeatedly(Return(static_cast<int32_t>(MMSError::E_OK)));
     EXPECT_CALL(*dlMock_, Resume(_)).WillOnce(Return(static_cast<int32_t>(MMSError::E_OK)));
     manager_->modelNewVersions_["m"] = "1000";
     ModelDownloadInfo info("m");
     EXPECT_EQ(manager_->Resume(info), static_cast<int32_t>(MMSError::E_OK));
+}
+
+namespace {
+// Records the notifications the service sends to the business callback of a model.
+class RecordingStatusCallback : public IModelStatusCallback {
+public:
+    int32_t OnModelStatusChanged(int32_t error, const ModelDownloadInfo &info) override
+    {
+        errors_.push_back(error);
+        statuses_.push_back(info.GetStatus());
+        versions_.push_back(info.GetVersion());
+        return static_cast<int32_t>(MMSError::E_OK);
+    }
+    sptr<IRemoteObject> AsObject() override
+    {
+        return nullptr;
+    }
+
+    std::vector<int32_t> errors_;
+    std::vector<ModelStatus> statuses_;
+    std::vector<std::string> versions_;
+};
+
+// Creates a small file, so that a test can tell a directory the service kept.
+bool WriteTextFile(const std::string &path)
+{
+    std::ofstream file(path, std::ios::out | std::ios::trunc);
+    if (!file.is_open()) {
+        return false;
+    }
+    file << "content";
+    return true;
+}
+
+// StartTimer(name, timeout, callback): the callback is the third argument.
+constexpr int TIMER_CALLBACK_ARG_INDEX = 2;
+// A READY of the download callback is told to the business twice: once for the
+// status itself and once more for the usage record that follows it.
+constexpr size_t READY_NOTIFICATION_COUNT = 2;
+
+// Captures the timer task the service queues a business notification on.
+void CaptureNotificationTask(TimerCallback &task)
+{
+    EXPECT_CALL(*MMSTimerMock::GetInstance(), StartTimer(testing::StrEq("ModelStatusChange"), _, _))
+        .WillRepeatedly(DoAll(testing::SaveArg<TIMER_CALLBACK_ARG_INDEX>(&task),
+            Return(static_cast<int32_t>(MMSError::E_OK))));
+}
+
+// Runs the captured task, i.e. delivers the business notification synchronously.
+void DeliverNotification(const TimerCallback &task)
+{
+    EXPECT_NE(task, nullptr);
+    if (task != nullptr) {
+        task("ModelStatusChange");
+    }
+}
+
+}  // namespace
+
+// ---------------------------------------------------------------------------
+// Cancel after a copy/install failure: the transfer is over, so no engine task
+// is cancelled. The package this attempt downloaded is removed and the request
+// resolves.
+// ---------------------------------------------------------------------------
+
+/**
+ * @tc.name: Cancel_CopyFailed_DeletesDownloadedModel_001
+ * @tc.desc: cancelling a copy-failed model removes the downloaded package through DeleteModel,
+ *           never cancels an engine task, and settles a never-installed model back to UNDOWNLOADED
+ * @tc.type: FUNC
+ */
+HWTEST_F(ModelFileManagerMockTest, Cancel_CopyFailed_DeletesDownloadedModel_001, TestSize.Level1)
+{
+    ModelConfig romConfig = CreatePluginConfig();
+    EXPECT_CALL(*ModelConfigManagerMock::GetInstance(), IsModelSupported(TEST_MODEL, _))
+        .WillRepeatedly(DoAll(SetArgReferee<1>(romConfig), Return(true)));
+    EXPECT_CALL(*ModelStatusManagerMock::GetInstance(), GetModelStatus(TEST_MODEL))
+        .WillRepeatedly(Return(ModelStatus::COPY_FAILED));
+    EXPECT_CALL(*ModelConfigManagerMock::GetInstance(), GetInstallModelConfig(TEST_MODEL, _))
+        .WillRepeatedly(Return(static_cast<int32_t>(MMSError::MANAGE_E_MODEL_NOT_PRE_INSTALL)));
+    EXPECT_CALL(*dlMock_, Cancel(_)).Times(0);
+    EXPECT_CALL(*dlMock_, DeleteModel(_)).WillOnce(Return(static_cast<int32_t>(MMSError::E_OK)));
+    EXPECT_CALL(*ModelStatusManagerMock::GetInstance(), SetModelStatus(TEST_MODEL, ModelStatus::UNDOWNLOADED))
+        .WillOnce(Return(static_cast<int32_t>(MMSError::E_OK)));
+
+    manager_->modelNewVersions_[TEST_MODEL] = "11100000001";
+    ModelDownloadInfo info(TEST_MODEL);
+    EXPECT_EQ(manager_->Cancel(info), static_cast<int32_t>(MMSError::E_OK));
+    // The abandoned attempt no longer has a target version to resume.
+    EXPECT_TRUE(manager_->modelNewVersions_[TEST_MODEL].empty());
+    RestoreDownloadMocks();
+}
+
+/**
+ * @tc.name: Cancel_InstallFailed_KeepsInstalledVersion_002
+ * @tc.desc: cancelling an install-failed update removes the downloaded package and settles the
+ *           model back to READY because an older version is still installed
+ * @tc.type: FUNC
+ */
+HWTEST_F(ModelFileManagerMockTest, Cancel_InstallFailed_KeepsInstalledVersion_002, TestSize.Level1)
+{
+    ModelConfig romConfig = CreatePluginConfig();
+    EXPECT_CALL(*ModelConfigManagerMock::GetInstance(), IsModelSupported(TEST_MODEL, _))
+        .WillRepeatedly(DoAll(SetArgReferee<1>(romConfig), Return(true)));
+    EXPECT_CALL(*ModelStatusManagerMock::GetInstance(), GetModelStatus(TEST_MODEL))
+        .WillRepeatedly(Return(ModelStatus::INSTALL_FAILED));
+    ModelConfig installedConfig = CreatePluginConfig(TEST_MODEL);
+    installedConfig.modelVersionCode = "11100000000";
+    EXPECT_CALL(*ModelConfigManagerMock::GetInstance(), GetInstallModelConfig(TEST_MODEL, _))
+        .WillRepeatedly(DoAll(SetArgReferee<1>(installedConfig), Return(static_cast<int32_t>(MMSError::E_OK))));
+    EXPECT_CALL(*dlMock_, Cancel(_)).Times(0);
+    EXPECT_CALL(*dlMock_, DeleteModel(_)).WillOnce(Return(static_cast<int32_t>(MMSError::E_OK)));
+    EXPECT_CALL(*ModelStatusManagerMock::GetInstance(), SetModelStatus(TEST_MODEL, ModelStatus::READY))
+        .WillOnce(Return(static_cast<int32_t>(MMSError::E_OK)));
+
+    manager_->modelNewVersions_[TEST_MODEL] = "11100000001";
+    ModelDownloadInfo info(TEST_MODEL);
+    EXPECT_EQ(manager_->Cancel(info), static_cast<int32_t>(MMSError::E_OK));
+    EXPECT_TRUE(manager_->modelNewVersions_[TEST_MODEL].empty());
+    RestoreDownloadMocks();
+}
+
+/**
+ * @tc.name: Cancel_InstallFailed_DeleteErrorStillResolves_003
+ * @tc.desc: a failing engine-side deletion neither rejects the cancel nor skips the status restore
+ * @tc.type: FUNC
+ */
+HWTEST_F(ModelFileManagerMockTest, Cancel_InstallFailed_DeleteErrorStillResolves_003, TestSize.Level1)
+{
+    ModelConfig romConfig = CreatePluginConfig();
+    EXPECT_CALL(*ModelConfigManagerMock::GetInstance(), IsModelSupported(TEST_MODEL, _))
+        .WillRepeatedly(DoAll(SetArgReferee<1>(romConfig), Return(true)));
+    EXPECT_CALL(*ModelStatusManagerMock::GetInstance(), GetModelStatus(TEST_MODEL))
+        .WillRepeatedly(Return(ModelStatus::INSTALL_FAILED));
+    EXPECT_CALL(*ModelConfigManagerMock::GetInstance(), GetInstallModelConfig(TEST_MODEL, _))
+        .WillRepeatedly(Return(static_cast<int32_t>(MMSError::MANAGE_E_MODEL_NOT_PRE_INSTALL)));
+    EXPECT_CALL(*dlMock_, DeleteModel(_)).WillOnce(Return(static_cast<int32_t>(MMSError::E_FAULT)));
+    EXPECT_CALL(*ModelStatusManagerMock::GetInstance(), SetModelStatus(TEST_MODEL, ModelStatus::UNDOWNLOADED))
+        .WillOnce(Return(static_cast<int32_t>(MMSError::E_OK)));
+
+    manager_->modelNewVersions_[TEST_MODEL] = "11100000001";
+    ModelDownloadInfo info(TEST_MODEL);
+    EXPECT_EQ(manager_->Cancel(info), static_cast<int32_t>(MMSError::E_OK));
+    RestoreDownloadMocks();
+}
+
+/**
+ * @tc.name: Cancel_Ready_NeitherCancelsNorDeletes_004
+ * @tc.desc: a READY model is outside the download lifecycle: cancel stays a no-op that touches
+ *           neither the engine task nor any downloaded package
+ * @tc.type: FUNC
+ */
+HWTEST_F(ModelFileManagerMockTest, Cancel_Ready_NeitherCancelsNorDeletes_004, TestSize.Level1)
+{
+    ModelConfig romConfig = CreatePluginConfig();
+    EXPECT_CALL(*ModelConfigManagerMock::GetInstance(), IsModelSupported(TEST_MODEL, _))
+        .WillRepeatedly(DoAll(SetArgReferee<1>(romConfig), Return(true)));
+    EXPECT_CALL(*ModelStatusManagerMock::GetInstance(), GetModelStatus(TEST_MODEL))
+        .WillRepeatedly(Return(ModelStatus::READY));
+    EXPECT_CALL(*dlMock_, Cancel(_)).Times(0);
+    EXPECT_CALL(*dlMock_, DeleteModel(_)).Times(0);
+    EXPECT_CALL(*ModelStatusManagerMock::GetInstance(), SetModelStatus(_, _)).Times(0);
+
+    ModelDownloadInfo info(TEST_MODEL);
+    EXPECT_EQ(manager_->Cancel(info), static_cast<int32_t>(MMSError::E_OK));
+    RestoreDownloadMocks();
+}
+
+// ---------------------------------------------------------------------------
+// Cancelling a model whose copy or install failed settles it like an
+// in-flight cancel: the business is told once where the model settled.
+// ---------------------------------------------------------------------------
+
+/**
+ * @tc.name: Cancel_InstallFailed_ReportsRestoredStatus_001
+ * @tc.desc: cancelling an install-failed update settles the model back to READY and tells the
+ *           business once, with E_OK and the installed version; nothing was installed, so no
+ *           configuration is written for it
+ * @tc.type: FUNC
+ */
+HWTEST_F(ModelFileManagerMockTest, Cancel_InstallFailed_ReportsRestoredStatus_001, TestSize.Level1)
+{
+    auto cfgMock = ModelConfigManagerMock::GetInstance();
+    auto statusMock = ModelStatusManagerMock::GetInstance();
+    ModelConfig romConfig = CreatePluginConfig();
+    EXPECT_CALL(*cfgMock, IsModelSupported(TEST_MODEL, _))
+        .WillRepeatedly(DoAll(SetArgReferee<1>(romConfig), Return(true)));
+    EXPECT_CALL(*statusMock, GetModelStatus(TEST_MODEL))
+        .WillRepeatedly(Return(ModelStatus::INSTALL_FAILED));
+    ModelConfig installedConfig = CreatePluginConfig(TEST_MODEL);
+    installedConfig.modelVersionCode = "11100000000";
+    EXPECT_CALL(*cfgMock, GetInstallModelConfig(TEST_MODEL, _))
+        .WillRepeatedly(DoAll(SetArgReferee<1>(installedConfig), Return(static_cast<int32_t>(MMSError::E_OK))));
+    EXPECT_CALL(*dlMock_, Cancel(_)).Times(0);
+    EXPECT_CALL(*dlMock_, DeleteModel(_)).WillOnce(Return(static_cast<int32_t>(MMSError::E_OK)));
+    EXPECT_CALL(*statusMock, SetModelStatus(TEST_MODEL, ModelStatus::READY))
+        .WillOnce(Return(static_cast<int32_t>(MMSError::E_OK)));
+    // A restored READY is not an install completion: nothing is flushed.
+    EXPECT_CALL(*cfgMock, FlushModelConfig(_, _)).Times(0);
+
+    sptr<RecordingStatusCallback> business = sptr<RecordingStatusCallback>::MakeSptr();
+    manager_->callbacks_[TEST_MODEL] = business;
+    TimerCallback notifyTask;
+    CaptureNotificationTask(notifyTask);
+
+    manager_->modelNewVersions_[TEST_MODEL] = "11100000001";
+    ModelDownloadInfo info(TEST_MODEL);
+    EXPECT_EQ(manager_->Cancel(info), static_cast<int32_t>(MMSError::E_OK));
+    DeliverNotification(notifyTask);
+
+    ASSERT_EQ(business->errors_.size(), static_cast<size_t>(1));
+    EXPECT_EQ(business->errors_[0], static_cast<int32_t>(MMSError::E_OK));
+    EXPECT_EQ(business->statuses_[0], ModelStatus::READY);
+    // What any report of the attempt carries: its target version, nothing added.
+    EXPECT_EQ(business->versions_[0], "11100000001");
+
+    manager_->callbacks_.erase(TEST_MODEL);
+    RestoreDownloadMocks();
+}
+
+/**
+ * @tc.name: Cancel_CopyFailed_ReportsRestoredStatus_002
+ * @tc.desc: cancelling a copy-failed model that was never installed settles it back to
+ *           UNDOWNLOADED and tells the business once with E_OK
+ * @tc.type: FUNC
+ */
+HWTEST_F(ModelFileManagerMockTest, Cancel_CopyFailed_ReportsRestoredStatus_002, TestSize.Level1)
+{
+    auto cfgMock = ModelConfigManagerMock::GetInstance();
+    auto statusMock = ModelStatusManagerMock::GetInstance();
+    ModelConfig romConfig = CreatePluginConfig();
+    EXPECT_CALL(*cfgMock, IsModelSupported(TEST_MODEL, _))
+        .WillRepeatedly(DoAll(SetArgReferee<1>(romConfig), Return(true)));
+    EXPECT_CALL(*statusMock, GetModelStatus(TEST_MODEL))
+        .WillRepeatedly(Return(ModelStatus::COPY_FAILED));
+    EXPECT_CALL(*cfgMock, GetInstallModelConfig(TEST_MODEL, _))
+        .WillRepeatedly(Return(static_cast<int32_t>(MMSError::MANAGE_E_MODEL_NOT_PRE_INSTALL)));
+    EXPECT_CALL(*dlMock_, DeleteModel(_)).WillOnce(Return(static_cast<int32_t>(MMSError::E_OK)));
+    EXPECT_CALL(*statusMock, SetModelStatus(TEST_MODEL, ModelStatus::UNDOWNLOADED))
+        .WillOnce(Return(static_cast<int32_t>(MMSError::E_OK)));
+
+    sptr<RecordingStatusCallback> business = sptr<RecordingStatusCallback>::MakeSptr();
+    manager_->callbacks_[TEST_MODEL] = business;
+    TimerCallback notifyTask;
+    CaptureNotificationTask(notifyTask);
+
+    manager_->modelNewVersions_[TEST_MODEL] = "11100000001";
+    ModelDownloadInfo info(TEST_MODEL);
+    EXPECT_EQ(manager_->Cancel(info), static_cast<int32_t>(MMSError::E_OK));
+    DeliverNotification(notifyTask);
+
+    ASSERT_EQ(business->errors_.size(), static_cast<size_t>(1));
+    EXPECT_EQ(business->errors_[0], static_cast<int32_t>(MMSError::E_OK));
+    EXPECT_EQ(business->statuses_[0], ModelStatus::UNDOWNLOADED);
+
+    manager_->callbacks_.erase(TEST_MODEL);
+    RestoreDownloadMocks();
+}
+
+/**
+ * @tc.name: Cancel_FailedInstall_RestoreRejected_NoReport_003
+ * @tc.desc: when the status manager rejects the restore nothing changed for the business, which
+ *           is not told; the request itself still resolves
+ * @tc.type: FUNC
+ */
+HWTEST_F(ModelFileManagerMockTest, Cancel_FailedInstall_RestoreRejected_NoReport_003, TestSize.Level1)
+{
+    auto cfgMock = ModelConfigManagerMock::GetInstance();
+    auto statusMock = ModelStatusManagerMock::GetInstance();
+    ModelConfig romConfig = CreatePluginConfig();
+    EXPECT_CALL(*cfgMock, IsModelSupported(TEST_MODEL, _))
+        .WillRepeatedly(DoAll(SetArgReferee<1>(romConfig), Return(true)));
+    EXPECT_CALL(*statusMock, GetModelStatus(TEST_MODEL))
+        .WillRepeatedly(Return(ModelStatus::INSTALL_FAILED));
+    EXPECT_CALL(*cfgMock, GetInstallModelConfig(TEST_MODEL, _))
+        .WillRepeatedly(Return(static_cast<int32_t>(MMSError::MANAGE_E_MODEL_NOT_PRE_INSTALL)));
+    EXPECT_CALL(*dlMock_, DeleteModel(_)).WillOnce(Return(static_cast<int32_t>(MMSError::E_OK)));
+    EXPECT_CALL(*statusMock, SetModelStatus(TEST_MODEL, ModelStatus::UNDOWNLOADED))
+        .WillOnce(Return(static_cast<int32_t>(MMSError::MANAGE_E_MODEL_SET_STATUS_FAILED)));
+    EXPECT_CALL(*MMSTimerMock::GetInstance(), StartTimer(_, _, _)).Times(0);
+
+    manager_->modelNewVersions_[TEST_MODEL] = "11100000001";
+    ModelDownloadInfo info(TEST_MODEL);
+    EXPECT_EQ(manager_->Cancel(info), static_cast<int32_t>(MMSError::E_OK));
+    RestoreDownloadMocks();
+}
+
+// ---------------------------------------------------------------------------
+// Cancelling after a service restart: the target version and the engine
+// callback registration only lived in memory and are gone.
+// ---------------------------------------------------------------------------
+
+/**
+ * @tc.name: Cancel_EmptyTargetVersion_RequeriesAndReregisters_001
+ * @tc.desc: without a target version the service looks it up again and registers the engine
+ *           callback again before the cancel request goes out, and the engine receives the
+ *           re-queried version
+ * @tc.type: FUNC
+ */
+HWTEST_F(ModelFileManagerMockTest, Cancel_EmptyTargetVersion_RequeriesAndReregisters_001, TestSize.Level1)
+{
+    auto cfgMock = ModelConfigManagerMock::GetInstance();
+    auto statusMock = ModelStatusManagerMock::GetInstance();
+    ModelConfig romConfig = CreatePluginConfig();
+    EXPECT_CALL(*cfgMock, IsModelSupported(TEST_MODEL, _))
+        .WillRepeatedly(DoAll(SetArgReferee<1>(romConfig), Return(true)));
+    EXPECT_CALL(*statusMock, GetModelStatus(TEST_MODEL))
+        .WillRepeatedly(Return(ModelStatus::DOWNLOAD_PAUSED));
+    EXPECT_CALL(*CommonUtilsMock::GetInstance(), CheckNetworkState(_))
+        .WillRepeatedly(Return(static_cast<int32_t>(MMSError::E_OK)));
+    EXPECT_CALL(*dlMock_, GetModelUpdateInfo(_, _))
+        .WillOnce([](const ModelConfig &, ModelDownloadInfo &out) {
+            out.SetVersion("11100000002");
+            out.SetStatus(ModelStatus::NEED_UPDATE);
+            return static_cast<int32_t>(MMSError::E_OK);
+        });
+
+    testing::InSequence inOrder;
+    EXPECT_CALL(*dlMock_, EnsureDownloadCallback(_)).WillOnce(Return(static_cast<int32_t>(MMSError::E_OK)));
+    EXPECT_CALL(*dlMock_, Cancel(_))
+        .WillOnce([](const ModelConfig &config) {
+            EXPECT_EQ(config.modelVersionCode, "11100000002");
+            return static_cast<int32_t>(MMSError::E_OK);
+        });
+
+    manager_->modelNewVersions_.clear();
+    ModelDownloadInfo info(TEST_MODEL);
+    EXPECT_EQ(manager_->Cancel(info), static_cast<int32_t>(MMSError::E_OK));
+    // The re-query cached the model size for the test model.
+    manager_->modelSizes_.erase(TEST_MODEL);
+    RestoreDownloadMocks();
+}
+
+/**
+ * @tc.name: Cancel_EmptyTargetVersion_HttpsSkipsRequery_002
+ * @tc.desc: an HTTPS download resolves its version through its adapter and reports through its
+ *           own callback: an empty version triggers neither a re-query nor a re-registration
+ * @tc.type: FUNC
+ */
+HWTEST_F(ModelFileManagerMockTest, Cancel_EmptyTargetVersion_HttpsSkipsRequery_002, TestSize.Level1)
+{
+    auto cfgMock = ModelConfigManagerMock::GetInstance();
+    auto statusMock = ModelStatusManagerMock::GetInstance();
+    ModelConfig romConfig = CreatePluginConfig();
+    romConfig.updateType = UpdateType::HTTPS;
+    EXPECT_CALL(*cfgMock, IsModelSupported(TEST_MODEL, _))
+        .WillRepeatedly(DoAll(SetArgReferee<1>(romConfig), Return(true)));
+    EXPECT_CALL(*statusMock, GetModelStatus(TEST_MODEL))
+        .WillRepeatedly(Return(ModelStatus::DOWNLOAD_PAUSED));
+    EXPECT_CALL(*dlMock_, GetModelUpdateInfo(_, _)).Times(0);
+    EXPECT_CALL(*dlMock_, EnsureDownloadCallback(_)).Times(0);
+    EXPECT_CALL(*dlMock_, Cancel(_))
+        .WillOnce([](const ModelConfig &config) {
+            EXPECT_TRUE(config.modelVersionCode.empty());
+            return static_cast<int32_t>(MMSError::E_OK);
+        });
+
+    manager_->modelNewVersions_.clear();
+    ModelDownloadInfo info(TEST_MODEL);
+    EXPECT_EQ(manager_->Cancel(info), static_cast<int32_t>(MMSError::E_OK));
+    RestoreDownloadMocks();
+}
+
+/**
+ * @tc.name: Cancel_KnownTargetVersion_NoRequery_003
+ * @tc.desc: with the target version still in memory the cancel request goes straight to the
+ *           engine, as before
+ * @tc.type: FUNC
+ */
+HWTEST_F(ModelFileManagerMockTest, Cancel_KnownTargetVersion_NoRequery_003, TestSize.Level1)
+{
+    auto cfgMock = ModelConfigManagerMock::GetInstance();
+    auto statusMock = ModelStatusManagerMock::GetInstance();
+    ModelConfig romConfig = CreatePluginConfig();
+    EXPECT_CALL(*cfgMock, IsModelSupported(TEST_MODEL, _))
+        .WillRepeatedly(DoAll(SetArgReferee<1>(romConfig), Return(true)));
+    EXPECT_CALL(*statusMock, GetModelStatus(TEST_MODEL))
+        .WillRepeatedly(Return(ModelStatus::DOWNLOAD_PAUSED));
+    EXPECT_CALL(*dlMock_, GetModelUpdateInfo(_, _)).Times(0);
+    EXPECT_CALL(*dlMock_, EnsureDownloadCallback(_)).Times(0);
+    EXPECT_CALL(*dlMock_, Cancel(_))
+        .WillOnce([](const ModelConfig &config) {
+            EXPECT_EQ(config.modelVersionCode, "11100000001");
+            return static_cast<int32_t>(MMSError::E_OK);
+        });
+
+    manager_->modelNewVersions_[TEST_MODEL] = "11100000001";
+    ModelDownloadInfo info(TEST_MODEL);
+    EXPECT_EQ(manager_->Cancel(info), static_cast<int32_t>(MMSError::E_OK));
+    RestoreDownloadMocks();
+}
+
+// ---------------------------------------------------------------------------
+// Cancelling a failed attempt whose target version cannot be queried: the
+// package is removed by what the attempt staged, not by its version.
+// ---------------------------------------------------------------------------
+
+/**
+ * @tc.name: Cancel_FailedInstall_UnknownVersion_RemovesStagedByLocation_001
+ * @tc.desc: the network the model needs is away, so the target version of a failed plugin
+ *           attempt cannot be queried: the cancel removes the staged version directory and
+ *           the engine package of that version, while the installed version and anything
+ *           that is not a version directory stay
+ * @tc.type: FUNC
+ */
+HWTEST_F(ModelFileManagerMockTest, Cancel_FailedInstall_UnknownVersion_RemovesStagedByLocation_001, TestSize.Level1)
+{
+    const std::string modelName = "ut_cancel_staged_plugin";
+    const std::string modelRoot = MMS_MODEL_PACKAGE_PATH + modelName + "/";
+    const std::string installedDir = modelRoot + "11100000000/";
+    const std::string stagedDir = modelRoot + "11100000001/";
+    const std::string notesDir = modelRoot + "notes/";
+    ASSERT_TRUE(FileUtils::CreateDirectory(installedDir, MODEL_FILE_DIR_PERMISSION));
+    ASSERT_TRUE(FileUtils::CreateDirectory(stagedDir, MODEL_FILE_DIR_PERMISSION));
+    ASSERT_TRUE(FileUtils::CreateDirectory(notesDir, MODEL_FILE_DIR_PERMISSION));
+    ASSERT_TRUE(WriteTextFile(installedDir + "model.bin"));
+    ASSERT_TRUE(WriteTextFile(stagedDir + "model.bin"));
+    ASSERT_TRUE(WriteTextFile(notesDir + "readme.txt"));
+
+    auto cfgMock = ModelConfigManagerMock::GetInstance();
+    auto statusMock = ModelStatusManagerMock::GetInstance();
+    ModelConfig romConfig = CreatePluginConfig(modelName);
+    romConfig.otaPath = modelRoot;
+    ModelConfig installedConfig = CreatePluginConfig(modelName);
+    installedConfig.otaPath = modelRoot;
+    installedConfig.modelVersionCode = "11100000000";
+    EXPECT_CALL(*cfgMock, IsModelSupported(modelName, _))
+        .WillRepeatedly(DoAll(SetArgReferee<1>(romConfig), Return(true)));
+    EXPECT_CALL(*statusMock, GetModelStatus(_))
+        .WillRepeatedly(Return(ModelStatus::INSTALL_FAILED));
+    EXPECT_CALL(*cfgMock, GetInstallModelConfig(_, _))
+        .WillRepeatedly(DoAll(SetArgReferee<1>(installedConfig), Return(static_cast<int32_t>(MMSError::E_OK))));
+    // The network the model needs is away: the version cannot be looked up again.
+    EXPECT_CALL(*CommonUtilsMock::GetInstance(), CheckNetworkState(_))
+        .WillRepeatedly(Return(static_cast<int32_t>(MMSError::E_WLAN_UNAVAILABLE)));
+    EXPECT_CALL(*dlMock_, GetModelUpdateInfo(_, _)).Times(0);
+    EXPECT_CALL(*dlMock_, Cancel(_)).Times(0);
+    EXPECT_CALL(*dlMock_, DeleteModel(_))
+        .WillOnce([](const ModelConfig &staged) {
+            EXPECT_EQ(staged.modelVersionCode, "11100000001");
+            return static_cast<int32_t>(MMSError::E_OK);
+        });
+    EXPECT_CALL(*statusMock, SetModelStatus(modelName, ModelStatus::READY))
+        .WillOnce(Return(static_cast<int32_t>(MMSError::E_OK)));
+
+    ModelDownloadInfo info(modelName);
+    EXPECT_EQ(manager_->Cancel(info), static_cast<int32_t>(MMSError::E_OK));
+
+    EXPECT_TRUE(FileUtils::IsExistPath(installedDir + "model.bin"));
+    EXPECT_FALSE(FileUtils::IsExistPath(stagedDir));
+    EXPECT_TRUE(FileUtils::IsExistPath(notesDir + "readme.txt"));
+    EXPECT_TRUE(manager_->modelNewVersions_[modelName].empty());
+
+    FileUtils::DeleteDir(modelRoot);
+    RestoreDownloadMocks();
+}
+
+/**
+ * @tc.name: Cancel_FailedInstall_UnknownVersion_HttpsRemovesPackage_002
+ * @tc.desc: for a failed HTTPS attempt of a model that was never installed, the cancel
+ *           removes the staged package and every version directory
+ * @tc.type: FUNC
+ */
+HWTEST_F(ModelFileManagerMockTest, Cancel_FailedInstall_UnknownVersion_HttpsRemovesPackage_002, TestSize.Level1)
+{
+    const std::string modelName = "ut_cancel_staged_https";
+    const std::string modelRoot = MMS_MODEL_PACKAGE_PATH + modelName + "/";
+    const std::string stagedDir = modelRoot + FormatModelVersionDir(2, 0, 0) + "/";
+    const std::string packageFile = FileUtils::NormalizePath(MMS_MODEL_PACKAGE_PATH + modelName + ".zip");
+    ASSERT_TRUE(FileUtils::CreateDirectory(stagedDir, MODEL_FILE_DIR_PERMISSION));
+    ASSERT_TRUE(WriteTextFile(stagedDir + "model.bin"));
+    ASSERT_TRUE(WriteTextFile(packageFile));
+
+    auto cfgMock = ModelConfigManagerMock::GetInstance();
+    auto statusMock = ModelStatusManagerMock::GetInstance();
+    ModelConfig romConfig = CreatePluginConfig(modelName);
+    romConfig.updateType = UpdateType::HTTPS;
+    romConfig.otaPath = modelRoot;
+    EXPECT_CALL(*cfgMock, IsModelSupported(modelName, _))
+        .WillRepeatedly(DoAll(SetArgReferee<1>(romConfig), Return(true)));
+    EXPECT_CALL(*statusMock, GetModelStatus(_))
+        .WillRepeatedly(Return(ModelStatus::COPY_FAILED));
+    EXPECT_CALL(*cfgMock, GetInstallModelConfig(_, _))
+        .WillRepeatedly(Return(static_cast<int32_t>(MMSError::MANAGE_E_MODEL_NOT_PRE_INSTALL)));
+    EXPECT_CALL(*CommonUtilsMock::GetInstance(), CheckNetworkState(_))
+        .WillRepeatedly(Return(static_cast<int32_t>(MMSError::E_WLAN_UNAVAILABLE)));
+    EXPECT_CALL(*dlMock_, GetModelUpdateInfo(_, _)).Times(0);
+    EXPECT_CALL(*dlMock_, DeleteModel(_))
+        .WillOnce([](const ModelConfig &staged) {
+            EXPECT_EQ(staged.modelVersionCode, FormatModelVersionDir(2, 0, 0));
+            return static_cast<int32_t>(MMSError::E_OK);
+        });
+    EXPECT_CALL(*statusMock, SetModelStatus(modelName, ModelStatus::UNDOWNLOADED))
+        .WillOnce(Return(static_cast<int32_t>(MMSError::E_OK)));
+
+    ModelDownloadInfo info(modelName);
+    EXPECT_EQ(manager_->Cancel(info), static_cast<int32_t>(MMSError::E_OK));
+
+    EXPECT_FALSE(FileUtils::IsExistPath(stagedDir));
+    EXPECT_FALSE(FileUtils::IsExistPath(packageFile));
+
+    FileUtils::DeleteDir(modelRoot);
+    RestoreDownloadMocks();
+}
+
+/**
+ * @tc.name: Cancel_FailedInstall_UnknownVersion_ModelRootAbsent_003
+ * @tc.desc: without a model root there is nothing staged to remove: the cancel still
+ *           settles the model
+ * @tc.type: FUNC
+ */
+HWTEST_F(ModelFileManagerMockTest, Cancel_FailedInstall_UnknownVersion_ModelRootAbsent_003, TestSize.Level1)
+{
+    const std::string modelName = "ut_cancel_staged_absent";
+    auto cfgMock = ModelConfigManagerMock::GetInstance();
+    auto statusMock = ModelStatusManagerMock::GetInstance();
+    ModelConfig romConfig = CreatePluginConfig(modelName);
+    romConfig.otaPath = MMS_MODEL_PACKAGE_PATH + modelName + "/";
+    ASSERT_FALSE(FileUtils::IsExistPath(romConfig.otaPath));
+    EXPECT_CALL(*cfgMock, IsModelSupported(modelName, _))
+        .WillRepeatedly(DoAll(SetArgReferee<1>(romConfig), Return(true)));
+    EXPECT_CALL(*statusMock, GetModelStatus(_))
+        .WillRepeatedly(Return(ModelStatus::INSTALL_FAILED));
+    EXPECT_CALL(*cfgMock, GetInstallModelConfig(_, _))
+        .WillRepeatedly(Return(static_cast<int32_t>(MMSError::MANAGE_E_MODEL_NOT_PRE_INSTALL)));
+    EXPECT_CALL(*CommonUtilsMock::GetInstance(), CheckNetworkState(_))
+        .WillRepeatedly(Return(static_cast<int32_t>(MMSError::E_WLAN_UNAVAILABLE)));
+    EXPECT_CALL(*dlMock_, DeleteModel(_)).Times(0);
+    EXPECT_CALL(*statusMock, SetModelStatus(modelName, ModelStatus::UNDOWNLOADED))
+        .WillOnce(Return(static_cast<int32_t>(MMSError::E_OK)));
+
+    ModelDownloadInfo info(modelName);
+    EXPECT_EQ(manager_->Cancel(info), static_cast<int32_t>(MMSError::E_OK));
+    RestoreDownloadMocks();
+}
+
+/**
+ * @tc.name: Cancel_FailedInstall_UsesTargetVersionNotRomVersion_004
+ * @tc.desc: the package of a failed attempt is the one of its target version, which lives
+ *           in memory, not the one of the version in the ROM config
+ * @tc.type: FUNC
+ */
+HWTEST_F(ModelFileManagerMockTest, Cancel_FailedInstall_UsesTargetVersionNotRomVersion_004, TestSize.Level1)
+{
+    auto cfgMock = ModelConfigManagerMock::GetInstance();
+    auto statusMock = ModelStatusManagerMock::GetInstance();
+    ModelConfig romConfig = CreatePluginConfig(TEST_MODEL);
+    romConfig.modelVersionCode = "99900000000";
+    EXPECT_CALL(*cfgMock, IsModelSupported(_, _))
+        .WillRepeatedly(DoAll(SetArgReferee<1>(romConfig), Return(true)));
+    EXPECT_CALL(*statusMock, GetModelStatus(_))
+        .WillRepeatedly(Return(ModelStatus::INSTALL_FAILED));
+    EXPECT_CALL(*cfgMock, GetInstallModelConfig(_, _))
+        .WillRepeatedly(Return(static_cast<int32_t>(MMSError::MANAGE_E_MODEL_NOT_PRE_INSTALL)));
+    EXPECT_CALL(*dlMock_, GetModelUpdateInfo(_, _)).Times(0);
+    EXPECT_CALL(*dlMock_, DeleteModel(_))
+        .WillOnce([](const ModelConfig &staged) {
+            EXPECT_EQ(staged.modelVersionCode, "11100000001");
+            return static_cast<int32_t>(MMSError::E_OK);
+        });
+    EXPECT_CALL(*statusMock, SetModelStatus(_, _))
+        .WillOnce(Return(static_cast<int32_t>(MMSError::E_OK)));
+
+    manager_->modelNewVersions_[TEST_MODEL] = "11100000001";
+    ModelDownloadInfo info(TEST_MODEL);
+    EXPECT_EQ(manager_->Cancel(info), static_cast<int32_t>(MMSError::E_OK));
+    RestoreDownloadMocks();
+}
+
+/**
+ * @tc.name: Cancel_FailedInstall_EmptyTarget_LooksVersionUp_005
+ * @tc.desc: without the target version in memory (e.g. after a service restart) and the
+ *           network available, the version is looked up again and the package of that
+ *           version is removed
+ * @tc.type: FUNC
+ */
+HWTEST_F(ModelFileManagerMockTest, Cancel_FailedInstall_EmptyTarget_LooksVersionUp_005, TestSize.Level1)
+{
+    auto cfgMock = ModelConfigManagerMock::GetInstance();
+    auto statusMock = ModelStatusManagerMock::GetInstance();
+    ModelConfig romConfig = CreatePluginConfig(TEST_MODEL);
+    romConfig.modelVersionCode = "99900000000";
+    EXPECT_CALL(*cfgMock, IsModelSupported(_, _))
+        .WillRepeatedly(DoAll(SetArgReferee<1>(romConfig), Return(true)));
+    EXPECT_CALL(*statusMock, GetModelStatus(_))
+        .WillRepeatedly(Return(ModelStatus::COPY_FAILED));
+    EXPECT_CALL(*cfgMock, GetInstallModelConfig(_, _))
+        .WillRepeatedly(DoAll(SetArgReferee<1>(romConfig), Return(static_cast<int32_t>(MMSError::E_OK))));
+    EXPECT_CALL(*CommonUtilsMock::GetInstance(), CheckNetworkState(_))
+        .WillRepeatedly(Return(static_cast<int32_t>(MMSError::E_OK)));
+    EXPECT_CALL(*dlMock_, GetModelUpdateInfo(_, _))
+        .WillOnce([](const ModelConfig &, ModelDownloadInfo &out) {
+            out.SetVersion("11100000002");
+            out.SetStatus(ModelStatus::NEED_UPDATE);
+            return static_cast<int32_t>(MMSError::E_OK);
+        });
+    EXPECT_CALL(*dlMock_, DeleteModel(_))
+        .WillOnce([](const ModelConfig &staged) {
+            EXPECT_EQ(staged.modelVersionCode, "11100000002");
+            return static_cast<int32_t>(MMSError::E_OK);
+        });
+    EXPECT_CALL(*statusMock, SetModelStatus(_, _))
+        .WillOnce(Return(static_cast<int32_t>(MMSError::E_OK)));
+
+    manager_->modelNewVersions_.erase(TEST_MODEL);
+    ModelDownloadInfo info(TEST_MODEL);
+    EXPECT_EQ(manager_->Cancel(info), static_cast<int32_t>(MMSError::E_OK));
+    // The re-query cached the model size for the test model.
+    manager_->modelSizes_.erase(TEST_MODEL);
+    RestoreDownloadMocks();
+}
+
+// ---------------------------------------------------------------------------
+// The download manager reports through two channels. A download result runs
+// the download callback, whose READY is an install completion; a status the
+// service restored after a cancel only reaches the business.
+// ---------------------------------------------------------------------------
+
+/**
+ * @tc.name: RegisterDownloadCallbacks_RestoredReadySkipsInstallHandling_001
+ * @tc.desc: a READY through the status-restored channel only reaches the business, while a READY
+ *           through the download callback is an install completion that updates the model
+ * @tc.type: FUNC
+ */
+HWTEST_F(ModelFileManagerMockTest, RegisterDownloadCallbacks_RestoredReadySkipsInstallHandling_001, TestSize.Level1)
+{
+    auto cfgMock = ModelConfigManagerMock::GetInstance();
+    auto statusMock = ModelStatusManagerMock::GetInstance();
+    DownloadCallbackFunc downloadCallback;
+    DownloadCallbackFunc statusRestoredCallback;
+    EXPECT_CALL(*dlMock_, RegisterDownloadCallback(_))
+        .WillOnce(DoAll(testing::SaveArg<0>(&downloadCallback), Return()));
+    EXPECT_CALL(*dlMock_, RegisterStatusRestoredCallback(_))
+        .WillOnce(DoAll(testing::SaveArg<0>(&statusRestoredCallback), Return()));
+
+    manager_->RegisterDownloadCallbacks();
+    ASSERT_TRUE(static_cast<bool>(downloadCallback));
+    ASSERT_TRUE(static_cast<bool>(statusRestoredCallback));
+
+    sptr<RecordingStatusCallback> business = sptr<RecordingStatusCallback>::MakeSptr();
+    manager_->callbacks_[TEST_MODEL] = business;
+    TimerCallback notifyTask;
+    CaptureNotificationTask(notifyTask);
+    ModelDownloadInfo ready(TEST_MODEL);
+    ready.SetStatus(ModelStatus::READY);
+    ready.SetVersion("11100000001");
+
+    // The restored READY: reported, but no status is written and no install is finalized.
+    EXPECT_CALL(*statusMock, SetModelStatus(_, _)).Times(0);
+    EXPECT_CALL(*cfgMock, FlushModelConfig(_, _)).Times(0);
+    EXPECT_EQ(statusRestoredCallback(static_cast<int32_t>(MMSError::E_OK), ready),
+        static_cast<int32_t>(MMSError::E_OK));
+    DeliverNotification(notifyTask);
+    ASSERT_EQ(business->errors_.size(), static_cast<size_t>(1));
+    EXPECT_EQ(business->errors_[0], static_cast<int32_t>(MMSError::E_OK));
+    EXPECT_EQ(business->statuses_[0], ModelStatus::READY);
+
+    // A READY of the download callback is an install completion: the model status is set.
+    notifyTask = nullptr;
+    EXPECT_CALL(*statusMock, SetModelStatus(TEST_MODEL, ModelStatus::READY))
+        .WillOnce(Return(static_cast<int32_t>(MMSError::E_OK)));
+    EXPECT_CALL(*cfgMock, FlushModelConfig(_, _))
+        .WillOnce(Return(static_cast<int32_t>(MMSError::E_OK)));
+    EXPECT_EQ(downloadCallback(static_cast<int32_t>(MMSError::E_OK), ready), static_cast<int32_t>(MMSError::E_OK));
+    DeliverNotification(notifyTask);
+    ASSERT_EQ(business->errors_.size(), READY_NOTIFICATION_COUNT);
+    EXPECT_EQ(business->statuses_[1], ModelStatus::READY);
+
+    manager_->callbacks_.erase(TEST_MODEL);
+    RestoreDownloadMocks();
 }
 
 /**
