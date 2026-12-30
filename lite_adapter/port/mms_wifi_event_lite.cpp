@@ -39,7 +39,9 @@ public:
     void OnWifiConnectionChanged(int state, const Wifi::WifiLinkedInfo &info) override
     {
         (void)info;
-        bool connected = (state == static_cast<int>(WIFI_CONNECTED));
+        // The Wi-Fi service reports ConnState values; the C kit enumerator WIFI_CONNECTED
+        // has another value and does not identify a connected link.
+        bool connected = (state == static_cast<int>(Wifi::ConnState::CONNECTED));
         MMS_LOGI("Wi-Fi connection state changed, state=%{public}d connected=%{public}d", state,
                  connected ? 1 : 0);
         MmsCommonEventManager::GetInstance().NotifyWifiState(connected);
