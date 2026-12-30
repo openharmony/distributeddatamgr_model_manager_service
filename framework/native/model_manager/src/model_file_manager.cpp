@@ -1443,12 +1443,21 @@ int32_t ModelFileManager::CheckModelNeedUpdate(ModelDownloadInfo &info, bool &ne
         MMS_LOGE("Model not support");
         return static_cast<int32_t>(MMSError::MANAGE_E_MODEL_TYPE_NOT_FOUND);
     }
+    return CheckModelNeedUpdateWithConfig(romConfig, info, needUpdate);
+}
+
+int32_t ModelFileManager::CheckModelNeedUpdateWithConfig(ModelConfig &romConfig, ModelDownloadInfo &info,
+    bool &needUpdate)
+{
+    needUpdate = false;
+    std::string modelName = info.GetName();
     ModelConfig modelConfig;
     int32_t ret = ModelConfigManager::GetInstance().GetInstallModelConfig(modelName, modelConfig);
     MMS_CHECK_RETURN_LOGE(ret != static_cast<int32_t>(MMSError::MANAGE_E_MODEL_TYPE_NOT_FOUND), ret,
                            "Model not support");
 
-    // Check current network against the model's configured download network type.
+    // Check the current network against the download network carried by
+    // romConfig (model json config, or the caller-supplied auth result).
     // HTTPS availability is enforced by the download manager (WiFi-only).
     if (modelConfig.updateType != UpdateType::HTTPS) {
         ret = CommonUtils::CheckNetworkState(romConfig.network);
@@ -1583,19 +1592,127 @@ int32_t ModelFileManager::CheckCloudRomUpdateNeeded(const ModelConfig &modelConf
     return static_cast<int32_t>(MMSError::E_OK);
 }
 
-int32_t ModelFileManager::DownloadModel(const ModelDownloadInfo &info, bool checkDiskSpace)
+int32_t ModelFileManager::DownloadModel(const ModelDownloadInfo &info)
 {
-    return DownloadModelInner(info, false, IPCSkeleton::GetCallingPid(), IPCSkeleton::GetCallingTokenID(),
-        checkDiskSpace);
+    return DownloadModelInner(info, false, IPCSkeleton::GetCallingPid(), IPCSkeleton::GetCallingTokenID());
 }
 
-int32_t ModelFileManager::TriggerAuthDownload(const ModelDownloadInfo &info, int32_t callerPid, uint32_t callerTokenId)
+int32_t ModelFileManager::DownloadByCaller(const ModelDownloadInfo &info, int32_t callerPid, uint32_t callerTokenId)
 {
     return DownloadModelInner(info, false, callerPid, callerTokenId);
 }
 
+int32_t ModelFileManager::DownloadByAuth(const ModelDownloadInfo &info, DownloadAuthResult authResult)
+{
+    // Validate the model name before branching so both a denial and an
+    // authorization reject the same invalid input with E_INVALID_PARAM: an empty
+    // name would otherwise reach RemoveAuthFile as "//.auth", and a name
+    // containing '/' or '\0' would make RemoveAuthFile fail and have its error
+    // swallowed as a denial.
+    if (info.GetName().empty() || info.GetName().find('/') != std::string::npos ||
+        info.GetName().find('\0') != std::string::npos) {
+        MMS_LOGE("DownloadByAuth failed: invalid model name");
+        return static_cast<int32_t>(MMSError::E_INVALID_PARAM);
+    }
+    // The result comes from the integrating business's own dialog, so there is
+    // no pending request in ModelAuthManager and nothing is reported back for
+    // an agreement: the business already knows the result it passed in.
+    if (authResult != DownloadAuthResult::AUTHORIZED && authResult != DownloadAuthResult::AUTHORIZED_WLAN) {
+        // DENIED, and any value outside the enum, is handled as a denial:
+        // notify the business and download nothing.
+        MMS_LOGI("DownloadByAuth denied, model: %{public}s, authResult: %{public}d", info.GetName().c_str(),
+            static_cast<int32_t>(authResult));
+        // A denial also withdraws a consent recorded earlier (for example by a
+        // previous agreement), so that a later config-driven download cannot
+        // use the cellular network on that stale consent. Removing it is done
+        // before the business is told, and a failed removal changes neither
+        // the denial nor its notification.
+        int32_t userId = MmsCommonEventManager::GetInstance().GetActiveUserId();
+        int32_t removeRet = ModelAuthManager::GetInstance().RemoveAuthFile(info.GetName(), userId);
+        if (removeRet != static_cast<int32_t>(MMSError::E_OK)) {
+            MMS_LOGW("Remove authorization failed, model: %{public}s, userId: %{public}d, ret: %{public}d",
+                info.GetName().c_str(), userId, removeRet);
+        }
+        NotifyDownloadStatusToBusiness(static_cast<int32_t>(MMSError::MANAGE_E_USER_DENIED),
+            ModelDownloadInfo(info.GetName()));
+        return static_cast<int32_t>(MMSError::E_OK);
+    }
+
+    if (authResult == DownloadAuthResult::AUTHORIZED) {
+        // Never persist a consent for a model the service cannot serve: an
+        // unregistered name would leave an auth file and a cache entry behind,
+        // and a model registered under that name later would find the stale
+        // consent and skip the authorization dialog. The state, version, network
+        // and disk checks still run after the consent is recorded, so a consent
+        // for a supported model survives a download that cannot start right now.
+        ModelConfig romConfig;
+        if (!ModelConfigManager::GetInstance().IsModelSupported(info.GetName(), romConfig)) {
+            MMS_LOGE("DownloadByAuth failed: model not supported, model: %{public}s", info.GetName().c_str());
+            return static_cast<int32_t>(MMSError::E_MODEL_NOT_SUPPORT);
+        }
+        // Record the consent before any download check: the consent stands
+        // while the SA lives, even when the download cannot start right now.
+        // GrantAuthorization keeps the consent in memory only, so nothing is
+        // written to disk and no write can block the download. It fails only
+        // when there is no valid user, and then the download must not start:
+        // without a user the cellular auth check of the running task cannot
+        // be answered and the task would end up suspended.
+        int32_t userId = MmsCommonEventManager::GetInstance().GetActiveUserId();
+        if (!ModelAuthManager::GetInstance().GrantAuthorization(info.GetName(), userId)) {
+            MMS_LOGE("Record authorization failed, model: %{public}s, userId: %{public}d", info.GetName().c_str(),
+                userId);
+            return static_cast<int32_t>(MMSError::E_INVALID_PARAM);
+        }
+    }
+    // Model state, version and network are checked synchronously, exactly like
+    // the Download entry, so the caller gets the error code directly. Only the
+    // download task itself runs asynchronously once every check passes.
+    return DownloadModelWithAuth(info, authResult);
+}
+
+int32_t ModelFileManager::DownloadModelWithAuth(const ModelDownloadInfo &info, DownloadAuthResult authResult)
+{
+    // Only AUTHORIZED and AUTHORIZED_WLAN are valid here; any other value must
+    // not fall through to the WLAN-only branch below and start a download on a
+    // denial.
+    if (authResult != DownloadAuthResult::AUTHORIZED && authResult != DownloadAuthResult::AUTHORIZED_WLAN) {
+        MMS_LOGE("DownloadModelWithAuth failed: invalid authResult=%{public}d, model: %{public}s",
+            static_cast<int32_t>(authResult), info.GetName().c_str());
+        return static_cast<int32_t>(MMSError::E_INVALID_PARAM);
+    }
+    std::lock_guard<std::recursive_mutex> lock(mutex_);
+    ModelStatus currentStatus;
+    ModelConfig romConfig;
+    int32_t ret = ValidateForDownload(info, currentStatus, romConfig);
+    MMS_CHECK_RETURN_LOGE(ret == static_cast<int32_t>(MMSError::E_OK), ret, "Invalid model info or download state");
+    // The download network is decided by the auth result only: the json config
+    // value in romConfig.network is deliberately overwritten.
+    NetworkType network = authResult == DownloadAuthResult::AUTHORIZED
+        ? NetworkType::NETWORK_WIFI_AND_CELLULAR
+        : NetworkType::NETWORK_ONLY_WIFI_AUTH;
+    if (HandleDownloadingStatus(info.GetName(), currentStatus)) {
+        // The model is already downloading: the registered task keeps the network
+        // policy it started with unless it is updated here, so a consent that
+        // narrows or widens the allowed network would otherwise be ignored while
+        // the transfer keeps running on the old policy.
+        ModelDownloadManager::GetInstance().ApplyNetworkPolicy(info.GetName(), network);
+        return static_cast<int32_t>(MMSError::E_OK);
+    }
+
+    romConfig.network = network;
+    MMS_LOGI("[DownloadModelWithAuth] authResult=%{public}d, network=%{public}d, status=%{public}d",
+        static_cast<int32_t>(authResult), static_cast<int32_t>(romConfig.network),
+        static_cast<int32_t>(currentStatus));
+    // skipAuth: this path is itself the result of an authorization dialog (the
+    // MMS dialog or the integrating business's own one), so the config-driven
+    // auth dialog must never be triggered here. The caller identity is only
+    // read when that dialog is requested, so the IPC caller values are
+    // deliberately not passed.
+    return PrepareDownloadAndStart(info, romConfig, currentStatus, true, 0, 0);
+}
+
 int32_t ModelFileManager::DownloadModelInner(const ModelDownloadInfo &info, bool skipAuth, int32_t callerPid,
-    uint32_t callerTokenId, bool checkDiskSpace)
+    uint32_t callerTokenId)
 {
     std::lock_guard<std::recursive_mutex> lock(mutex_);
     ModelStatus currentStatus;
@@ -1605,13 +1722,19 @@ int32_t ModelFileManager::DownloadModelInner(const ModelDownloadInfo &info, bool
     if (HandleDownloadingStatus(info.GetName(), currentStatus)) {
         return static_cast<int32_t>(MMSError::E_OK);
     }
+    return PrepareDownloadAndStart(info, romConfig, currentStatus, skipAuth, callerPid, callerTokenId);
+}
 
+int32_t ModelFileManager::PrepareDownloadAndStart(const ModelDownloadInfo &info, ModelConfig &romConfig,
+    ModelStatus currentStatus, bool skipAuth, int32_t callerPid, uint32_t callerTokenId)
+{
     bool isHttpDownload = (romConfig.updateType == UpdateType::HTTPS);
-    // Check the network against the configured download type before starting or
-    // resuming, so the caller receives the error code instead of a silent queue.
-    // HTTPS availability is enforced by the download manager (WiFi-only).
+    // Check the network against the download network carried by romConfig
+    // before starting or resuming, so the caller receives the error code
+    // instead of a silent queue. HTTPS availability is enforced by the
+    // download manager (WiFi-only).
     if (!isHttpDownload) {
-        ret = CommonUtils::CheckNetworkState(romConfig.network);
+        int32_t ret = CommonUtils::CheckNetworkState(romConfig.network);
         MMS_CHECK_RETURN_LOGE(ret == static_cast<int32_t>(MMSError::E_OK), ret,
             "Network not available for model: %{public}s", info.GetName().c_str());
     }
@@ -1619,14 +1742,14 @@ int32_t ModelFileManager::DownloadModelInner(const ModelDownloadInfo &info, bool
     ModelDownloadInfo modelInfo(info.GetName());
     if (isHttpDownload) {
         FillInstalledBaseline(romConfig, info.GetName());
-        ret = PrepareHttpsTarget(romConfig, info.GetName());
+        int32_t ret = PrepareHttpsTarget(romConfig, info.GetName());
         if (ret != static_cast<int32_t>(MMSError::E_OK)) {
             return ret;
         }
     } else {
         if (modelNewVersions_[info.GetName()].empty()) {
             bool needUpdate = false;
-            ret = CheckModelNeedUpdate(modelInfo, needUpdate);
+            int32_t ret = CheckModelNeedUpdateWithConfig(romConfig, modelInfo, needUpdate);
             MMS_CHECK_RETURN_LOGE(ret == static_cast<int32_t>(MMSError::E_OK), ret,
                 "Check model update failed, ret=%{public}d", ret);
             MMS_CHECK_RETURN_LOGE(needUpdate, static_cast<int32_t>(MMSError::MANAGE_E_MODEL_NO_NEW_VERSION),
@@ -1635,17 +1758,15 @@ int32_t ModelFileManager::DownloadModelInner(const ModelDownloadInfo &info, bool
     }
 
     romConfig.modelVersionCode = modelNewVersions_[info.GetName()];
-    ret = ResolveDownloadPaths(romConfig, isHttpDownload);
+    int32_t ret = ResolveDownloadPaths(romConfig, isHttpDownload);
     MMS_CHECK_RETURN_LOGE(ret == static_cast<int32_t>(MMSError::E_OK), ret, "Resolve download paths failed");
 
     // Reject up front when the destination has no room for the package, so the
     // caller receives the disk-space error instead of only an asynchronous
-    // install failure.
-    if (checkDiskSpace) {
-        ret = CheckDiskSpaceBeforeDownload(romConfig, info.GetName());
-        MMS_CHECK_RETURN_LOGE(ret == static_cast<int32_t>(MMSError::E_OK), ret,
-            "Insufficient disk space for model: %{public}s", info.GetName().c_str());
-    }
+    // install failure. The check is skipped when the model size is unknown.
+    ret = CheckDiskSpaceBeforeDownload(romConfig, info.GetName());
+    MMS_CHECK_RETURN_LOGE(ret == static_cast<int32_t>(MMSError::E_OK), ret,
+        "Insufficient disk space for model: %{public}s", info.GetName().c_str());
 
     ret = CheckDownloadAuth(info, romConfig, skipAuth, callerPid, callerTokenId);
     if (ret == static_cast<int32_t>(MMSError::MANAGE_E_WAITING_AUTH)) {
@@ -1697,10 +1818,11 @@ bool ModelFileManager::HandleDownloadingStatus(const std::string &modelName, Mod
     return false;
 }
 
-int32_t ModelFileManager::StartDownloadOrResume(const ModelDownloadInfo &info, const ModelConfig &romConfig,
+int32_t ModelFileManager::StartDownloadOrResume(const ModelDownloadInfo &info, ModelConfig &romConfig,
     ModelStatus currentStatus, bool skipAuth)
 {
-    MMS_LOGI("[DownloadModel] currentStatus = %{public}d, skipAuth = %{public}d", currentStatus, skipAuth);
+    MMS_LOGI("[DownloadModel] currentStatus = %{public}d, network = %{public}d, skipAuth = %{public}d",
+        currentStatus, static_cast<int32_t>(romConfig.network), skipAuth);
     int32_t ret = static_cast<int32_t>(MMSError::E_OK);
     // COMPILE_FAILED 视为可修复状态：重新下载即可重走编译；
     // DELETE_FAILED 同样可重试：清理失败后直接重新下载覆盖残留
@@ -1711,7 +1833,9 @@ int32_t ModelFileManager::StartDownloadOrResume(const ModelDownloadInfo &info, c
         MMS_CHECK_RETURN_LOGE(ret == static_cast<int32_t>(MMSError::E_OK), ret, "Download model failed");
         return static_cast<int32_t>(MMSError::E_OK);
     }
-    ret = Resume(info);
+    // Resume with the network already decided by the caller (json config or
+    // auth result), so it is not re-read from the json config mid-flow.
+    ret = ResumeWithConfig(info, romConfig);
     MMS_CHECK_RETURN_LOGE(ret == static_cast<int32_t>(MMSError::E_OK), ret, "Resume model failed");
     return static_cast<int32_t>(MMSError::E_OK);
 }
@@ -1917,12 +2041,17 @@ int32_t ModelFileManager::Resume(const ModelDownloadInfo &info)
         MMS_LOGI("Model no need resume");
         return static_cast<int32_t>(MMSError::E_INVALID_STATE);
     }
+    return ResumeWithConfig(info, romConfig);
+}
+
+int32_t ModelFileManager::ResumeWithConfig(const ModelDownloadInfo &info, ModelConfig &romConfig)
+{
     // SA may restart while paused, leaving modelNewVersions_ empty; re-query the
     // version before resuming, otherwise the resume flow lacks version/task info.
     if (modelNewVersions_[info.GetName()].empty()) {
         ModelDownloadInfo updateInfo(info.GetName());
         bool needUpdate = false;
-        ret = CheckModelNeedUpdate(updateInfo, needUpdate);
+        int32_t ret = CheckModelNeedUpdateWithConfig(romConfig, updateInfo, needUpdate);
         MMS_CHECK_RETURN_LOGE(ret == static_cast<int32_t>(MMSError::E_OK), ret,
             "Check model update failed, ret=%{public}d", ret);
         MMS_CHECK_RETURN_LOGE(needUpdate, static_cast<int32_t>(MMSError::MANAGE_E_MODEL_NO_NEW_VERSION),
@@ -1931,12 +2060,19 @@ int32_t ModelFileManager::Resume(const ModelDownloadInfo &info)
     romConfig.modelVersionCode = modelNewVersions_[info.GetName()];
 
     bool isHttpDownload = (romConfig.updateType == UpdateType::HTTPS);
-    ret = ResolveDownloadPaths(romConfig, isHttpDownload);
+    int32_t ret = ResolveDownloadPaths(romConfig, isHttpDownload);
     MMS_CHECK_RETURN_LOGE(ret == static_cast<int32_t>(MMSError::E_OK), ret, "Resolve download paths failed");
     if (isHttpDownload) {
         RetargetHttpsResume(romConfig);
         PrepareHttpResume(romConfig, info.GetName());
     }
+    // Same pre-check as the download entries: a resume that cannot fit is
+    // rejected synchronously instead of failing later during install. When this
+    // is reached from a download entry the check runs a second time; it is a
+    // single statvfs, and keeping it here makes Resume self-contained.
+    ret = CheckDiskSpaceBeforeDownload(romConfig, info.GetName());
+    MMS_CHECK_RETURN_LOGE(ret == static_cast<int32_t>(MMSError::E_OK), ret,
+        "Insufficient disk space to resume model: %{public}s", info.GetName().c_str());
     ret = ModelDownloadManager::GetInstance().Resume(romConfig);
     MMS_CHECK_RETURN_LOGE(ret == static_cast<int32_t>(MMSError::E_OK), ret, "Resume model failed");
     return static_cast<int32_t>(MMSError::E_OK);

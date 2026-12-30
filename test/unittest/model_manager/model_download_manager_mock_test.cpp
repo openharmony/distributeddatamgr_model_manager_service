@@ -2538,6 +2538,113 @@ HWTEST_F(ModelDownloadManagerMockTest, UpdateDownloadConfig_AllQueues_202, TestS
 }
 
 /**
+ * @tc.name: ApplyNetworkPolicy_InFlightTransfer_PausesWhenNotAllowed_001
+ * @tc.desc: narrowing the policy of a running transfer pauses it and re-queues it with the new network
+ * @tc.type: FUNC
+ */
+HWTEST_F(ModelDownloadManagerMockTest, ApplyNetworkPolicy_InFlightTransfer_PausesWhenNotAllowed_001, TestSize.Level1)
+{
+    ModelConfig config = CreateTestConfig(TEST_MODEL_NAME, true, NetworkType::NETWORK_WIFI_AND_CELLULAR);
+    manager_->activeDownloads_[config.modelName] = DownloadingTask{config, true};
+
+    EXPECT_CALL(*commonUtilsMock_, CheckNetworkState(_))
+        .WillRepeatedly(Return(static_cast<int32_t>(MMSError::E_WLAN_UNAVAILABLE)));
+    EXPECT_CALL(downloadAdapterMock_, Pause(_))
+        .WillOnce(Return(static_cast<int32_t>(MMSError::E_OK)));
+    EXPECT_CALL(*timerMock_, StartTimer(_, _, _))
+        .WillRepeatedly(Return(static_cast<int32_t>(MMSError::E_OK)));
+
+    manager_->ApplyNetworkPolicy(TEST_MODEL_NAME, NetworkType::NETWORK_ONLY_WIFI_AUTH);
+
+    EXPECT_EQ(DequeCount(manager_->pendingDownloadQueue_, TEST_MODEL_NAME), 1u);
+    EXPECT_EQ(manager_->pendingDownloadQueue_.front().second.network, NetworkType::NETWORK_ONLY_WIFI_AUTH);
+}
+
+/**
+ * @tc.name: ApplyNetworkPolicy_InFlightTransfer_KeepsRunningWhenAllowed_001
+ * @tc.desc: a transfer that already runs on a network the new policy allows is not interrupted
+ * @tc.type: FUNC
+ */
+HWTEST_F(ModelDownloadManagerMockTest, ApplyNetworkPolicy_InFlightTransfer_KeepsRunningWhenAllowed_001,
+    TestSize.Level1)
+{
+    ModelConfig config = CreateTestConfig(TEST_MODEL_NAME, true, NetworkType::NETWORK_WIFI_AND_CELLULAR);
+    manager_->activeDownloads_[config.modelName] = DownloadingTask{config, true};
+
+    EXPECT_CALL(*commonUtilsMock_, CheckNetworkState(_))
+        .WillRepeatedly(Return(static_cast<int32_t>(MMSError::E_OK)));
+    EXPECT_CALL(downloadAdapterMock_, Pause(_)).Times(0);
+
+    manager_->ApplyNetworkPolicy(TEST_MODEL_NAME, NetworkType::NETWORK_ONLY_WIFI_AUTH);
+
+    EXPECT_TRUE(manager_->pendingDownloadQueue_.empty());
+    EXPECT_EQ(manager_->activeDownloads_[TEST_MODEL_NAME].config.network, NetworkType::NETWORK_ONLY_WIFI_AUTH);
+}
+
+/**
+ * @tc.name: ApplyNetworkPolicy_CopyPhase_NoPause_001
+ * @tc.desc: a task whose network transfer already finished is never paused for the network
+ * @tc.type: FUNC
+ */
+HWTEST_F(ModelDownloadManagerMockTest, ApplyNetworkPolicy_CopyPhase_NoPause_001, TestSize.Level1)
+{
+    ModelConfig config = CreateTestConfig(TEST_MODEL_NAME, true, NetworkType::NETWORK_WIFI_AND_CELLULAR);
+    manager_->activeDownloads_[config.modelName] = DownloadingTask{config, false};
+
+    EXPECT_CALL(*commonUtilsMock_, CheckNetworkState(_)).Times(0);
+    EXPECT_CALL(downloadAdapterMock_, Pause(_)).Times(0);
+
+    manager_->ApplyNetworkPolicy(TEST_MODEL_NAME, NetworkType::NETWORK_ONLY_WIFI_AUTH);
+
+    EXPECT_TRUE(manager_->pendingDownloadQueue_.empty());
+    EXPECT_EQ(manager_->activeDownloads_[TEST_MODEL_NAME].config.network, NetworkType::NETWORK_ONLY_WIFI_AUTH);
+}
+
+/**
+ * @tc.name: ApplyNetworkPolicy_QueuedTask_UpdatesNetwork_001
+ * @tc.desc: a task that has not started yet only gets its network policy refreshed
+ * @tc.type: FUNC
+ */
+HWTEST_F(ModelDownloadManagerMockTest, ApplyNetworkPolicy_QueuedTask_UpdatesNetwork_001, TestSize.Level1)
+{
+    ModelConfig queued = CreateTestConfig("apply_queued", true, NetworkType::NETWORK_ONLY_WIFI);
+    ModelConfig pending = CreateTestConfig("apply_pending", true, NetworkType::NETWORK_ONLY_WIFI);
+    manager_->downloadQueue_.emplace_back(queued.modelName, queued);
+    manager_->pendingDownloadQueue_.emplace_back(pending.modelName, pending);
+
+    EXPECT_CALL(downloadAdapterMock_, Pause(_)).Times(0);
+
+    manager_->ApplyNetworkPolicy("apply_queued", NetworkType::NETWORK_WIFI_AND_CELLULAR);
+    manager_->ApplyNetworkPolicy("apply_pending", NetworkType::NETWORK_ONLY_WIFI_AUTH);
+
+    EXPECT_EQ(manager_->downloadQueue_.front().second.network, NetworkType::NETWORK_WIFI_AND_CELLULAR);
+    EXPECT_EQ(manager_->pendingDownloadQueue_.front().second.network, NetworkType::NETWORK_ONLY_WIFI_AUTH);
+}
+
+/**
+ * @tc.name: ApplyNetworkPolicy_PauseRejected_ReleasesSlot_001
+ * @tc.desc: a pause rejected by the backend releases the download slot and re-queues the task
+ * @tc.type: FUNC
+ */
+HWTEST_F(ModelDownloadManagerMockTest, ApplyNetworkPolicy_PauseRejected_ReleasesSlot_001, TestSize.Level1)
+{
+    ModelConfig config = CreateTestConfig(TEST_MODEL_NAME, true, NetworkType::NETWORK_WIFI_AND_CELLULAR);
+    manager_->activeDownloads_[config.modelName] = DownloadingTask{config, true};
+
+    EXPECT_CALL(*commonUtilsMock_, CheckNetworkState(_))
+        .WillRepeatedly(Return(static_cast<int32_t>(MMSError::E_WLAN_UNAVAILABLE)));
+    EXPECT_CALL(downloadAdapterMock_, Pause(_))
+        .WillOnce(Return(static_cast<int32_t>(MMSError::E_FAULT)));
+    EXPECT_CALL(*timerMock_, StartTimer(_, _, _))
+        .WillRepeatedly(Return(static_cast<int32_t>(MMSError::E_OK)));
+
+    manager_->ApplyNetworkPolicy(TEST_MODEL_NAME, NetworkType::NETWORK_ONLY_WIFI_AUTH);
+
+    EXPECT_EQ(manager_->activeDownloads_.count(TEST_MODEL_NAME), 0u);
+    EXPECT_EQ(DequeCount(manager_->pendingDownloadQueue_, TEST_MODEL_NAME), 1u);
+}
+
+/**
  * @tc.name: ProcessNoUpdateStatus_Direct_203
  * @tc.desc: a NO_UPDATE status releases the active slot without failing
  * @tc.type: FUNC

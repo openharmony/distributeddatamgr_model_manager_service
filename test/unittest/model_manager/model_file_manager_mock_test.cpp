@@ -36,6 +36,8 @@ using namespace testing::ext;
 using ::testing::Return;
 using ::testing::DoAll;
 using ::testing::SetArgReferee;
+using ::testing::StrEq;
+using ::testing::Invoke;
 using ::testing::_;
 
 const std::string TEST_MODEL = "test_cloud_rom_model";
@@ -83,6 +85,9 @@ public:
         // Clean up modelNewVersions_
         manager_->modelNewVersions_.clear();
         MmsAuthStub::Get().Reset();
+        // MMSTimerMock is a singleton: drop the expectations a case set on it so
+        // they do not leak into later cases.
+        testing::Mock::VerifyAndClearExpectations(MMSTimerMock::GetInstance());
     }
 
 protected:
@@ -305,6 +310,35 @@ public:
     }
 };
 
+// Records every notification the manager sends to the business.
+class RecordingModelStatusCallback : public IModelStatusCallback {
+public:
+    int32_t OnModelStatusChanged(int32_t error, const ModelDownloadInfo &info) override
+    {
+        errors.push_back(error);
+        names.push_back(info.GetName());
+        return static_cast<int32_t>(MMSError::E_OK);
+    }
+    sptr<IRemoteObject> AsObject() override
+    {
+        return nullptr;
+    }
+
+    std::vector<int32_t> errors;
+    std::vector<std::string> names;
+};
+
+// NotifyDownloadStatusToBusiness hands the notification to the timer. Runs that
+// task right away so the notification can be asserted in the test.
+void RunStatusChangeTimerOnce()
+{
+    EXPECT_CALL(*MMSTimerMock::GetInstance(), StartTimer(StrEq("ModelStatusChange"), _, _))
+        .WillOnce(Invoke([](const std::string &, int32_t, TimerCallback task) {
+            task("");
+            return static_cast<int32_t>(MMSError::E_OK);
+        }));
+}
+
 ModelConfig CreatePluginConfig(const std::string &modelName = TEST_MODEL)
 {
     ModelConfig config;
@@ -368,6 +402,360 @@ HWTEST_F(ModelFileManagerMockTest, DownloadModel_CellularTask_NetworkUnavailable
     ModelDownloadInfo info(TEST_MODEL);
     int32_t ret = manager_->DownloadModelInner(info, false, 0, 0);
     EXPECT_EQ(ret, static_cast<int32_t>(MMSError::E_NETWORK_UNAVAILABLE));
+}
+
+/**
+ * @tc.name: DownloadModelWithAuth_WlanOnly_IgnoresConfigNetwork_001
+ * @tc.desc: AUTHORIZED_WLAN downloads over WLAN only, even when the json config allows cellular
+ * @tc.type: FUNC
+ */
+HWTEST_F(ModelFileManagerMockTest, DownloadModelWithAuth_WlanOnly_IgnoresConfigNetwork_001, TestSize.Level1)
+{
+    // json config allows cellular; the auth result restricts the download to WLAN.
+    ModelConfig romConfig = CreatePluginConfig();
+    romConfig.network = NetworkType::NETWORK_WIFI_AND_CELLULAR;
+
+    EXPECT_CALL(*ModelConfigManagerMock::GetInstance(), IsModelSupported(TEST_MODEL, _))
+        .WillRepeatedly(DoAll(SetArgReferee<1>(romConfig), Return(true)));
+    EXPECT_CALL(*ModelStatusManagerMock::GetInstance(), GetModelStatus(TEST_MODEL))
+        .WillRepeatedly(Return(ModelStatus::UNDOWNLOADED));
+    EXPECT_CALL(*CommonUtilsMock::GetInstance(), CheckNetworkState(NetworkType::NETWORK_ONLY_WIFI_AUTH))
+        .WillOnce(Return(static_cast<int32_t>(MMSError::E_OK)));
+    EXPECT_CALL(*CommonUtilsMock::GetInstance(), CheckNetworkState(NetworkType::NETWORK_WIFI_AND_CELLULAR))
+        .Times(0);
+    EXPECT_CALL(*dlMock_, Download(_))
+        .WillOnce([&](const ModelConfig &config) {
+            EXPECT_EQ(config.network, NetworkType::NETWORK_ONLY_WIFI_AUTH);
+            return static_cast<int32_t>(MMSError::E_OK);
+        });
+
+    // Prefilled so the version check is skipped (the network gate above is the target).
+    manager_->modelNewVersions_[TEST_MODEL] = "11100000099";
+    ModelDownloadInfo info(TEST_MODEL);
+    EXPECT_EQ(manager_->DownloadModelWithAuth(info, DownloadAuthResult::AUTHORIZED_WLAN),
+        static_cast<int32_t>(MMSError::E_OK));
+}
+
+/**
+ * @tc.name: DownloadModelWithAuth_Authorized_IgnoresConfigNetwork_001
+ * @tc.desc: AUTHORIZED downloads over WLAN and cellular, even when the json config is WLAN-only
+ * @tc.type: FUNC
+ */
+HWTEST_F(ModelFileManagerMockTest, DownloadModelWithAuth_Authorized_IgnoresConfigNetwork_001, TestSize.Level1)
+{
+    // json config is WLAN-only; the auth result allows cellular as well.
+    ModelConfig romConfig = CreatePluginConfig();
+
+    EXPECT_CALL(*ModelConfigManagerMock::GetInstance(), IsModelSupported(TEST_MODEL, _))
+        .WillRepeatedly(DoAll(SetArgReferee<1>(romConfig), Return(true)));
+    EXPECT_CALL(*ModelStatusManagerMock::GetInstance(), GetModelStatus(TEST_MODEL))
+        .WillRepeatedly(Return(ModelStatus::UNDOWNLOADED));
+    EXPECT_CALL(*CommonUtilsMock::GetInstance(), CheckNetworkState(NetworkType::NETWORK_WIFI_AND_CELLULAR))
+        .WillOnce(Return(static_cast<int32_t>(MMSError::E_OK)));
+    EXPECT_CALL(*CommonUtilsMock::GetInstance(), CheckNetworkState(NetworkType::NETWORK_ONLY_WIFI))
+        .Times(0);
+    EXPECT_CALL(*dlMock_, Download(_))
+        .WillOnce([&](const ModelConfig &config) {
+            EXPECT_EQ(config.network, NetworkType::NETWORK_WIFI_AND_CELLULAR);
+            return static_cast<int32_t>(MMSError::E_OK);
+        });
+
+    manager_->modelNewVersions_[TEST_MODEL] = "11100000099";
+    ModelDownloadInfo info(TEST_MODEL);
+    EXPECT_EQ(manager_->DownloadModelWithAuth(info, DownloadAuthResult::AUTHORIZED),
+        static_cast<int32_t>(MMSError::E_OK));
+}
+
+/**
+ * @tc.name: DownloadByAuth_Denied_NotifiesOnly_001
+ * @tc.desc: DENIED from the business dialog withdraws any recorded authorization, notifies the
+ *           business and starts no download
+ * @tc.type: FUNC
+ */
+HWTEST_F(ModelFileManagerMockTest, DownloadByAuth_Denied_NotifiesOnly_001, TestSize.Level1)
+{
+    EXPECT_CALL(*dlMock_, Download(_)).Times(0);
+    EXPECT_CALL(*dlMock_, Resume(_)).Times(0);
+    RunStatusChangeTimerOnce();
+    sptr<RecordingModelStatusCallback> callback = sptr<RecordingModelStatusCallback>::MakeSptr();
+    manager_->callbacks_[TEST_MODEL] = callback;
+
+    ModelDownloadInfo info(TEST_MODEL);
+    EXPECT_EQ(manager_->DownloadByAuth(info, DownloadAuthResult::DENIED), static_cast<int32_t>(MMSError::E_OK));
+    EXPECT_EQ(MmsAuthStub::Get().grantCalls, 0u);
+    EXPECT_EQ(MmsAuthStub::Get().removeAuthCalls, 1u);
+    // The business is told about the denial once, and about nothing else.
+    ASSERT_EQ(callback->errors.size(), 1u);
+    EXPECT_EQ(callback->errors[0], static_cast<int32_t>(MMSError::MANAGE_E_USER_DENIED));
+    ASSERT_EQ(callback->names.size(), 1u);
+    EXPECT_EQ(callback->names[0], TEST_MODEL);
+    manager_->callbacks_.erase(TEST_MODEL);
+}
+
+/**
+ * @tc.name: DownloadByAuth_Denied_RemoveFailed_StillNotifies_002
+ * @tc.desc: a failed withdrawal changes neither the denial nor its notification
+ * @tc.type: FUNC
+ */
+HWTEST_F(ModelFileManagerMockTest, DownloadByAuth_Denied_RemoveFailed_StillNotifies_002, TestSize.Level1)
+{
+    EXPECT_CALL(*dlMock_, Download(_)).Times(0);
+    EXPECT_CALL(*dlMock_, Resume(_)).Times(0);
+    RunStatusChangeTimerOnce();
+    sptr<RecordingModelStatusCallback> callback = sptr<RecordingModelStatusCallback>::MakeSptr();
+    manager_->callbacks_[TEST_MODEL] = callback;
+    MmsAuthStub::Get().removeAuthRet = static_cast<int32_t>(MMSError::MANAGE_E_FILE_OPEN_FAILED);
+
+    ModelDownloadInfo info(TEST_MODEL);
+    EXPECT_EQ(manager_->DownloadByAuth(info, DownloadAuthResult::DENIED), static_cast<int32_t>(MMSError::E_OK));
+    EXPECT_EQ(MmsAuthStub::Get().removeAuthCalls, 1u);
+    ASSERT_EQ(callback->errors.size(), 1u);
+    EXPECT_EQ(callback->errors[0], static_cast<int32_t>(MMSError::MANAGE_E_USER_DENIED));
+    manager_->callbacks_.erase(TEST_MODEL);
+}
+
+/**
+ * @tc.name: DownloadByAuth_Authorized_RecordsAuthAndStartsDownload_001
+ * @tc.desc: AUTHORIZED from the business dialog records the consent and starts the download
+ *           synchronously over WLAN and cellular; nothing is reported back to the business
+ * @tc.type: FUNC
+ */
+HWTEST_F(ModelFileManagerMockTest, DownloadByAuth_Authorized_RecordsAuthAndStartsDownload_001, TestSize.Level1)
+{
+    ModelConfig romConfig = CreatePluginConfig();
+    EXPECT_CALL(*ModelConfigManagerMock::GetInstance(), IsModelSupported(TEST_MODEL, _))
+        .WillRepeatedly(DoAll(SetArgReferee<1>(romConfig), Return(true)));
+    EXPECT_CALL(*ModelStatusManagerMock::GetInstance(), GetModelStatus(TEST_MODEL))
+        .WillRepeatedly(Return(ModelStatus::UNDOWNLOADED));
+    EXPECT_CALL(*CommonUtilsMock::GetInstance(), CheckNetworkState(NetworkType::NETWORK_WIFI_AND_CELLULAR))
+        .WillOnce(Return(static_cast<int32_t>(MMSError::E_OK)));
+    EXPECT_CALL(*dlMock_, Download(_))
+        .WillOnce([&](const ModelConfig &config) {
+            EXPECT_EQ(config.network, NetworkType::NETWORK_WIFI_AND_CELLULAR);
+            return static_cast<int32_t>(MMSError::E_OK);
+        });
+    // No agree notification and no deferred start: every timer is unexpected.
+    EXPECT_CALL(*MMSTimerMock::GetInstance(), StartTimer(_, _, _)).Times(0);
+
+    manager_->modelNewVersions_[TEST_MODEL] = "11100000099";
+    ModelDownloadInfo info(TEST_MODEL);
+    EXPECT_EQ(manager_->DownloadByAuth(info, DownloadAuthResult::AUTHORIZED), static_cast<int32_t>(MMSError::E_OK));
+    EXPECT_EQ(MmsAuthStub::Get().grantCalls, 1u);
+}
+
+/**
+ * @tc.name: DownloadByAuth_Authorized_GrantFailed_ReturnsError_001
+ * @tc.desc: AUTHORIZED records the consent first; when that fails (no valid user) the error is
+ *           returned to the caller and no download starts, so no task is left suspended
+ * @tc.type: FUNC
+ */
+HWTEST_F(ModelFileManagerMockTest, DownloadByAuth_Authorized_GrantFailed_ReturnsError_001, TestSize.Level1)
+{
+    EXPECT_CALL(*dlMock_, Download(_)).Times(0);
+    EXPECT_CALL(*dlMock_, Resume(_)).Times(0);
+    // The download checks are never reached, so no network check is expected; the
+    // model lookup that guards the consent recording is.
+    EXPECT_CALL(*CommonUtilsMock::GetInstance(), CheckNetworkState(_)).Times(0);
+    EXPECT_CALL(*ModelConfigManagerMock::GetInstance(), IsModelSupported(TEST_MODEL, _))
+        .WillRepeatedly(Return(true));
+    MmsAuthStub::Get().grantAuthorized = false;
+
+    ModelDownloadInfo info(TEST_MODEL);
+    EXPECT_EQ(manager_->DownloadByAuth(info, DownloadAuthResult::AUTHORIZED),
+        static_cast<int32_t>(MMSError::E_INVALID_PARAM));
+    EXPECT_EQ(MmsAuthStub::Get().grantCalls, 1u);
+}
+
+/**
+ * @tc.name: DownloadByAuth_Authorized_CheckFailed_ReturnsError_001
+ * @tc.desc: AUTHORIZED checks the network synchronously like the Download entry, so an unsatisfied
+ *           network is returned to the caller and no download starts. The consent is kept.
+ * @tc.type: FUNC
+ */
+HWTEST_F(ModelFileManagerMockTest, DownloadByAuth_Authorized_CheckFailed_ReturnsError_001, TestSize.Level1)
+{
+    ModelConfig romConfig = CreatePluginConfig();
+    EXPECT_CALL(*ModelConfigManagerMock::GetInstance(), IsModelSupported(TEST_MODEL, _))
+        .WillRepeatedly(DoAll(SetArgReferee<1>(romConfig), Return(true)));
+    EXPECT_CALL(*ModelStatusManagerMock::GetInstance(), GetModelStatus(TEST_MODEL))
+        .WillRepeatedly(Return(ModelStatus::UNDOWNLOADED));
+    EXPECT_CALL(*CommonUtilsMock::GetInstance(), CheckNetworkState(NetworkType::NETWORK_WIFI_AND_CELLULAR))
+        .WillOnce(Return(static_cast<int32_t>(MMSError::E_NETWORK_UNAVAILABLE)));
+    EXPECT_CALL(*dlMock_, Download(_)).Times(0);
+    EXPECT_CALL(*dlMock_, Resume(_)).Times(0);
+
+    ModelDownloadInfo info(TEST_MODEL);
+    EXPECT_EQ(manager_->DownloadByAuth(info, DownloadAuthResult::AUTHORIZED),
+        static_cast<int32_t>(MMSError::E_NETWORK_UNAVAILABLE));
+    EXPECT_EQ(MmsAuthStub::Get().grantCalls, 1u);
+}
+
+/**
+ * @tc.name: DownloadByAuth_InvalidValue_HandledAsDenied_001
+ * @tc.desc: a value outside the DownloadAuthResult enum is handled as a denial
+ * @tc.type: FUNC
+ */
+HWTEST_F(ModelFileManagerMockTest, DownloadByAuth_InvalidValue_HandledAsDenied_001, TestSize.Level1)
+{
+    EXPECT_CALL(*dlMock_, Download(_)).Times(0);
+    EXPECT_CALL(*dlMock_, Resume(_)).Times(0);
+    RunStatusChangeTimerOnce();
+    sptr<RecordingModelStatusCallback> callback = sptr<RecordingModelStatusCallback>::MakeSptr();
+    manager_->callbacks_[TEST_MODEL] = callback;
+
+    ModelDownloadInfo info(TEST_MODEL);
+    auto invalid = static_cast<DownloadAuthResult>(5);
+    EXPECT_EQ(manager_->DownloadByAuth(info, invalid), static_cast<int32_t>(MMSError::E_OK));
+    EXPECT_EQ(MmsAuthStub::Get().grantCalls, 0u);
+    EXPECT_EQ(MmsAuthStub::Get().removeAuthCalls, 1u);
+    // Reported to the business as a plain denial, not as an invalid parameter.
+    ASSERT_EQ(callback->errors.size(), 1u);
+    EXPECT_EQ(callback->errors[0], static_cast<int32_t>(MMSError::MANAGE_E_USER_DENIED));
+    manager_->callbacks_.erase(TEST_MODEL);
+}
+
+/**
+ * @tc.name: DownloadByAuth_AuthorizedWlan_StartsWithoutRecord_001
+ * @tc.desc: AUTHORIZED_WLAN starts a WLAN-only download directly and records no authorization
+ * @tc.type: FUNC
+ */
+HWTEST_F(ModelFileManagerMockTest, DownloadByAuth_AuthorizedWlan_StartsWithoutRecord_001, TestSize.Level1)
+{
+    ModelConfig romConfig = CreatePluginConfig();
+    romConfig.network = NetworkType::NETWORK_WIFI_AND_CELLULAR;
+
+    EXPECT_CALL(*ModelConfigManagerMock::GetInstance(), IsModelSupported(TEST_MODEL, _))
+        .WillRepeatedly(DoAll(SetArgReferee<1>(romConfig), Return(true)));
+    EXPECT_CALL(*ModelStatusManagerMock::GetInstance(), GetModelStatus(TEST_MODEL))
+        .WillRepeatedly(Return(ModelStatus::UNDOWNLOADED));
+    EXPECT_CALL(*CommonUtilsMock::GetInstance(), CheckNetworkState(NetworkType::NETWORK_ONLY_WIFI_AUTH))
+        .WillOnce(Return(static_cast<int32_t>(MMSError::E_OK)));
+    EXPECT_CALL(*dlMock_, Download(_))
+        .WillOnce([&](const ModelConfig &config) {
+            EXPECT_EQ(config.network, NetworkType::NETWORK_ONLY_WIFI_AUTH);
+            return static_cast<int32_t>(MMSError::E_OK);
+        });
+
+    manager_->modelNewVersions_[TEST_MODEL] = "11100000099";
+    ModelDownloadInfo info(TEST_MODEL);
+    EXPECT_EQ(manager_->DownloadByAuth(info, DownloadAuthResult::AUTHORIZED_WLAN),
+        static_cast<int32_t>(MMSError::E_OK));
+    EXPECT_EQ(MmsAuthStub::Get().grantCalls, 0u);
+    EXPECT_EQ(MmsAuthStub::Get().removeAuthCalls, 0u);
+}
+
+/**
+ * @tc.name: DownloadByAuth_Authorized_UnsupportedModel_NoGrant_001
+ * @tc.desc: AUTHORIZED for a model the service does not support returns the model error without
+ *           recording a consent, so no auth file is left behind for a name that may be registered later
+ * @tc.type: FUNC
+ */
+HWTEST_F(ModelFileManagerMockTest, DownloadByAuth_Authorized_UnsupportedModel_NoGrant_001, TestSize.Level1)
+{
+    EXPECT_CALL(*ModelConfigManagerMock::GetInstance(), IsModelSupported(TEST_MODEL, _))
+        .WillRepeatedly(Return(false));
+    EXPECT_CALL(*CommonUtilsMock::GetInstance(), CheckNetworkState(_)).Times(0);
+    EXPECT_CALL(*dlMock_, Download(_)).Times(0);
+    EXPECT_CALL(*dlMock_, Resume(_)).Times(0);
+
+    ModelDownloadInfo info(TEST_MODEL);
+    EXPECT_EQ(manager_->DownloadByAuth(info, DownloadAuthResult::AUTHORIZED),
+        static_cast<int32_t>(MMSError::E_MODEL_NOT_SUPPORT));
+    EXPECT_EQ(MmsAuthStub::Get().grantCalls, 0u);
+}
+
+/**
+ * @tc.name: DownloadByAuth_Authorized_EmptyName_NoGrant_001
+ * @tc.desc: AUTHORIZED with an empty model name is rejected before anything is recorded
+ * @tc.type: FUNC
+ */
+HWTEST_F(ModelFileManagerMockTest, DownloadByAuth_Authorized_EmptyName_NoGrant_001, TestSize.Level1)
+{
+    EXPECT_CALL(*ModelConfigManagerMock::GetInstance(), IsModelSupported(_, _)).Times(0);
+    EXPECT_CALL(*CommonUtilsMock::GetInstance(), CheckNetworkState(_)).Times(0);
+    EXPECT_CALL(*dlMock_, Download(_)).Times(0);
+    EXPECT_CALL(*dlMock_, Resume(_)).Times(0);
+
+    ModelDownloadInfo info("");
+    EXPECT_EQ(manager_->DownloadByAuth(info, DownloadAuthResult::AUTHORIZED),
+        static_cast<int32_t>(MMSError::E_INVALID_PARAM));
+    EXPECT_EQ(MmsAuthStub::Get().grantCalls, 0u);
+}
+
+/**
+ * @tc.name: DownloadByAuth_Denied_EmptyName_InvalidParam_001
+ * @tc.desc: DENIED with an empty model name is rejected with E_INVALID_PARAM and never reaches
+ *           RemoveAuthFile
+ * @tc.type: FUNC
+ */
+HWTEST_F(ModelFileManagerMockTest, DownloadByAuth_Denied_EmptyName_InvalidParam_001, TestSize.Level1)
+{
+    EXPECT_CALL(*dlMock_, Download(_)).Times(0);
+    EXPECT_CALL(*dlMock_, Resume(_)).Times(0);
+
+    ModelDownloadInfo info("");
+    EXPECT_EQ(manager_->DownloadByAuth(info, DownloadAuthResult::DENIED),
+        static_cast<int32_t>(MMSError::E_INVALID_PARAM));
+    EXPECT_EQ(MmsAuthStub::Get().removeAuthCalls, 0u);
+}
+
+/**
+ * @tc.name: DownloadByAuth_Denied_IllegalName_InvalidParam_001
+ * @tc.desc: DENIED with a model name containing '/' is rejected with E_INVALID_PARAM instead of
+ *           swallowing the RemoveAuthFile path error
+ * @tc.type: FUNC
+ */
+HWTEST_F(ModelFileManagerMockTest, DownloadByAuth_Denied_IllegalName_InvalidParam_001, TestSize.Level1)
+{
+    EXPECT_CALL(*dlMock_, Download(_)).Times(0);
+    EXPECT_CALL(*dlMock_, Resume(_)).Times(0);
+
+    ModelDownloadInfo info("bad/name");
+    EXPECT_EQ(manager_->DownloadByAuth(info, DownloadAuthResult::DENIED),
+        static_cast<int32_t>(MMSError::E_INVALID_PARAM));
+    EXPECT_EQ(MmsAuthStub::Get().removeAuthCalls, 0u);
+}
+
+/**
+ * @tc.name: DownloadModelWithAuth_InvalidAuthResult_InvalidParam_001
+ * @tc.desc: DownloadModelWithAuth rejects DENIED and values outside the enum with E_INVALID_PARAM
+ *           before touching any download state
+ * @tc.type: FUNC
+ */
+HWTEST_F(ModelFileManagerMockTest, DownloadModelWithAuth_InvalidAuthResult_InvalidParam_001, TestSize.Level1)
+{
+    EXPECT_CALL(*CommonUtilsMock::GetInstance(), CheckNetworkState(_)).Times(0);
+    EXPECT_CALL(*dlMock_, Download(_)).Times(0);
+    EXPECT_CALL(*dlMock_, Resume(_)).Times(0);
+
+    ModelDownloadInfo info(TEST_MODEL);
+    EXPECT_EQ(manager_->DownloadModelWithAuth(info, DownloadAuthResult::DENIED),
+        static_cast<int32_t>(MMSError::E_INVALID_PARAM));
+    EXPECT_EQ(manager_->DownloadModelWithAuth(info, static_cast<DownloadAuthResult>(5)),
+        static_cast<int32_t>(MMSError::E_INVALID_PARAM));
+}
+
+/**
+ * @tc.name: DownloadByAuth_AuthorizedWlan_InFlightTask_AppliesPolicy_001
+ * @tc.desc: a model that is already downloading keeps running, and the network policy of the
+ *           registered task is updated to the one the new consent carries
+ * @tc.type: FUNC
+ */
+HWTEST_F(ModelFileManagerMockTest, DownloadByAuth_AuthorizedWlan_InFlightTask_AppliesPolicy_001, TestSize.Level1)
+{
+    ModelConfig romConfig = CreatePluginConfig();
+    EXPECT_CALL(*ModelConfigManagerMock::GetInstance(), IsModelSupported(TEST_MODEL, _))
+        .WillRepeatedly(DoAll(SetArgReferee<1>(romConfig), Return(true)));
+    EXPECT_CALL(*ModelStatusManagerMock::GetInstance(), GetModelStatus(TEST_MODEL))
+        .WillRepeatedly(Return(ModelStatus::DOWNLOADING));
+    EXPECT_CALL(*dlMock_, HasInFlightTask(TEST_MODEL)).WillRepeatedly(Return(true));
+    EXPECT_CALL(*dlMock_, ApplyNetworkPolicy(TEST_MODEL, NetworkType::NETWORK_ONLY_WIFI_AUTH)).Times(1);
+    EXPECT_CALL(*dlMock_, Download(_)).Times(0);
+    EXPECT_CALL(*dlMock_, Resume(_)).Times(0);
+
+    ModelDownloadInfo info(TEST_MODEL);
+    EXPECT_EQ(manager_->DownloadByAuth(info, DownloadAuthResult::AUTHORIZED_WLAN),
+        static_cast<int32_t>(MMSError::E_OK));
 }
 
 /**
@@ -2011,7 +2399,7 @@ HWTEST_F(ModelFileManagerMockTest, DownloadModelInner_Unsupported_119, TestSize.
     EXPECT_CALL(*ModelConfigManagerMock::GetInstance(), IsModelSupported(TEST_MODEL, _))
         .WillRepeatedly(Return(false));
     ModelDownloadInfo info(TEST_MODEL);
-    EXPECT_EQ(manager_->DownloadModelInner(info, true, 1, 1, false),
+    EXPECT_EQ(manager_->DownloadModelInner(info, true, 1, 1),
         static_cast<int32_t>(MMSError::E_MODEL_NOT_SUPPORT));
 }
 
@@ -2695,8 +3083,8 @@ HWTEST_F(ModelFileManagerMockTest, DownloadModelInner_HttpsSuccess_501, TestSize
     manager_->modelSizes_.erase(TEST_MODEL);
 
     ModelDownloadInfo info(TEST_MODEL);
-    // checkDiskSpace = true drives the 1181 branch body (model size unavailable -> skipped).
-    int32_t ret = manager_->DownloadModelInner(info, false, 0, 0, true);
+    // The disk-space pre-check now always runs; an unknown model size skips it.
+    int32_t ret = manager_->DownloadModelInner(info, false, 0, 0);
     EXPECT_EQ(ret, static_cast<int32_t>(MMSError::E_OK));
     EXPECT_EQ(manager_->modelNewVersions_[TEST_MODEL], "v1.2.0");
 }
@@ -2899,7 +3287,7 @@ HWTEST_F(ModelFileManagerMockTest, DownloadModelInner_HttpsNoTargetVersion_510, 
     manager_->modelNewVersions_.clear();
 
     ModelDownloadInfo info(TEST_MODEL);
-    int32_t ret = manager_->DownloadModelInner(info, false, 0, 0, false);
+    int32_t ret = manager_->DownloadModelInner(info, false, 0, 0);
     EXPECT_EQ(ret, static_cast<int32_t>(MMSError::MANAGE_E_MODEL_NO_NEW_VERSION));
 }
 

@@ -48,6 +48,7 @@ public:
     // Whether a download transfer/copy/install session is in flight for the
     // model. Default false: DOWNLOADING without an in-flight task is stale.
     MOCK_METHOD(bool, HasInFlightTask, (const std::string &modelName), ());
+    MOCK_METHOD(void, ApplyNetworkPolicy, (const std::string &modelName, NetworkType network), ());
     MOCK_METHOD(void, RegisterDownloadCallback,
         (const std::function<int32_t(int32_t, ModelDownloadInfo&)> &callback), ());
 

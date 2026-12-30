@@ -58,7 +58,8 @@ enum ModelStatus : i32 {
 
 enum DownloadAuthResult : i32 {
     DENIED = 0,
-    AUTHORIZED = 1
+    AUTHORIZED = 1,
+    AUTHORIZED_WLAN = 2
 }
 
 @rename("checkModelUpdate")

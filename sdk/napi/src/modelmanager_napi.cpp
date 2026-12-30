@@ -345,10 +345,10 @@ napi_value DownloadWithAuthorization(napi_env env, napi_callback_info info)
     NAPI_ASSERT_BASE(env, napi_get_cb_info(env, info, &argc, argv, nullptr, nullptr) == napi_ok, "get cb info",
         nullptr);
     int32_t authResult = -1;
-    // Whitelist the DownloadAuthResult enum values (DENIED=0/AUTHORIZED=1) so an out-of-range
-    // value fails fast with 401 instead of relying on the SA-side recheck.
-    if (argc < 2 || napi_get_value_int32(env, argv[1], &authResult) != napi_ok || authResult < 0 ||
-        authResult > static_cast<int32_t>(DownloadAuthResult::AUTHORIZED)) {
+    // Whitelist the DownloadAuthResult enum values (DENIED=0/AUTHORIZED=1/AUTHORIZED_WLAN=2) so an
+    // out-of-range value fails fast with 401 instead of relying on the SA-side recheck.
+    if (argc < 2 || napi_get_value_int32(env, argv[1], &authResult) != napi_ok ||
+        !IsValidDownloadAuthResult(authResult)) {
         ThrowBusinessError(env, ERR_INVALID_PARAM, static_cast<int32_t>(MMSError::E_INVALID_PARAM),
             "check failed: invalid modelInfo or authResult");
         return nullptr;

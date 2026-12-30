@@ -56,6 +56,13 @@ int32_t ModelAuthManager::HandleAuthResult(const std::string &reqKey, int32_t au
     return static_cast<int32_t>(MMSError::E_OK);
 }
 
+bool ModelAuthManager::GrantAuthorization(const std::string &modelName, int32_t userId)
+{
+    (void)userId;
+    MmsAuthStub::Get().grantCalls++;
+    return MmsAuthStub::Get().grantAuthorized;
+}
+
 int32_t ModelAuthManager::HandleDialogDisconnected(const std::string &reqKey)
 {
     return static_cast<int32_t>(MMSError::E_OK);
@@ -68,7 +75,10 @@ bool ModelAuthManager::IsAuthorized(const std::string &modelName, int32_t userId
 
 int32_t ModelAuthManager::RemoveAuthFile(const std::string &modelName, int32_t userId)
 {
-    return static_cast<int32_t>(MMSError::E_OK);
+    (void)modelName;
+    (void)userId;
+    MmsAuthStub::Get().removeAuthCalls++;
+    return MmsAuthStub::Get().removeAuthRet;
 }
 
 void ModelAuthManager::RemoveAllAuthFiles(const std::string &modelName) {}

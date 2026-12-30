@@ -48,9 +48,13 @@ int32_t MmsModelStatusCallback::OnModelStatusChanged(int32_t error, const ModelD
             MMS_LOGE("Not find model callback register");
             return static_cast<int32_t>(MMSError::E_NOT_REGISTER_CALLBACK);
         }
+        // Only the callback is taken under the lock. It runs below without
+        // mutex_, because the business may call an SDK interface from inside
+        // it (download, register or unregister a callback) on the same
+        // thread, and those interfaces lock this mutex_ again.
         callback = it->second;
-        callback->OnModelStatusChanged(error, info);
     }
+    callback->OnModelStatusChanged(error, info);
     // Download failed or success, no need set recover flag
     // User-switch pause is transient; keep the recover flag so the SDK can resume later.
     if ((error != static_cast<int32_t>(MMSError::E_OK) &&

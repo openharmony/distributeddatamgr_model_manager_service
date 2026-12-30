@@ -131,7 +131,7 @@ L2 已有完整 gtest 套件（本次未改其源码）。构建并运行：
   --build-target MMSSha256HasherTest FileUtilTest \
   PreferenceManagerTest MMSModelStatusManagerTest MmsModelConfigManagerTest \
   LocalModelConfigManagerTest MmsModelXmlParserTest MmsEventSubscriberTest \
-  MmsFfrtTest MmsZipExtractorTest ModelDownloadManagerTest \
+  MmsFfrtTest MmsScheduledTimerTest MmsZipExtractorTest ModelDownloadManagerTest \
   ModelDownloadManagerMockTest ModelFileManagerTest ModelFileManagerMockTest \
   ServiceCallbackManagerTest ModelAuthManagerTest
 

@@ -50,7 +50,16 @@ enum class ModelStatus {
 enum class DownloadAuthResult : int32_t {
     DENIED = 0,
     AUTHORIZED = 1,
+    // WLAN-only authorized download: ignores the WLAN auto-download switch.
+    AUTHORIZED_WLAN = 2,
 };
+
+inline bool IsValidDownloadAuthResult(int32_t authResult)
+{
+    return authResult == static_cast<int32_t>(DownloadAuthResult::DENIED) ||
+           authResult == static_cast<int32_t>(DownloadAuthResult::AUTHORIZED) ||
+           authResult == static_cast<int32_t>(DownloadAuthResult::AUTHORIZED_WLAN);
+}
 
 class ModelDownloadInfo : public Parcelable {
 public:

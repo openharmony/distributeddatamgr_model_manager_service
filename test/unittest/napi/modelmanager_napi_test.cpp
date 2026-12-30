@@ -710,6 +710,8 @@ HWTEST_F(ModelManagerNapiTest, InitExportsDownloadAuthResultEnum, TestSize.Level
     EXPECT_EQ(value, static_cast<int32_t>(DownloadAuthResult::DENIED));
     ASSERT_TRUE(ReadInt32Property(env_, authEnum, "AUTHORIZED", value));
     EXPECT_EQ(value, static_cast<int32_t>(DownloadAuthResult::AUTHORIZED));
+    ASSERT_TRUE(ReadInt32Property(env_, authEnum, "AUTHORIZED_WLAN", value));
+    EXPECT_EQ(value, static_cast<int32_t>(DownloadAuthResult::AUTHORIZED_WLAN));
 }
 
 // ---------------------------------------------------------------------------
@@ -936,14 +938,14 @@ HWTEST_F(ModelManagerNapiTest, InvalidAuthResultRejected, TestSize.Level1)
 }
 
 // M3 regression: authResult is whitelisted to the DownloadAuthResult enum
-// (0/1). Any value above AUTHORIZED (formerly accepted) must be rejected with
-// 401 before the async work can reach MMSClient::DownloadByAuth.
+// (0/1/2). Any value above AUTHORIZED_WLAN (formerly accepted) must be rejected
+// with 401 before the async work can reach MMSClient::DownloadByAuth.
 HWTEST_F(ModelManagerNapiTest, AuthResultAboveEnumRangeRejected, TestSize.Level1)
 {
     AllowSystemAppAndPermission();
     napi_value modelInfo = MakeModelInfo("modelA");
 
-    for (int32_t outOfRange : { 2, 100, 0x7FFFFFFF }) {
+    for (int32_t outOfRange : { 3, 100, 0x7FFFFFFF }) {
         napi_value auth = MakeInt32(env_, outOfRange);
         napi_value argv[2] = { modelInfo, auth };
         napi_value result = CallEntry(GetExport("downloadWithAuthorization"), 2, argv);
@@ -961,6 +963,23 @@ HWTEST_F(ModelManagerNapiTest, AuthResultAboveEnumRangeRejected, TestSize.Level1
     PromiseProbe probe = InvokeAndWait(GetExport("downloadWithAuthorization"), 2, argv);
     EXPECT_EQ(State().downloadByAuth.load(), 1);
     EXPECT_EQ(State().lastAuthResult, static_cast<int32_t>(DownloadAuthResult::DENIED));
+    ASSERT_TRUE(probe.settled);
+    EXPECT_FALSE(probe.rejected);
+    EXPECT_TRUE(probe.isUndefined);
+}
+
+// The upper boundary AUTHORIZED_WLAN (2) is a valid enum value and reaches
+// DownloadByAuth unchanged.
+HWTEST_F(ModelManagerNapiTest, AuthResultAuthorizedWlanCallsClient, TestSize.Level1)
+{
+    AllowSystemAppAndPermission();
+    napi_value modelInfo = MakeModelInfo("modelA");
+    napi_value wlan = MakeInt32(env_, static_cast<int32_t>(DownloadAuthResult::AUTHORIZED_WLAN));
+    napi_value argv[2] = { modelInfo, wlan };
+    PromiseProbe probe = InvokeAndWait(GetExport("downloadWithAuthorization"), 2, argv);
+
+    EXPECT_EQ(State().downloadByAuth.load(), 1);
+    EXPECT_EQ(State().lastAuthResult, static_cast<int32_t>(DownloadAuthResult::AUTHORIZED_WLAN));
     ASSERT_TRUE(probe.settled);
     EXPECT_FALSE(probe.rejected);
     EXPECT_TRUE(probe.isUndefined);

@@ -1075,7 +1075,7 @@ int32_t ModelDownloadManager::ExecuteDownloadModel(const ModelConfig &config, bo
     // real Wi-Fi connection; CLOUD_ROM/PLUGIN only require it when the model
     // is restricted to Wi-Fi by its network config.
     if (config.updateType == UpdateType::HTTPS ||
-        config.network == NetworkType::NETWORK_ONLY_WIFI) {
+        config.network != NetworkType::NETWORK_WIFI_AND_CELLULAR) {
         if (!IsNetworkReady(config)) {
             MMS_LOGE("Network not available for model: %{public}s", config.modelName.c_str());
             return static_cast<int32_t>(MMSError::E_WLAN_UNAVAILABLE);
@@ -1161,6 +1161,60 @@ bool ModelDownloadManager::HasInFlightTask(const std::string &modelName) const
             [&modelName](const std::pair<std::string, ModelConfig> &item) { return item.first == modelName; });
     };
     return queued(downloadQueue_) || queued(pendingDownloadQueue_);
+}
+
+void ModelDownloadManager::ApplyNetworkPolicy(const std::string &modelName, NetworkType network)
+{
+    std::lock_guard<std::recursive_mutex> lock(mapMutex_);
+    auto refreshQueued = [&modelName, network](std::deque<std::pair<std::string, ModelConfig>> &queue) {
+        auto it = std::find_if(queue.begin(), queue.end(),
+            [&modelName](const std::pair<std::string, ModelConfig> &item) { return item.first == modelName; });
+        if (it == queue.end()) {
+            return false;
+        }
+        it->second.network = network;
+        return true;
+    };
+
+    auto activeIt = activeDownloads_.find(modelName);
+    if (activeIt == activeDownloads_.end()) {
+        // Not started yet: the scheduler re-checks the network when it picks the
+        // task up, so refreshing the policy in place is enough.
+        if (!refreshQueued(downloadQueue_)) {
+            refreshQueued(pendingDownloadQueue_);
+        }
+        return;
+    }
+
+    DownloadingTask &task = activeIt->second;
+    if (task.config.network == network) {
+        return;
+    }
+    MMS_LOGI("Download network policy changed for %{public}s: %{public}d -> %{public}d", modelName.c_str(),
+        static_cast<int32_t>(task.config.network), static_cast<int32_t>(network));
+    task.config.network = network;
+    // Copying/installing no longer depend on the network, and a transfer that
+    // already runs on a network the new policy allows keeps running.
+    if (!task.networkTransferActive ||
+        CommonUtils::CheckNetworkState(network) == static_cast<int32_t>(MMSError::E_OK)) {
+        return;
+    }
+    // The running transfer uses a network the new policy forbids (cellular right
+    // after the business authorized WLAN only): pause it and keep it queued so it
+    // resumes as soon as the network matches, exactly like a network-initiated
+    // pause. The config is copied first because releasing the slot invalidates
+    // the reference.
+    ModelConfig pausedConfig = task.config;
+    int32_t ret = PauseForNetwork(pausedConfig);
+    if (ret != static_cast<int32_t>(MMSError::E_OK)) {
+        MMS_LOGW("Pause on network policy change failed, release slot: %{public}s", modelName.c_str());
+        // Pause rejected by the backend: no DOWNLOAD_PAUSE callback will be
+        // delivered, so the slot must be released here.
+        ReleaseActiveDownload(modelName);
+    }
+    EnqueueTask(pendingDownloadQueue_, pausedConfig);
+    FlushDownloadAndPendingQueue();
+    ExecuteNextDownload();
 }
 
 int32_t ModelDownloadManager::LaunchDownloadTask(const ModelConfig &config)

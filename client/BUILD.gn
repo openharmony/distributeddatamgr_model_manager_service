@@ -80,6 +80,8 @@ ohos_shared_library("mms_client") {
     "hilog:libhilog",
     "ffrt:libffrt",
     "common_event_service:cesfwk_innerkits",
+    "time_service:time_client",
+    "ability_runtime:wantagent_innerkits",
   ]
 
   subsystem_name = "distributeddatamgr"

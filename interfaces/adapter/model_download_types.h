@@ -32,6 +32,8 @@ namespace ModelManagerService {
 enum class NetworkType {
     NETWORK_ONLY_WIFI = 0,
     NETWORK_WIFI_AND_CELLULAR = 1,
+    // WLAN-only download explicitly authorized by the user.
+    NETWORK_ONLY_WIFI_AUTH = 2,
 };
 
 // How a model package is obtained. PLUGIN/CLOUD_ROM models are transferred
