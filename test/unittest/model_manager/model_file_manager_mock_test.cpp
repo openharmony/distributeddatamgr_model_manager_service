@@ -1618,11 +1618,18 @@ bool WriteTextFile(const std::string &path)
     return true;
 }
 
+// StartTimer(name, timeout, callback): the callback is the third argument.
+constexpr int TIMER_CALLBACK_ARG_INDEX = 2;
+// A READY of the download callback is told to the business twice: once for the
+// status itself and once more for the usage record that follows it.
+constexpr size_t READY_NOTIFICATION_COUNT = 2;
+
 // Captures the timer task the service queues a business notification on.
 void CaptureNotificationTask(TimerCallback &task)
 {
     EXPECT_CALL(*MMSTimerMock::GetInstance(), StartTimer(testing::StrEq("ModelStatusChange"), _, _))
-        .WillRepeatedly(DoAll(testing::SaveArg<2>(&task), Return(static_cast<int32_t>(MMSError::E_OK))));
+        .WillRepeatedly(DoAll(testing::SaveArg<TIMER_CALLBACK_ARG_INDEX>(&task),
+            Return(static_cast<int32_t>(MMSError::E_OK))));
 }
 
 // Runs the captured task, i.e. delivers the business notification synchronously.
@@ -2242,7 +2249,7 @@ HWTEST_F(ModelFileManagerMockTest, RegisterDownloadCallbacks_RestoredReadySkipsI
         .WillOnce(Return(static_cast<int32_t>(MMSError::E_OK)));
     EXPECT_EQ(downloadCallback(static_cast<int32_t>(MMSError::E_OK), ready), static_cast<int32_t>(MMSError::E_OK));
     DeliverNotification(notifyTask);
-    ASSERT_EQ(business->errors_.size(), static_cast<size_t>(2));
+    ASSERT_EQ(business->errors_.size(), READY_NOTIFICATION_COUNT);
     EXPECT_EQ(business->statuses_[1], ModelStatus::READY);
 
     manager_->callbacks_.erase(TEST_MODEL);

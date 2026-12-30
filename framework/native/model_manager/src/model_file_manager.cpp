@@ -452,7 +452,7 @@ int32_t ModelFileManager::HandleCompileResult(const ModelDownloadInfo &info, con
         int32_t lockRet = ModelLockGuard::CreateLockFile(installDir);
         if (lockRet != static_cast<int32_t>(MMSError::E_OK)) {
             MMS_LOGE("Create lock file for compiled model %{public}s version %{public}s failed, ret = %{public}d",
-            info.GetName().c_str(), info.GetVersion().c_str(), lockRet);
+                info.GetName().c_str(), info.GetVersion().c_str(), lockRet);
         }
     }
     return static_cast<int32_t>(MMSError::E_OK);

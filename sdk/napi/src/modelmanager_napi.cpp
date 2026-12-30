@@ -435,29 +435,34 @@ napi_value OnModelStatusChange(napi_env env, napi_callback_info info)
     return undefined;
 }
 
-// The arguments of offModelStatusChange: the model name and the callback, either
-// of which may be absent, which unsubscribes every subscription. False when an
-// argument is invalid, which is reported to JS.
+// The positions of the arguments of offModelStatusChange: the model name comes
+// first, the callback second. Either may be absent, which unsubscribes every
+// subscription.
+constexpr size_t MODEL_NAME_ARG_INDEX = 0;
+constexpr size_t CALLBACK_ARG_INDEX = 1;
+
+// Reads the arguments of offModelStatusChange. False when an argument is
+// invalid, which is reported to JS.
 bool ParseOffArguments(napi_env env, size_t argc, napi_value *argv, std::string &modelName, bool &hasModelName,
     napi_value &callback, bool &hasCallback)
 {
     constexpr int32_t invalidParam = static_cast<int32_t>(MMSError::E_INVALID_PARAM);
-    if (argc >= 1 && !Convert2String(env, argv[0], modelName)) {
+    if (argc > MODEL_NAME_ARG_INDEX && !Convert2String(env, argv[MODEL_NAME_ARG_INDEX], modelName)) {
         // The first argument, when present, must be the model name string.
         ThrowBusinessError(env, ERR_INVALID_PARAM, invalidParam, "check failed: modelName must be a string");
         return false;
     }
-    hasModelName = argc >= 1;
+    hasModelName = argc > MODEL_NAME_ARG_INDEX;
     if (!hasModelName) {
         return true;
     }
-    if (argc >= 2) {
+    if (argc > CALLBACK_ARG_INDEX) {
         napi_valuetype callbackType = napi_undefined;
-        if (napi_typeof(env, argv[1], &callbackType) != napi_ok || callbackType != napi_function) {
+        if (napi_typeof(env, argv[CALLBACK_ARG_INDEX], &callbackType) != napi_ok || callbackType != napi_function) {
             ThrowBusinessError(env, ERR_INVALID_PARAM, invalidParam, "check failed: callback must be a function");
             return false;
         }
-        callback = argv[1];
+        callback = argv[CALLBACK_ARG_INDEX];
         hasCallback = true;
     }
     if (!IsValidModelName(modelName)) {

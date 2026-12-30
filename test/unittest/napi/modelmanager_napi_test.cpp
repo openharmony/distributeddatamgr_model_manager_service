@@ -1313,6 +1313,11 @@ HWTEST_F(ModelManagerNapiTest, SubscribeSaFailureLeavesNoResidue, TestSize.Level
     EXPECT_EQ(State().lastName, "modelResidue");
 }
 
+// onModelStatusChange and offModelStatusChange take the model name and the callback.
+constexpr size_t STATUS_SUBSCRIPTION_ARG_COUNT = 2;
+// Times the event loop is run while waiting for a status callback to be delivered.
+constexpr int EVENT_LOOP_POLLS = 50;
+
 /**
  * @tc.name: SubscribeDeliversStatusPushedDuringRegistration
  * @tc.desc: The service may push the current status as soon as the callback is registered. The
@@ -1334,18 +1339,18 @@ HWTEST_F(ModelManagerNapiTest, SubscribeDeliversStatusPushedDuringRegistration, 
 
     napi_value modelName = MakeString(env_, "modelPushed");
     napi_value callback = MakeRecordingStatusCallback(probe);
-    napi_value argv[2] = { modelName, callback };
-    ASSERT_NE(CallEntry(GetExport("onModelStatusChange"), 2, argv), nullptr);
+    napi_value argv[STATUS_SUBSCRIPTION_ARG_COUNT] = { modelName, callback };
+    ASSERT_NE(CallEntry(GetExport("onModelStatusChange"), STATUS_SUBSCRIPTION_ARG_COUNT, argv), nullptr);
     State().onRegisterStatusCallback = nullptr;
 
-    for (int i = 0; i < 50 && probe.invokeCount.load() == 0; ++i) {
+    for (int i = 0; i < EVENT_LOOP_POLLS && probe.invokeCount.load() == 0; ++i) {
         napi_run_event_loop(env_, napi_event_mode_nowait);
     }
     EXPECT_EQ(probe.invokeCount.load(), 1);
     EXPECT_EQ(probe.modelName, "modelPushed");
     EXPECT_EQ(probe.status, static_cast<int32_t>(ModelStatus::DOWNLOADING));
 
-    ASSERT_NE(CallEntry(GetExport("offModelStatusChange"), 2, argv), nullptr);
+    ASSERT_NE(CallEntry(GetExport("offModelStatusChange"), STATUS_SUBSCRIPTION_ARG_COUNT, argv), nullptr);
     EXPECT_EQ(State().unregisterCallback.load(), 1);
 }
 
@@ -1364,8 +1369,8 @@ HWTEST_F(ModelManagerNapiTest, SubscribeSaFailureWithdrawsRecordedSubscription, 
     State().nextError = MANAGE_E_MODEL_TYPE_NOT_FOUND_CODE;
     napi_value modelName = MakeString(env_, "modelWithdrawn");
     napi_value callback = MakeRecordingStatusCallback(probe);
-    napi_value argv[2] = { modelName, callback };
-    EXPECT_EQ(CallEntry(GetExport("onModelStatusChange"), 2, argv), nullptr);
+    napi_value argv[STATUS_SUBSCRIPTION_ARG_COUNT] = { modelName, callback };
+    EXPECT_EQ(CallEntry(GetExport("onModelStatusChange"), STATUS_SUBSCRIPTION_ARG_COUNT, argv), nullptr);
     JsError error;
     ASSERT_TRUE(TakePendingError(env_, error));
     State().nextError = 0;
@@ -1380,7 +1385,7 @@ HWTEST_F(ModelManagerNapiTest, SubscribeSaFailureWithdrawsRecordedSubscription, 
     EXPECT_EQ(probe.invokeCount.load(), 0);
 
     // Off for the model is a no-op towards the service and does not report a failure.
-    EXPECT_NE(CallEntry(GetExport("offModelStatusChange"), 2, argv), nullptr);
+    EXPECT_NE(CallEntry(GetExport("offModelStatusChange"), STATUS_SUBSCRIPTION_ARG_COUNT, argv), nullptr);
     EXPECT_EQ(State().unregisterCallback.load(), 0);
 }
 

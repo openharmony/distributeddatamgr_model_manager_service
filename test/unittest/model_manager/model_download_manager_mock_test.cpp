@@ -60,6 +60,9 @@ void RestoreNetworkMock()
 // Started from inside the download callback: tells whether another thread can take a
 // lock of the manager while the callback runs. A lock still held there is one the
 // callback chain may wait for on another thread, which deadlocks the two.
+// Seconds a lock probe waits for the lock before it counts as held.
+constexpr int LOCK_PROBE_TIMEOUT_SECONDS = 5;
+
 class LockProbe {
 public:
     explicit LockProbe(std::function<void()> acquire)
@@ -72,7 +75,7 @@ public:
 
     bool TakenInTime()
     {
-        return result_.wait_for(std::chrono::seconds(5)) == std::future_status::ready;
+        return result_.wait_for(std::chrono::seconds(LOCK_PROBE_TIMEOUT_SECONDS)) == std::future_status::ready;
     }
 
     // Called once the code under test has returned, so that a blocked thread is released.
@@ -84,6 +87,30 @@ public:
 private:
     std::future<bool> result_;
 };
+
+// What the business was told about a status the service restored after a cancel.
+struct RestoreRecord {
+    int32_t count = 0;
+    int32_t err = static_cast<int32_t>(MMSError::E_FAULT);
+    ModelStatus status = ModelStatus::UNKNOWN;
+    std::string name;
+    std::string version;
+    std::string path;
+};
+
+// Makes the manager record every restored status it reports.
+void RecordRestores(ModelDownloadManager *manager, RestoreRecord &record)
+{
+    manager->statusRestoredCallback_ = [&record](int32_t err, ModelDownloadInfo &info) {
+        ++record.count;
+        record.err = err;
+        record.status = info.GetStatus();
+        record.name = info.GetName();
+        record.version = info.GetVersion();
+        record.path = info.GetPath();
+        return static_cast<int32_t>(MMSError::E_OK);
+    };
+}
 
 // Calls HandleNetworkPausedTask for a pause the service did not ask for.
 int32_t HandleAdapterPause(ModelDownloadManager *manager, const ModelConfig &config)
@@ -1025,21 +1052,8 @@ HWTEST_F(ModelDownloadManagerMockTest, ProcessDownloadCancel_ReportsRestoredRead
         ++downloadCbCount;
         return static_cast<int32_t>(MMSError::E_OK);
     };
-    int32_t restoredCount = 0;
-    int32_t restoredErr = static_cast<int32_t>(MMSError::E_FAULT);
-    ModelStatus restoredStatus = ModelStatus::UNKNOWN;
-    std::string restoredName;
-    std::string restoredVersion;
-    std::string restoredPath;
-    manager_->statusRestoredCallback_ = [&](int32_t err, ModelDownloadInfo &info) {
-        ++restoredCount;
-        restoredErr = err;
-        restoredStatus = info.GetStatus();
-        restoredName = info.GetName();
-        restoredVersion = info.GetVersion();
-        restoredPath = info.GetPath();
-        return static_cast<int32_t>(MMSError::E_OK);
-    };
+    RestoreRecord restored;
+    RecordRestores(manager_, restored);
 
     EXPECT_CALL(*modelConfigMock_, GetInstallModelConfig(_, _))
         .WillOnce([](const std::string &name, ModelConfig &out) {
@@ -1062,13 +1076,13 @@ HWTEST_F(ModelDownloadManagerMockTest, ProcessDownloadCancel_ReportsRestoredRead
         ModelStatus::DOWNLOADING, true, 50);
     manager_->ProcessDownloadCancel(modelInfo);
 
-    EXPECT_EQ(restoredCount, 1);
-    EXPECT_EQ(restoredErr, static_cast<int32_t>(MMSError::E_OK));
-    EXPECT_EQ(restoredStatus, ModelStatus::READY);
-    EXPECT_EQ(restoredName, TEST_MODEL_NAME);
+    EXPECT_EQ(restored.count, 1);
+    EXPECT_EQ(restored.err, static_cast<int32_t>(MMSError::E_OK));
+    EXPECT_EQ(restored.status, ModelStatus::READY);
+    EXPECT_EQ(restored.name, TEST_MODEL_NAME);
     // What the report of the task carried, as for any other status: nothing is added.
-    EXPECT_EQ(restoredVersion, TEST_VERSION);
-    EXPECT_EQ(restoredPath, config.downloadPath);
+    EXPECT_EQ(restored.version, TEST_VERSION);
+    EXPECT_EQ(restored.path, config.downloadPath);
     // The restored READY is not an install completion.
     EXPECT_EQ(downloadCbCount, 0);
     EXPECT_TRUE(manager_->activeDownloads_.empty());
@@ -1084,15 +1098,8 @@ HWTEST_F(ModelDownloadManagerMockTest, ProcessDownloadCancel_ReportsRestoredUndo
 {
     ModelConfig config = CreateTestConfig();
     manager_->activeDownloads_[config.modelName].config = config;
-    int32_t restoredCount = 0;
-    int32_t restoredErr = static_cast<int32_t>(MMSError::E_FAULT);
-    ModelStatus restoredStatus = ModelStatus::UNKNOWN;
-    manager_->statusRestoredCallback_ = [&](int32_t err, ModelDownloadInfo &info) {
-        ++restoredCount;
-        restoredErr = err;
-        restoredStatus = info.GetStatus();
-        return static_cast<int32_t>(MMSError::E_OK);
-    };
+    RestoreRecord restored;
+    RecordRestores(manager_, restored);
 
     EXPECT_CALL(*modelConfigMock_, GetInstallModelConfig(_, _))
         .WillOnce(Return(static_cast<int32_t>(MMSError::MANAGE_E_MODEL_TYPE_NOT_FOUND)));
@@ -1111,9 +1118,9 @@ HWTEST_F(ModelDownloadManagerMockTest, ProcessDownloadCancel_ReportsRestoredUndo
         ModelStatus::DOWNLOADING, true, 50);
     manager_->ProcessDownloadCancel(modelInfo);
 
-    EXPECT_EQ(restoredCount, 1);
-    EXPECT_EQ(restoredErr, static_cast<int32_t>(MMSError::E_OK));
-    EXPECT_EQ(restoredStatus, ModelStatus::UNDOWNLOADED);
+    EXPECT_EQ(restored.count, 1);
+    EXPECT_EQ(restored.err, static_cast<int32_t>(MMSError::E_OK));
+    EXPECT_EQ(restored.status, ModelStatus::UNDOWNLOADED);
 }
 
 /**
@@ -1206,19 +1213,8 @@ HWTEST_F(ModelDownloadManagerMockTest, Cancel_PausedTask_SettlesModel_001, TestS
         ++downloadCbCount;
         return static_cast<int32_t>(MMSError::E_OK);
     };
-    int32_t restoredCount = 0;
-    int32_t restoredErr = static_cast<int32_t>(MMSError::E_FAULT);
-    ModelStatus restoredStatus = ModelStatus::UNKNOWN;
-    std::string restoredVersion;
-    std::string restoredPath;
-    manager_->statusRestoredCallback_ = [&](int32_t err, ModelDownloadInfo &info) {
-        ++restoredCount;
-        restoredErr = err;
-        restoredStatus = info.GetStatus();
-        restoredVersion = info.GetVersion();
-        restoredPath = info.GetPath();
-        return static_cast<int32_t>(MMSError::E_OK);
-    };
+    RestoreRecord restored;
+    RecordRestores(manager_, restored);
 
     EXPECT_CALL(downloadAdapterMock_, Cancel(_))
         .WillOnce(Return(static_cast<int32_t>(MMSError::E_OK)));
@@ -1237,12 +1233,12 @@ HWTEST_F(ModelDownloadManagerMockTest, Cancel_PausedTask_SettlesModel_001, TestS
         .WillRepeatedly(Return(static_cast<int32_t>(MMSError::E_OK)));
 
     EXPECT_EQ(manager_->Cancel(config), static_cast<int32_t>(MMSError::E_OK));
-    EXPECT_EQ(restoredCount, 1);
-    EXPECT_EQ(restoredErr, static_cast<int32_t>(MMSError::E_OK));
-    EXPECT_EQ(restoredStatus, ModelStatus::READY);
+    EXPECT_EQ(restored.count, 1);
+    EXPECT_EQ(restored.err, static_cast<int32_t>(MMSError::E_OK));
+    EXPECT_EQ(restored.status, ModelStatus::READY);
     // Like the report of any other status of the task.
-    EXPECT_EQ(restoredVersion, TEST_VERSION);
-    EXPECT_EQ(restoredPath, config.downloadPath);
+    EXPECT_EQ(restored.version, TEST_VERSION);
+    EXPECT_EQ(restored.path, config.downloadPath);
     EXPECT_EQ(downloadCbCount, 0);
     EXPECT_TRUE(manager_->activeDownloads_.empty());
 }
