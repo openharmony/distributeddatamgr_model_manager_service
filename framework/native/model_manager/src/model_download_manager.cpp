@@ -1016,13 +1016,14 @@ int32_t ModelDownloadManager::Cancel(const ModelConfig &modelConfig)
         }
     }
     // The engine reports the cancel of a transfer itself, which settles the model in
-    // ProcessDownloadCancel. A paused task is cancelled without any report: settle it
-    // here, otherwise the model would stay DOWNLOAD_PAUSED for good.
-    if (ModelStatusManager::GetInstance().GetModelStatus(modelConfig.modelName) != ModelStatus::DOWNLOAD_PAUSED) {
+    // ProcessDownloadCancel. A paused or failed task is cancelled without any report:
+    // settle it here, otherwise the model would stay where it was for good.
+    ModelStatus status = ModelStatusManager::GetInstance().GetModelStatus(modelConfig.modelName);
+    if (status != ModelStatus::DOWNLOAD_PAUSED && status != ModelStatus::DOWNLOAD_FAILED) {
         return static_cast<int32_t>(MMSError::E_OK);
     }
     ModelDownloadInfo cancelled(modelConfig.modelName, modelConfig.downloadPath, modelConfig.modelVersionCode,
-        ModelStatus::DOWNLOAD_PAUSED, modelConfig.modelEnable, 0);
+        status, modelConfig.modelEnable, 0);
     RestoreStatusAfterCancel(cancelled);
     // A pause report that has not arrived yet still owns the download slot: free it
     // so the queue behind the cancelled task is scheduled.

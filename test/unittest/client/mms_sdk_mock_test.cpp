@@ -42,8 +42,7 @@ public:
     {}
     static void SetUpTestCase(void)
     {
-        sptr<ISystemAbilityManager> samgr = sptr<SystemAbilityManager>::MakeSptr();
-        SystemAbilityManagerClient::GetInstance().SetSystemAbilityManager(samgr);
+        SystemAbilityManagerClient::GetInstance().SetSystemAbilityManager(nullptr);
     }
     static void TearDownTestCase(void)
     {}
@@ -919,8 +918,6 @@ HWTEST_F(MmsSdkMockTest, SamgrUtilsSubscribeNullManager001, TestSize.Level1)
     sptr<SystemAbilityStatusChangeStub> nullCallback = nullptr;
     int32_t ret = SamgrUtils::SubscribeSystemAbility(1, nullCallback);
     EXPECT_EQ(ret, static_cast<int32_t>(MMSError::E_FAULT));
-    SystemAbilityManagerClient::GetInstance().SetSystemAbilityManager(
-        sptr<SystemAbilityManager>::MakeSptr());
 }
 
 /**

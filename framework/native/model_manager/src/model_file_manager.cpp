@@ -447,6 +447,14 @@ int32_t ModelFileManager::HandleCompileResult(const ModelDownloadInfo &info, con
         MMS_LOGE("Flush compiled model config failed");
         return ret;
     }
+    std::string installDir = ModelConfigManager::GetInstallModelDir(newConfig);
+    if (!installDir.empty()) {
+        int32_t lockRet = ModelLockGuard::CreateLockFile(installDir);
+        if (lockRet != static_cast<int32_t>(MMSError::E_OK)) {
+            MMS_LOGE("Create lock file for compiled model %{public}s version %{public}s failed, ret = %{public}d",
+            info.GetName().c_str(), info.GetVersion().c_str(), lockRet);
+        }
+    }
     return static_cast<int32_t>(MMSError::E_OK);
 }
 
