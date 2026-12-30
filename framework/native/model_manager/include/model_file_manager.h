@@ -119,9 +119,6 @@ private:
     // 同时承载安装大小存储的初始化：Init 失败只打日志并跳过异步回填，不中断 SA 启动
     void InitInstallSizeStore();
     void RefreshInstallSizeOnStartup();
-    // SA 启动异步检测全部 PLUGIN 模型是否有更新（方法内自行异步投递），
-    // 避免 getModelList 查询路径发起更新服务请求
-    void CheckAllModelsNeedUpdate();
     // 重触发单个收敛模型（异步任务体）
     void RetriggerCompileModel(const std::string &modelName);
     // 重触发资格与编译输入：ROM 声明要求编译 + 版本可解析（安装目录 mtime 反推，OTA 记录兜底）
