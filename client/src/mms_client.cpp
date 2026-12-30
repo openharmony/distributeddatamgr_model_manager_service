@@ -252,6 +252,38 @@ int32_t MMSClient::GetInstallInfo(const std::string &modelName, ModelDownloadInf
     return static_cast<int32_t>(MMSError::E_OK);
 }
 
+int32_t MMSClient::GetModelList(std::vector<ModelDownloadInfo> &infos)
+{
+    auto proxy = MMSManager::GetInstance().GetMMSProxy();
+    MMS_CHECK_NULL_RETURN(proxy, static_cast<int32_t>(MMSError::E_NULL_POINTER));
+
+    infos.clear();
+    int32_t ret = proxy->GetModelList(infos);
+    MMS_CHECK_RETURN_LOGE(ret == static_cast<int32_t>(MMSError::E_OK), ret,
+        "GetModelList failed, ret=%{public}d", ret);
+    return static_cast<int32_t>(MMSError::E_OK);
+}
+
+int32_t MMSClient::CleanModel(const ModelDownloadInfo &info)
+{
+    if (info.GetName().empty()) {
+        MMS_LOGE("CleanModel failed: modelName is empty");
+        return static_cast<int32_t>(MMSError::E_INVALID_PARAM);
+    }
+    if (info.GetName().size() > MAX_MODEL_NAME_LENGTH) {
+        MMS_LOGE("CleanModel failed: modelName is too long");
+        return static_cast<int32_t>(MMSError::E_INVALID_PARAM);
+    }
+
+    auto proxy = MMSManager::GetInstance().GetMMSProxy();
+    MMS_CHECK_NULL_RETURN(proxy, static_cast<int32_t>(MMSError::E_NULL_POINTER));
+
+    int32_t ret = proxy->CleanModel(info);
+    MMS_CHECK_RETURN_LOGE(ret == static_cast<int32_t>(MMSError::E_OK), ret,
+        "CleanModel failed, ret=%{public}d", ret);
+    return static_cast<int32_t>(MMSError::E_OK);
+}
+
 int32_t MMSClient::Download(const ModelDownloadInfo &info)
 {
     if (info.GetName().empty()) {

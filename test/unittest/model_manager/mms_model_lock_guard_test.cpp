@@ -259,5 +259,44 @@ HWTEST_F(ModelLockGuardTest, CreateLockFileNonexistentDir001, TestSize.Level1)
     EXPECT_EQ(ret, static_cast<int32_t>(MMSError::MANAGE_E_FILE_OPEN_FAILED));
 }
 
+/**
+ * @tc.name: TryLockSharedBlocksExclusive001
+ * @tc.desc: A held shared lock allows another shared lock but rejects an exclusive lock,
+ *           so a loaded/running model cannot be cleaned.
+ * @tc.type: FUNC
+ */
+HWTEST_F(ModelLockGuardTest, TryLockSharedBlocksExclusive001, TestSize.Level1)
+{
+    ModelLockGuard *shared = nullptr;
+    EXPECT_EQ(ModelLockGuard::TryLockShared(LOCK_TEST_DIR, shared), static_cast<int32_t>(MMSError::E_OK));
+    ASSERT_NE(shared, nullptr);
+
+    ModelLockGuard *shared2 = nullptr;
+    EXPECT_EQ(ModelLockGuard::TryLockShared(LOCK_TEST_DIR, shared2), static_cast<int32_t>(MMSError::E_OK));
+    ASSERT_NE(shared2, nullptr);
+
+    ModelLockGuard *exclusive = nullptr;
+    EXPECT_EQ(ModelLockGuard::TryLock(LOCK_TEST_DIR, exclusive), static_cast<int32_t>(MMSError::MANAGE_E_BUSY));
+    EXPECT_EQ(exclusive, nullptr);
+
+    delete shared2;
+    delete shared;
+
+    EXPECT_EQ(ModelLockGuard::TryLock(LOCK_TEST_DIR, exclusive), static_cast<int32_t>(MMSError::E_OK));
+    delete exclusive;
+}
+
+/**
+ * @tc.name: TryLockSharedEmptyDir001
+ * @tc.desc: TryLockShared rejects an empty model dir with E_INVALID_PARAM.
+ * @tc.type: FUNC
+ */
+HWTEST_F(ModelLockGuardTest, TryLockSharedEmptyDir001, TestSize.Level1)
+{
+    ModelLockGuard *guard = nullptr;
+    EXPECT_EQ(ModelLockGuard::TryLockShared("", guard), static_cast<int32_t>(MMSError::E_INVALID_PARAM));
+    EXPECT_EQ(guard, nullptr);
+}
+
 }  // namespace ModelManagerService
 }  // namespace OHOS

@@ -23,6 +23,11 @@ struct ModelInfo {
     modelVersion: Optional<String>;
     modelPath: Optional<String>;
     modelSize: Optional<i64>;
+    /**
+     * Model ID. Added after modelSize and before extParam.
+     * 模型ID。位于modelSize之后、extParam之前。
+     */
+    modelId: Optional<String>;
     extParam: Optional<String>;
 }
 
@@ -46,7 +51,9 @@ enum ModelStatus : i32 {
     COPY_FAILED = 8,
     INSTALLING = 9,
     INSTALL_FAILED = 10,
-    WAITING_AUTH = 11
+    WAITING_AUTH = 11,
+    DELETING = 12,
+    DELETE_FAILED = 13
 }
 
 enum DownloadAuthResult : i32 {
@@ -60,6 +67,28 @@ enum DownloadAuthResult : i32 {
 
 @rename("getInstallModelInfo")
 @promise function GetInstallModelInfoSync(modelName: String): ModelStatusInfo;
+
+/**
+ * Returns a ModelStatusInfo array for OTA download-delivered (updateType PLUGIN) models.
+ * Cloud ROM (updateType CLOUD_ROM) and ROM-preinstalled (romInstall) models are excluded.
+ * Every configured PLUGIN model is returned, including not-yet-downloaded models
+ * (status UNDOWNLOADED, modelSize 0); the array is non-empty whenever at least one
+ * PLUGIN model is configured.
+ * 返回OTA下载交付（updateType为PLUGIN）模型的ModelStatusInfo数组。
+ * 不包含云ROM（updateType为CLOUD_ROM）与ROM预置模型（romInstall）。
+ * 返回全量PLUGIN模型列表，包含尚未下载的模型（状态UNDOWNLOADED，modelSize为0）；
+ * 只要存在PLUGIN模型配置，结果即非空。
+ */
+@rename("getModelList")
+@promise function GetModelListSync(): Array<ModelStatusInfo>;
+
+/**
+ * Cleans the model identified by modelInfo.modelName.
+ * The model must not be loaded or running.
+ * 清理由modelInfo.modelName指定的模型。模型不得处于加载或运行状态。
+ */
+@rename("cleanModel")
+@promise function CleanModelSync(modelInfo: ModelInfo): void;
 
 @rename("downloadModel")
 @promise function DownloadModelSync(modelInfo: ModelInfo): void;

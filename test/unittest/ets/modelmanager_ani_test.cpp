@@ -76,6 +76,7 @@ struct MockClientState {
     std::string lastName;
     std::string lastVersion;
     std::string lastPath;
+    std::string lastModelId;
     std::string lastExtParam;
     uint64_t lastModelSize = 0;
     int32_t lastAuthResult = -1;
@@ -133,6 +134,7 @@ void ResetMockState()
         state.lastName.clear();
         state.lastVersion.clear();
         state.lastPath.clear();
+        state.lastModelId.clear();
         state.lastExtParam.clear();
         state.lastModelSize = 0;
         state.lastAuthResult = -1;
@@ -165,6 +167,7 @@ void CaptureInfo(const OHOS::ModelManagerService::ModelDownloadInfo &info)
     state.lastName = info.GetName();
     state.lastVersion = info.GetVersion();
     state.lastPath = info.GetPath();
+    state.lastModelId = info.GetModelId();
     state.lastExtParam = info.GetExtParam();
     state.lastModelSize = info.GetModelSize();
 }
@@ -209,13 +212,15 @@ void SetCallerPrivilege(bool isSystemApp, bool permissionGranted)
 }
 
 mm::ModelInfo MakeModelInfo(const std::string &name, const std::string &version = "",
-    const std::string &path = "", const std::string &extParam = "", int64_t modelSize = -1)
+    const std::string &path = "", const std::string &modelId = "", const std::string &extParam = "",
+    int64_t modelSize = -1)
 {
     return mm::ModelInfo{
         taihe::string(name.c_str()),
         taihe::optional<taihe::string>(std::in_place, version.c_str()),
         taihe::optional<taihe::string>(std::in_place, path.c_str()),
         taihe::optional<int64_t>(std::in_place, modelSize),
+        taihe::optional<taihe::string>(std::in_place, modelId.c_str()),
         taihe::optional<taihe::string>(std::in_place, extParam.c_str()),
     };
 }
@@ -335,6 +340,22 @@ int32_t MMSClient::GetInstallInfo(const std::string &modelName, ModelDownloadInf
     if (state.nextError == 0) {
         info = state.installInfo;
     }
+    return state.nextError;
+}
+
+int32_t MMSClient::GetModelList(std::vector<ModelDownloadInfo> &infos)
+{
+    auto &state = ::State();
+    if (state.nextError == 0) {
+        infos.push_back(state.installInfo);
+    }
+    return state.nextError;
+}
+
+int32_t MMSClient::CleanModel(const ModelDownloadInfo &info)
+{
+    auto &state = ::State();
+    CaptureInfo(info);
     return state.nextError;
 }
 
@@ -552,7 +573,7 @@ HWTEST_F(ModelManagerAniTest, InvalidModelInfoFieldsRejected, TestSize.Level1)
     Ani::DownloadModelSync(MakeModelInfo("modelC", "", std::string(1025, 'p')));
     EXPECT_EQ(LastErrorCode(), NapiErr::ERR_INVALID_PARAM);
     // Over-long extParam.
-    Ani::DownloadModelSync(MakeModelInfo("modelC", "", "", std::string(4097, 'e')));
+    Ani::DownloadModelSync(MakeModelInfo("modelC", "", "", "", std::string(4097, 'e')));
     EXPECT_EQ(LastErrorCode(), NapiErr::ERR_INVALID_PARAM);
 
     EXPECT_EQ(TotalClientCalls(), 0);
@@ -567,7 +588,7 @@ HWTEST_F(ModelManagerAniTest, BoundaryLengthFieldsAccepted, TestSize.Level1)
     namespace Ani = OHOS::ModelManagerService::ModelManagerAni;
 
     Ani::DownloadModelSync(MakeModelInfo(std::string(256, 'a'), std::string(64, 'v'),
-        std::string(1024, 'p'), std::string(4096, 'e'), 1));
+        std::string(1024, 'p'), "", std::string(4096, 'e'), 1));
 
     EXPECT_EQ(state.download.load(), 1);
     EXPECT_EQ(state.lastName.size(), 256);
@@ -680,20 +701,21 @@ HWTEST_F(ModelManagerAniTest, GetInstallModelInfoSyncClientErrorReturnsEmptyStat
 // Download family: client contract and field pass-through
 // ---------------------------------------------------------------------------
 
-// Scenario: DownloadModelSync with every optional field set. Expected: the five
+// Scenario: DownloadModelSync with every optional field set. Expected: the six
 // fields are forwarded to MMSClient::Download unchanged.
 HWTEST_F(ModelManagerAniTest, DownloadModelSyncPassesAllFields, TestSize.Level1)
 {
     auto &state = State();
     namespace Ani = OHOS::ModelManagerService::ModelManagerAni;
 
-    Ani::DownloadModelSync(MakeModelInfo("modelDl", "2.0.0", "/models/modelDl", "ext=1", 4096));
+    Ani::DownloadModelSync(MakeModelInfo("modelDl", "2.0.0", "/models/modelDl", "modelDl_id", "ext=1", 4096));
 
     EXPECT_EQ(state.download.load(), 1);
     EXPECT_EQ(TotalClientCalls(), 1);
     EXPECT_EQ(state.lastName, "modelDl");
     EXPECT_EQ(state.lastVersion, "2.0.0");
     EXPECT_EQ(state.lastPath, "/models/modelDl");
+    EXPECT_EQ(state.lastModelId, "modelDl_id");
     EXPECT_EQ(state.lastExtParam, "ext=1");
     EXPECT_EQ(state.lastModelSize, 4096);
     EXPECT_FALSE(ErrorWasSet());
@@ -1050,7 +1072,7 @@ HWTEST_F(ModelManagerAniTest, ModelSizeBeyond4GBNotTruncated, TestSize.Level1)
     const uint64_t hugeSize = 5ULL * 1024ULL * 1024ULL * 1024ULL; // 5GiB = 5368709120
 
     // Input direction: MakeModelInfo carries an int64 modelSize to the client.
-    Ani::DownloadModelSync(MakeModelInfo("modelBig", "1.0", "/models/modelBig", "",
+    Ani::DownloadModelSync(MakeModelInfo("modelBig", "1.0", "/models/modelBig", "", "",
         static_cast<int64_t>(hugeSize)));
     EXPECT_EQ(state.lastModelSize, hugeSize);
     EXPECT_FALSE(ErrorWasSet());

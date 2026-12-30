@@ -17,6 +17,7 @@
 #define MMS_NAPI_INCLUDE_MODEL_MANAGER_JS_UTILS_H
 
 #include <string>
+#include <vector>
 
 #include "model_download_info.h"
 #include "napi/native_api.h"
@@ -55,6 +56,9 @@ bool IsValidModelName(const std::string &modelName);
 
 // Convert ModelDownloadInfo to a JS ModelStatusInfo object (including errorCode when >= 0).
 napi_value ConvertModelStatusInfo2Js(napi_env env, const ModelDownloadInfo &info, int32_t errorCode);
+
+// Convert a ModelDownloadInfo list to a JS ModelStatusInfo array.
+napi_value ConvertModelStatusInfoList2Js(napi_env env, const std::vector<ModelDownloadInfo> &infos);
 
 // Create the ModelStatus enum object.
 napi_value CreateModelStatusEnum(napi_env env);

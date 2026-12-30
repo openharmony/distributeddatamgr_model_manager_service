@@ -47,6 +47,8 @@ public:
                                         const sptr<IModelStatusCallback> &statusCallback);
     int32_t UnregisterStatusCallback(const ModelDownloadInfo &info);
     int32_t GetInstallInfo(const std::string &modelName, ModelDownloadInfo &info);
+    int32_t GetModelList(std::vector<ModelDownloadInfo> &infos);
+    int32_t CleanModel(const ModelDownloadInfo &info);
     int32_t Download(const ModelDownloadInfo &info);
     int32_t DownloadByCaller(const ModelDownloadInfo &info, int32_t callerPid, uint32_t callerTokenId);
     int32_t Cancel(const ModelDownloadInfo &info);

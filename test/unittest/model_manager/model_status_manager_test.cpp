@@ -161,6 +161,15 @@ HWTEST_F(ModelStatusManagerTest, ModelStatusManager006, TestSize.Level1)
     
     ModelStatus result5 = manager_->TransitionTo(ModelStatus::COPY_FAILED, ModelStatus::COPYING);
     EXPECT_EQ(result5, ModelStatus::COPYING);
+
+    // NEED_UPDATE is persisted by update detection: restored on restart and
+    // cleared when the update disappears or the model is aged out.
+    ModelStatus result6 = manager_->TransitionTo(ModelStatus::UNKNOWN, ModelStatus::NEED_UPDATE);
+    EXPECT_EQ(result6, ModelStatus::NEED_UPDATE);
+    ModelStatus result7 = manager_->TransitionTo(ModelStatus::NEED_UPDATE, ModelStatus::READY);
+    EXPECT_EQ(result7, ModelStatus::READY);
+    ModelStatus result8 = manager_->TransitionTo(ModelStatus::NEED_UPDATE, ModelStatus::UNDOWNLOADED);
+    EXPECT_EQ(result8, ModelStatus::UNDOWNLOADED);
 }
 
 /**
@@ -642,6 +651,50 @@ HWTEST_F(ModelStatusManagerTest, ModelStatusManager022, TestSize.Level1)
     }
     UnregisterConvergeConfig("model_converge_romtrue");
     UnregisterConvergeConfig("model_converge_romfalse");
+}
+
+/**
+ * @tc.name: ModelStatusManager023
+ * @tc.desc: DELETING keeps the SA alive while cleanup is in flight; UNKNOWN can
+ *           converge to DELETE_FAILED after a restart; COMPILE_FAILED can enter
+ *           DELETING for active cleanup (EX-3/BR-10).
+ * @tc.type: FUNC
+ * @tc.require: A model being deleted must keep the SA alive until the delete
+ *              converges (DELETE_FAILED / UNDOWNLOADED); cleanup must be able to
+ *              start from UNKNOWN and COMPILE_FAILED.
+ */
+HWTEST_F(ModelStatusManagerTest, ModelStatusManager023, TestSize.Level1)
+{
+    SettleActiveStatuses();
+    EXPECT_TRUE(PreferenceManager::GetInstance().InitPreference());
+
+    // 清理进行中：DELETING 属于活跃态，必须保活
+    std::string deletingModel = "model_keepalive_delete";
+    RegisterConvergeConfig(deletingModel, true);
+    EXPECT_EQ(manager_->SetModelStatus(deletingModel, ModelStatus::READY), static_cast<int32_t>(MMSError::E_OK));
+    EXPECT_EQ(manager_->SetModelStatus(deletingModel, ModelStatus::DELETING), static_cast<int32_t>(MMSError::E_OK));
+    EXPECT_TRUE(manager_->HasActiveDeployment());
+
+    // 清理落定为 DELETE_FAILED：不再保活（SA 可卸载），且 UNKNOWN 首启收敛可直落 DELETE_FAILED
+    EXPECT_EQ(manager_->SetModelStatus(deletingModel, ModelStatus::DELETE_FAILED),
+        static_cast<int32_t>(MMSError::E_OK));
+    EXPECT_FALSE(manager_->HasActiveDeployment());
+    manager_->modelStatus_.clear();
+    EXPECT_EQ(manager_->InitModelStatus(), static_cast<int32_t>(MMSError::E_OK));
+    EXPECT_EQ(manager_->GetModelStatus(deletingModel), ModelStatus::DELETE_FAILED);
+    UnregisterConvergeConfig(deletingModel);
+
+    // 主动清理允许从 COMPILE_FAILED 进入 DELETING（cleanModel 清理编译失败模型）
+    std::string compileModel = "model_keepalive_delete_compile";
+    RegisterConvergeConfig(compileModel, true);
+    EXPECT_EQ(manager_->SetModelStatus(compileModel, ModelStatus::COMPILE_FAILED),
+        static_cast<int32_t>(MMSError::E_OK));
+    EXPECT_EQ(manager_->SetModelStatus(compileModel, ModelStatus::DELETING), static_cast<int32_t>(MMSError::E_OK));
+    EXPECT_TRUE(manager_->HasActiveDeployment());
+    EXPECT_EQ(manager_->SetModelStatus(compileModel, ModelStatus::UNDOWNLOADED),
+        static_cast<int32_t>(MMSError::E_OK));
+    EXPECT_FALSE(manager_->HasActiveDeployment());
+    UnregisterConvergeConfig(compileModel);
 }
 
 } // namespace ModelManagerService

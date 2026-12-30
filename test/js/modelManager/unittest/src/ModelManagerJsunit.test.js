@@ -28,6 +28,7 @@ const MMS_WLAN_AUTO_DOWNLOAD_DISABLED = 37003003;
 const MMS_NETWORK_UNAVAILABLE = 37003004;
 const MMS_NO_DISK_SPACE = 37003005;
 const MMS_WLAN_UNAVAILABLE = 37003006;
+const MMS_MODEL_IN_USE = 37003007;
 
 // Notification codes delivered through the status callback (README_zh 37004001~37004003).
 const MMS_WAITING_AUTH = 37004001;
@@ -66,6 +67,13 @@ const EXT_PARAM_LIMIT = 4096;
 // Public error codes each API may reject with (spec_arktsApi.md "逐 API 规格" 错误码列).
 const ON_SUBSCRIBE_THROW_CODES = [
     MMS_INTERNAL_SERVICE_ERROR, MMS_MODEL_NOT_SUPPORTED
+];
+const GET_MODEL_LIST_REJECT_CODES = [
+    201, 801, MMS_INTERNAL_SERVICE_ERROR, MMS_MODEL_NOT_FOUND
+];
+const CLEAN_MODEL_REJECT_CODES = [
+    201, 401, 801, MMS_INTERNAL_SERVICE_ERROR, MMS_MODEL_NOT_FOUND,
+    MMS_INVALID_STATE, MMS_MODEL_IN_USE
 ];
 
 function repeat(ch, times) {
@@ -2238,5 +2246,83 @@ describe('ModelManagerJsTest', function () {
             expect(isCodeInList(error.code, ON_SUBSCRIBE_THROW_CODES)).assertTrue();
         }
         console.info('SUB_DCAS_ModelManager_API_4400 pass');
+    })
+
+    /**
+     * @tc.name   SUB_DCAS_ModelManager_API_4600
+     * @tc.number SUB_DCAS_ModelManager_API_4600
+     * @tc.desc   getModelList resolves a ModelStatusInfo array whose entries carry a
+     *            modelName/status/modelSize/modelId; a system application with the
+     *            required permission sees the full PLUGIN list (AC-3.1)
+     * @tc.type   FUNCTION
+     * @tc.size   MEDIUMTEST
+     * @tc.level  LEVEL1
+     */
+    it('SUB_DCAS_ModelManager_API_4600', 0, async function (done) {
+        console.info('SUB_DCAS_ModelManager_API_4600 enter');
+        let result = await callPromiseCase(() => {
+            return modelManager.getModelList();
+        });
+        if (result.ok) {
+            expect(Array.isArray(result.value)).assertTrue();
+            for (let info of result.value) {
+                expect(typeof info.modelName).assertEqual('string');
+                expect(info.modelName.length > 0).assertTrue();
+                expect(typeof info.status).assertEqual('number');
+                expect(typeof info.modelSize).assertEqual('number');
+                expect(typeof info.modelId).assertEqual('string');
+            }
+            console.info(`SUB_DCAS_ModelManager_API_4600 resolved count=${result.value.length}`);
+        } else {
+            expect(isCodeInList(result.code, GET_MODEL_LIST_REJECT_CODES)).assertTrue();
+            console.info(`SUB_DCAS_ModelManager_API_4600 rejected: ${result.code}`);
+        }
+        done();
+    })
+
+    /**
+     * @tc.name   SUB_DCAS_ModelManager_API_4601
+     * @tc.number SUB_DCAS_ModelManager_API_4601
+     * @tc.desc   cleanModel validates the model name (401) and rejects an unknown model
+     *            with a documented code; the query API keeps working afterwards (AC-2.1,
+     *            AC-2.3, AC-2.4)
+     * @tc.type   FUNCTION
+     * @tc.size   MEDIUMTEST
+     * @tc.level  LEVEL1
+     */
+    it('SUB_DCAS_ModelManager_API_4601', 0, async function (done) {
+        console.info('SUB_DCAS_ModelManager_API_4601 enter');
+        try {
+            modelManager.cleanModel({ modelName: '' });
+            expect().assertFail();
+        } catch (error) {
+            console.info(`SUB_DCAS_ModelManager_API_4601 empty: ${JSON.stringify(error, ['code', 'message'])}`);
+            expect(error.code).assertEqual(401);
+        }
+        try {
+            modelManager.cleanModel({ modelName: repeat('a', MODEL_NAME_LIMIT + 1) });
+            expect().assertFail();
+        } catch (error) {
+            console.info(`SUB_DCAS_ModelManager_API_4601 long: ${JSON.stringify(error, ['code', 'message'])}`);
+            expect(error.code).assertEqual(401);
+        }
+        let result = await callPromiseCase(() => {
+            return modelManager.cleanModel({ modelName: 'mms_js_not_exist_model' });
+        });
+        if (result.ok) {
+            console.info('SUB_DCAS_ModelManager_API_4601 unknown model accepted');
+        } else {
+            expect(isCodeInList(result.code, CLEAN_MODEL_REJECT_CODES)).assertTrue();
+            console.info(`SUB_DCAS_ModelManager_API_4601 unknown rejected: ${result.code}`);
+        }
+        let query = await callPromiseCase(() => {
+            return modelManager.getModelList();
+        });
+        if (query.ok) {
+            expect(Array.isArray(query.value)).assertTrue();
+        } else {
+            expect(isCodeInList(query.code, GET_MODEL_LIST_REJECT_CODES)).assertTrue();
+        }
+        done();
     })
 })

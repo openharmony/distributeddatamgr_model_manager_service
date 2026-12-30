@@ -19,6 +19,7 @@
 #include <filesystem>
 #include <map>
 #include <mutex>
+#include <vector>
 
 #include "mms_error_code.h"
 #include "mms_ffrt.h"
@@ -29,6 +30,8 @@
 
 namespace OHOS {
 namespace ModelManagerService {
+
+class ModelLockGuard;
 
 class ModelFileManager {
 public:
@@ -41,6 +44,13 @@ public:
     int32_t DownloadModel(const ModelDownloadInfo &info);
     void NotifyDownloadStatusToBusiness(int32_t errCode, const ModelDownloadInfo &info);
     int32_t GetInstallModelInfo(const std::string &modelName, ModelDownloadInfo &modelInfo);
+    // Returns install information for OTA download-delivered PLUGIN models.
+    // Cloud ROM, HTTPS and ROM-preinstalled models are excluded.
+    int32_t GetModelList(std::vector<ModelDownloadInfo> &modelInfos);
+    // Deletes the model directory and clears its configuration/status. The
+    // runtime adapter holds a shared lock on the model directory while loaded,
+    // so an in-use model cannot be cleaned.
+    int32_t CleanModel(const ModelDownloadInfo &modelInfo);
     int32_t Cancel(const ModelDownloadInfo &info);
     int32_t Pause(const ModelDownloadInfo &info);
     int32_t Resume(const ModelDownloadInfo &info);
@@ -101,6 +111,13 @@ private:
     // SA 重启重触发：预置 COMPILING 后异步投递，Init 不阻塞在编译上
     void SubmitRetriggerCompile();
     void RetriggerPendingCompile();
+    // SA 启动异步回填安装大小：已有记录不扫盘，仅对已安装但无记录的模型重新写入。
+    // 同时承载安装大小存储的初始化：Init 失败只打日志并跳过异步回填，不中断 SA 启动
+    void InitInstallSizeStore();
+    void RefreshInstallSizeOnStartup();
+    // SA 启动异步检测全部 PLUGIN 模型是否有更新（方法内自行异步投递），
+    // 避免 getModelList 查询路径发起更新服务请求
+    void CheckAllModelsNeedUpdate();
     // 重触发单个收敛模型（异步任务体）
     void RetriggerCompileModel(const std::string &modelName);
     // 重触发资格与编译输入：ROM 声明要求编译 + 版本可解析（安装目录 mtime 反推，OTA 记录兜底）
@@ -119,8 +136,23 @@ private:
     bool HasSiblingVersionDir(const ModelConfig &modelConfig);
     void WarnMissingModelFiles(const ModelConfig &modelConfig, const std::string &installDir);
     void RecordDownloadTelemetry(const ModelDownloadInfo &info);
+    // READY 时记录安装目录实际大小，供 getModelList 直接读缓存
+    void RecordInstallSize(const ModelDownloadInfo &info);
     void DeleteSingleUnusedModel(const std::filesystem::directory_entry &entry, ModelConfig &delConfig);
     int32_t CheckModelInfoAndState(const ModelDownloadInfo &info, ModelStatus &currentStatus, ModelConfig &romConfig);
+    // CleanModel 分步实现：校验配置/状态 → 解析安装目录 → 目录互斥锁 → 删除文件 →
+    // 删除 OTA 配置条目 → 收敛部署态状态
+    int32_t GetCleanableModelConfig(const std::string &modelName, ModelConfig &modelConfig);
+    int32_t ResolveCleanModelDir(const ModelConfig &modelConfig, std::string &modelDir);
+    int32_t LockModelDirForClean(const std::string &modelName, const std::string &modelDir,
+                                 ModelLockGuard *&guard);
+    int32_t DeleteCleanedModelFiles(const std::string &modelName, const ModelConfig &modelConfig,
+                                    const std::string &modelDir);
+    int32_t RemoveCleanedModelConfig(const std::string &modelName, const ModelConfig &modelConfig);
+    int32_t ConvergeCleanedModelStatus(const std::string &modelName);
+    // 删除整个模型根目录 models/<modelName>/（含残留版本目录）；otaPath 不以
+    // /<modelName> 结尾时拒绝删除，防止误删 models 根目录
+    void RemoveModelRootSafely(const std::string &modelName, const ModelConfig &modelConfig);
     bool IsValidModelVersion(const std::string &version);
     int32_t FlushModelInfoToConfig(const ModelDownloadInfo &modelInfo);
     // 按指定基座配置落盘
@@ -135,6 +167,10 @@ private:
     int32_t CheckPluginUpdateNeeded(const ModelConfig &modelConfig, ModelDownloadInfo &info, bool &needUpdate);
     bool CheckHttpsUpdateNeeded(const ModelConfig &modelConfig, ModelDownloadInfo &info);
     int32_t CheckCloudRomUpdateNeeded(const ModelConfig &modelConfig, ModelDownloadInfo &info, bool &needUpdate);
+    // Mirrors the detection result into the local model status: READY becomes
+    // NEED_UPDATE when a newer version exists, and a stale NEED_UPDATE returns
+    // to READY once the update is no longer available.
+    void SyncModelUpdateStatus(const std::string &modelName, bool needUpdate);
 
     // Downloads a model whose HTTPS target is derived from the local support
     // list. Fills the chosen version and returns E_OK, or an error code when no

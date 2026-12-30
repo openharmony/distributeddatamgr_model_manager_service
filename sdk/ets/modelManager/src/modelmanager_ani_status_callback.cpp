@@ -51,6 +51,7 @@ int32_t AniModelStatusCallback::OnModelStatusChanged(int32_t error, const ModelD
         taihe::optional<taihe::string>(std::in_place, info.GetVersion().c_str()),
         taihe::optional<taihe::string>(std::in_place, info.GetPath().c_str()),
         taihe::optional<int64_t>(std::in_place, static_cast<int64_t>(info.GetModelSize())),
+        taihe::optional<taihe::string>(std::in_place, info.GetModelId().c_str()),
         taihe::optional<taihe::string>(std::in_place, info.GetExtParam().c_str()),
     };
     ohos::data::modelManager::ModelStatusInfo statusInfo{std::move(baseInfo), ConvertModelStatus(info.GetStatus()),

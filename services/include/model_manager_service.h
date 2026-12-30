@@ -46,6 +46,8 @@ public:
                                                 const sptr<IModelStatusCallback> &statusCallback) override;
     virtual int32_t UnregisterStatusCallback(const ModelDownloadInfo &info) override;
     virtual int32_t GetInstallInfo(const std::string &modelName, ModelDownloadInfo &modelInfo) override;
+    virtual int32_t GetModelList(std::vector<ModelDownloadInfo> &modelInfos) override;
+    virtual int32_t CleanModel(const ModelDownloadInfo &modelInfo) override;
     virtual int32_t Download(const ModelDownloadInfo &info) override;
     virtual int32_t DownloadByCaller(const ModelDownloadInfo &info, int32_t callerPid,
                                         uint32_t callerTokenId) override;
@@ -70,6 +72,7 @@ private:
     bool VerifyDownloadPermission();
     bool VerifyRuntimePermission();
     bool VerifyAuthPermission();
+    bool VerifyDeletePermission();
 
     virtual int32_t CallbackEnter([[maybe_unused]] uint32_t code) override;
     virtual int32_t CallbackExit([[maybe_unused]] uint32_t code, [[maybe_unused]] int32_t result) override;

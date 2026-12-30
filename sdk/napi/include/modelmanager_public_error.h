@@ -51,6 +51,7 @@ constexpr int32_t MMS_WLAN_AUTO_DOWNLOAD_DISABLED = MakeMmsPublicCode(3003); // 
 constexpr int32_t MMS_NETWORK_UNAVAILABLE = MakeMmsPublicCode(3004);         // xx03004
 constexpr int32_t MMS_NO_DISK_SPACE = MakeMmsPublicCode(3005);               // xx03005
 constexpr int32_t MMS_WLAN_UNAVAILABLE = MakeMmsPublicCode(3006);            // xx03006
+constexpr int32_t MMS_MODEL_IN_USE = MakeMmsPublicCode(3007);                // xx03007
 constexpr int32_t MMS_WAITING_AUTH = MakeMmsPublicCode(4001);                // xx04001
 constexpr int32_t MMS_USER_DENIED = MakeMmsPublicCode(4002);                 // xx04002
 constexpr int32_t MMS_USER_AGREED = MakeMmsPublicCode(4003);                 // xx04003

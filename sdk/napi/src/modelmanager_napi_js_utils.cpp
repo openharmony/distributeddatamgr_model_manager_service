@@ -164,6 +164,13 @@ bool ParseModelInfo(napi_env env, napi_value value, ModelDownloadInfo &info)
     }
     info.SetModelSize(static_cast<uint64_t>(modelSize));
 
+    std::string modelId;
+    if (!GetOptionalStringProperty(env, value, "modelId", modelId, MAX_MODEL_NAME_LENGTH)) {
+        MMS_LOGE("Parse model info failed: invalid modelId");
+        return false;
+    }
+    info.SetModelId(modelId);
+
     std::string extParam;
     if (!GetOptionalStringProperty(env, value, "extParam", extParam, MAX_EXT_PARAM_LENGTH)) {
         MMS_LOGE("Parse model info failed: invalid extParam");
@@ -181,6 +188,7 @@ napi_value ConvertModelStatusInfo2Js(napi_env env, const ModelDownloadInfo &info
     SetNamedProperty(env, result, "modelVersion", CreateString(env, info.GetVersion()));
     SetNamedProperty(env, result, "modelPath", CreateString(env, info.GetPath()));
     SetNamedProperty(env, result, "modelSize", CreateInt64(env, static_cast<int64_t>(info.GetModelSize())));
+    SetNamedProperty(env, result, "modelId", CreateString(env, info.GetModelId()));
     SetNamedProperty(env, result, "extParam", CreateString(env, info.GetExtParam()));
     SetNamedProperty(env, result, "status",
         CreateInt32(env, static_cast<int32_t>(info.GetStatus())));
@@ -188,6 +196,17 @@ napi_value ConvertModelStatusInfo2Js(napi_env env, const ModelDownloadInfo &info
     SetNamedProperty(env, result, "isEnabled", CreateBool(env, info.IsEnable()));
     if (errorCode > static_cast<int32_t>(MMSError::E_OK)) {
         SetNamedProperty(env, result, "errorCode", CreateInt32(env, MapMmsErrorToPublic(errorCode)));
+    }
+    return result;
+}
+
+napi_value ConvertModelStatusInfoList2Js(napi_env env, const std::vector<ModelDownloadInfo> &infos)
+{
+    napi_value result = nullptr;
+    NAPI_CALL(env, napi_create_array_with_length(env, infos.size(), &result));
+    for (size_t i = 0; i < infos.size(); ++i) {
+        napi_value item = ConvertModelStatusInfo2Js(env, infos[i], static_cast<int32_t>(MMSError::E_OK));
+        NAPI_CALL(env, napi_set_element(env, result, static_cast<uint32_t>(i), item));
     }
     return result;
 }
@@ -211,6 +230,8 @@ napi_value CreateModelStatusEnum(napi_env env)
     set("INSTALLING", ModelStatus::INSTALLING);
     set("INSTALL_FAILED", ModelStatus::INSTALL_FAILED);
     set("WAITING_AUTH", ModelStatus::WAITING_AUTH);
+    set("DELETING", ModelStatus::DELETING);
+    set("DELETE_FAILED", ModelStatus::DELETE_FAILED);
     return result;
 }
 

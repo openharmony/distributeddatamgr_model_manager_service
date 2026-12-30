@@ -30,6 +30,7 @@ const std::string MMS_MODEL_PACKAGE_PATH = MMS_SERVICE_BOX_PATH + "models/";
 const std::string PERMISSION_MMS_OTA = "ohos.permission.DCAS_OTA_PERMISSION";
 const std::string PERMISSION_MMS_RUNTIME = "ohos.permission.DCAS_RUN_MODEL";
 const std::string PERMISSION_MMS_AUTH_MODEL = "ohos.permission.AUTH_MODEL_DOWNLOAD";
+const std::string PERMISSION_MMS_DELETE_MODEL_FILE = "ohos.permission.DELETE_MODEL_FILE";
 constexpr int CONFIG_FILE_PERMISSION = 0700;
 constexpr int MODEL_FILE_PERMISSION = 0644;
 constexpr int MODEL_FILE_DIR_PERMISSION = 0755;

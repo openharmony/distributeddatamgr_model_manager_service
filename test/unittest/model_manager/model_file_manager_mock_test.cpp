@@ -901,6 +901,7 @@ HWTEST_F(ModelFileManagerMockTest, GetInstallModelInfo_PluginPath_001, TestSize.
     ModelConfig config = CreatePluginConfig();
     config.romInstall = false;
     config.updateType = UpdateType::PLUGIN;
+    config.modelId = "test_plugin_model_id";
     EXPECT_CALL(*ModelConfigManagerMock::GetInstance(), GetInstallModelConfig(TEST_MODEL, _))
         .WillRepeatedly(DoAll(SetArgReferee<1>(config), Return(static_cast<int32_t>(MMSError::E_OK))));
     EXPECT_CALL(*ModelStatusManagerMock::GetInstance(), GetModelStatus(TEST_MODEL))
@@ -911,6 +912,7 @@ HWTEST_F(ModelFileManagerMockTest, GetInstallModelInfo_PluginPath_001, TestSize.
     EXPECT_EQ(ret, static_cast<int32_t>(MMSError::E_OK));
     EXPECT_FALSE(info.GetPath().empty());
     EXPECT_NE(info.GetPath().find("11100000001"), std::string::npos);
+    EXPECT_EQ(info.GetModelId(), "test_plugin_model_id");
 }
 
 /**
@@ -1039,6 +1041,50 @@ HWTEST_F(ModelFileManagerMockTest, CheckModelNeedUpdate_CloudRomUpdateNeeded_001
     EXPECT_EQ(ret, static_cast<int32_t>(MMSError::E_OK));
     EXPECT_TRUE(needUpdate);
     EXPECT_EQ(manager_->modelNewVersions_[TEST_MODEL], "11100000099");
+}
+
+/**
+ * @tc.name: SyncModelUpdateStatus_ReadyToNeedUpdate_001
+ * @tc.desc: detection result with a newer version moves an installed READY model to NEED_UPDATE
+ * @tc.type: FUNC
+ */
+HWTEST_F(ModelFileManagerMockTest, SyncModelUpdateStatus_ReadyToNeedUpdate_001, TestSize.Level1)
+{
+    EXPECT_CALL(*ModelStatusManagerMock::GetInstance(), GetModelStatus(TEST_MODEL))
+        .WillRepeatedly(Return(ModelStatus::READY));
+    EXPECT_CALL(*ModelStatusManagerMock::GetInstance(), SetModelStatus(TEST_MODEL, ModelStatus::NEED_UPDATE))
+        .WillOnce(Return(static_cast<int32_t>(MMSError::E_OK)));
+
+    manager_->SyncModelUpdateStatus(TEST_MODEL, true);
+}
+
+/**
+ * @tc.name: SyncModelUpdateStatus_NeedUpdateToReady_001
+ * @tc.desc: a stale NEED_UPDATE returns to READY once no newer version is available
+ * @tc.type: FUNC
+ */
+HWTEST_F(ModelFileManagerMockTest, SyncModelUpdateStatus_NeedUpdateToReady_001, TestSize.Level1)
+{
+    EXPECT_CALL(*ModelStatusManagerMock::GetInstance(), GetModelStatus(TEST_MODEL))
+        .WillRepeatedly(Return(ModelStatus::NEED_UPDATE));
+    EXPECT_CALL(*ModelStatusManagerMock::GetInstance(), SetModelStatus(TEST_MODEL, ModelStatus::READY))
+        .WillOnce(Return(static_cast<int32_t>(MMSError::E_OK)));
+
+    manager_->SyncModelUpdateStatus(TEST_MODEL, false);
+}
+
+/**
+ * @tc.name: SyncModelUpdateStatus_UndownloadedKeepsStatus_001
+ * @tc.desc: a model that is not installed keeps UNDOWNLOADED instead of being marked NEED_UPDATE
+ * @tc.type: FUNC
+ */
+HWTEST_F(ModelFileManagerMockTest, SyncModelUpdateStatus_UndownloadedKeepsStatus_001, TestSize.Level1)
+{
+    EXPECT_CALL(*ModelStatusManagerMock::GetInstance(), GetModelStatus(TEST_MODEL))
+        .WillRepeatedly(Return(ModelStatus::UNDOWNLOADED));
+    EXPECT_CALL(*ModelStatusManagerMock::GetInstance(), SetModelStatus(_, _)).Times(0);
+
+    manager_->SyncModelUpdateStatus(TEST_MODEL, true);
 }
 
 /**

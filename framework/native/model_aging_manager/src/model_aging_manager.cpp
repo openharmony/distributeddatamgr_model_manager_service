@@ -25,6 +25,7 @@
 #include "file_utils.h"
 #include "last_used_time_store.h"
 #include "model_config_manager.h"
+#include "model_install_size_store.h"
 #include "model_lock_guard.h"
 #include "model_status_manager.h"
 #include "model_telemetry_manager.h"
@@ -203,6 +204,12 @@ void ModelAgingManager::RemoveModelRecordAndStatus(const ModelConfig &modelConfi
     if (statusRet != static_cast<int32_t>(MMSError::E_OK)) {
         MMS_LOGE("Reset %{public}s status to UNDOWNLOADED failed, ret=%{public}d",
             modelName.c_str(), statusRet);
+    }
+    // 老化删除同样同步清除安装大小记录：残留旧值会让查询路径对已删除模型上报体积
+    int32_t sizeRet = ModelInstallSizeStore::GetInstance().RemoveInstallSize(modelName);
+    if (sizeRet != static_cast<int32_t>(MMSError::E_OK)) {
+        MMS_LOGW("Remove install size for aged model %{public}s failed, ret=%{public}d",
+            modelName.c_str(), sizeRet);
     }
 }
 

@@ -176,6 +176,8 @@ int32_t MapDownloadStateError(MMSError mmsErrorCode)
         // Installing/copying is a state conflict: same public code as invalid state.
         case MMSError::MANAGE_E_MODEL_INSTALLING:
             return MMS_INVALID_STATE;
+        case MMSError::E_MODEL_IN_USE:
+            return MMS_MODEL_IN_USE;
         case MMSError::E_TASK_NOT_FOUND:
         // The download engine has no task record for the model (pause/cancel/download/resume).
         case MMSError::MANAGE_E_LOCAL_PLUGIN_TASK_NOT_FOUND:

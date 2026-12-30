@@ -39,9 +39,12 @@ enum class ModelStatus {
     INSTALLING,
     INSTALL_FAILED,
     WAITING_AUTH,
+    // Cleanup Status
+    DELETING = 12,
+    DELETE_FAILED = 13,
     // Compile Status
-    COMPILING = 12,
-    COMPILE_FAILED = 13,
+    COMPILING = 30,
+    COMPILE_FAILED = 31,
 };
 
 enum class DownloadAuthResult : int32_t {
@@ -68,6 +71,7 @@ public:
           isEnabled_(false),
           progress_(0),
           modelSize_(0),
+          modelId_(),
           extParam_()
     {
     }
@@ -80,6 +84,7 @@ public:
           isEnabled_(isEnable),
           progress_(progress_),
           modelSize_(0),
+          modelId_(),
           extParam_()
     {
     }
@@ -92,6 +97,7 @@ public:
           isEnabled_(false),
           progress_(0),
           modelSize_(0),
+          modelId_(),
           extParam_()
     {
     }
@@ -129,6 +135,11 @@ public:
     uint64_t GetModelSize() const
     {
         return modelSize_;
+    }
+
+    const std::string &GetModelId() const
+    {
+        return modelId_;
     }
 
     const std::string &GetExtParam() const
@@ -172,6 +183,12 @@ public:
         return *this;
     }
 
+    ModelDownloadInfo &SetModelId(const std::string &modelId)
+    {
+        modelId_ = modelId;
+        return *this;
+    }
+
     ModelDownloadInfo &SetExtParam(const std::string &extParam)
     {
         extParam_ = extParam;
@@ -183,7 +200,7 @@ public:
         return parcel.WriteInt32(static_cast<int32_t>(status_)) && parcel.WriteString(name_) &&
                parcel.WriteString(path_) && parcel.WriteString(version_) && parcel.WriteBool(isEnabled_) &&
                parcel.WriteUint8(progress_) && parcel.WriteUint64(modelSize_) &&
-               parcel.WriteString(extParam_);
+               parcel.WriteString(modelId_) && parcel.WriteString(extParam_);
     }
 
     static ModelDownloadInfo *Unmarshalling(Parcel &parcel)
@@ -205,8 +222,11 @@ public:
             return false;
         }
 
-        if (statusInt < static_cast<int32_t>(ModelStatus::UNKNOWN) ||
-            statusInt > static_cast<int32_t>(ModelStatus::COMPILE_FAILED)) {
+        bool deploymentStatus = statusInt >= static_cast<int32_t>(ModelStatus::UNKNOWN) &&
+            statusInt <= static_cast<int32_t>(ModelStatus::DELETE_FAILED);
+        bool compileStatus = statusInt >= static_cast<int32_t>(ModelStatus::COMPILING) &&
+            statusInt <= static_cast<int32_t>(ModelStatus::COMPILE_FAILED);
+        if (!deploymentStatus && !compileStatus) {
             MMS_LOGE("Invalid status from parcel");
             return false;
         }
@@ -221,6 +241,11 @@ public:
         if (!parcel.ReadUint64(modelSize_)) {
             MMS_LOGE("Read modelSize from parcel failed");
             return false;
+        }
+
+        if (!parcel.ReadString(modelId_)) {
+            MMS_LOGW("Read modelId from parcel failed");
+            modelId_.clear();
         }
 
         if (!parcel.ReadString(extParam_)) {
@@ -238,6 +263,7 @@ private:
     bool isEnabled_;
     uint8_t progress_;
     uint64_t modelSize_;
+    std::string modelId_;
     std::string extParam_;
 };
 

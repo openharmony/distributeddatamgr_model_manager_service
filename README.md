@@ -75,6 +75,8 @@ MMS exposes its capabilities to system services through the `MMSClient` singleto
 | `Resume(const ModelDownloadInfo &info)` | `info.name` | Resumes a paused download; only `name` is needed. |
 | `Cancel(const ModelDownloadInfo &info)` | `info.name` | Cancels the download and removes its staged files. |
 | `GetInstallInfo(const std::string &modelName, ModelDownloadInfo &info)` | `modelName` (a separate string parameter) | `info` is an output parameter; the service fills the installed `version`, `status`, install `path`, etc. |
+| `GetModelList(std::vector<ModelDownloadInfo> &infos)` | — | `infos` is an output list; the service fills one entry per OTA download-delivered (updateType `PLUGIN`) model. Cloud ROM, HTTPS and ROM-preinstalled models are excluded; not-yet-downloaded models are returned with status `UNDOWNLOADED` and `modelSize` 0. |
+| `CleanModel(const ModelDownloadInfo &info)` | `info.name` | Deletes the whole `models/<modelName>/` directory (including residual version directories), removes the OTA config entry, clears the install-size / install-version records and converges the status to `UNDOWNLOADED`. Refused (`E_MODEL_IN_USE`) while the model directory is held by a loaded runtime. |
 | `RegisterStatusCallback(const ModelDownloadInfo &info, const sptr<IModelStatusCallback> &statusCallback)` | `info.name`, `statusCallback` (non-null) | Once registered, download/install state changes for the model are delivered to `statusCallback`. |
 | `UnregisterStatusCallback(const ModelDownloadInfo &info)` | `info.name` | Removes the status callback registered by this caller for the model. |
 
@@ -158,7 +160,10 @@ Model download interfaces are protected by system permissions. Before executing,
 
 | Permission | Associated interfaces |
 |---|---|
-| `ohos.permission.AUTH_MODEL_DOWNLOAD` | `downloadModel`, `checkModelUpdate`, `pauseDownload`, `resumeDownload`, `cancelDownload`, `getInstallModelInfo`, `onModelStatusChange`, `offModelStatusChange`, `reportModelUsage`, `downloadWithAuthorization` |
+| `ohos.permission.AUTH_MODEL_DOWNLOAD` | `getModelList`, `downloadModel`, `checkModelUpdate`, `pauseDownload`, `resumeDownload`, `cancelDownload`, `getInstallModelInfo`, `onModelStatusChange`, `offModelStatusChange`, `reportModelUsage`, `downloadWithAuthorization` |
+| `ohos.permission.DELETE_MODEL_FILE` | `cleanModel` |
+
+> On the native (`MMSClient`) side, `GetModelList` and the download/query family accept either `ohos.permission.AUTH_MODEL_DOWNLOAD` or the legacy `ohos.permission.DCAS_OTA_PERMISSION`; `CleanModel` requires `ohos.permission.DELETE_MODEL_FILE` only.
 
 ### Sample
 

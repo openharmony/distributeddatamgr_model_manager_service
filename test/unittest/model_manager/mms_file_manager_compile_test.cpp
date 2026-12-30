@@ -592,7 +592,7 @@ HWTEST_F(ModelFileManagerCompileTest, Download_CloudRomNeedsCompile_NoCompileCal
     EXPECT_EQ(flushed[0].modelType, AdapterFrameworkType::FRAMEWORK_CANN_OM);
     EXPECT_EQ(flushed[0].modelFiles, std::vector<std::string>({"model.om"}));
     EXPECT_EQ(flushed[0].updateType, UpdateType::CLOUD_ROM);
-    // 终态 READY，全程无 COMPILING(12)/COMPILE_FAILED(13) 内部状态
+    // 终态 READY，全程无 COMPILING(30)/COMPILE_FAILED(31) 内部状态
     EXPECT_EQ(std::count(statuses.begin(), statuses.end(), ModelStatus::COMPILING), 0);
     EXPECT_EQ(std::count(statuses.begin(), statuses.end(), ModelStatus::COMPILE_FAILED), 0);
     ASSERT_FALSE(statuses.empty());

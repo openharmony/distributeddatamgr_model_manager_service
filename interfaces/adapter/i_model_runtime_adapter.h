@@ -30,6 +30,10 @@ struct ModelRunResult {
     std::vector<std::vector<float>> outputData;
 };
 
+// Runtime adapter contract: while a model instance is loaded or running, the
+// adapter MUST hold a shared flock (LOCK_SH) on <modelPath>/.lock and release it
+// only when the instance is finally unloaded. Cleanup takes the exclusive lock
+// (LOCK_EX) on the same file, so a loaded/running model can never be deleted.
 class IModelRuntimeExtend {
 public:
     virtual ~IModelRuntimeExtend() = default;
