@@ -1,7 +1,7 @@
-# Model Manager Service — liteos_a（小系统）适配
+# Model Manager Service — liteos_a（小型系统）适配
 
-本目录是模型管理服务在 **liteos_a（小系统）** 上的实现，与 **L2（标准系统）**
-共用同一份下载/更新业务核心，仅在"平台能力"和"进程/IPC 形态"上做隔离适配。
+本目录是模型管理服务在 liteos_a（小型系统）上的实现，与 L2（标准系统）
+共用同一份下载/更新业务核心，仅在“平台能力”和“进程/IPC 形态”上做隔离适配。
 
 - L2：`SystemAbility` + C++ Binder（`ipc_core`），产物 `libmms_service*.so` / `libmms_client.z.so`
 - liteos_a：`samgr_lite` + `ipc_single`（C IPC），产物可执行 `dcas_service_lite` + `libmms_client.so`
@@ -10,17 +10,17 @@
 
 1. **业务核心零改动复用**：下载调度、文件/配置/版本管理、状态机、ZIP 解压、HTTPS
    下载链路等通用 `.cpp` 不复制、不 fork，liteos_a 直接编译同一份源码。
-2. **平台差异通过"同名头垫片 + 替换实现"隔离**：liteos_a 缺失的标准系统库（ffrt、
+2. **平台差异通过“同名头垫片 + 替换实现”隔离**：liteos_a 缺失的标准系统库（ffrt、
    Preferences、ipc_core、c_utils、OpenSSL、Common Event、DataShare 等）由
    `lite_adapter/compat`（同名头）和 `lite_adapter/port`（替换实现）承接，业务源码无需修改。
 3. **形态外壳完全隔离**：服务进程注册、跨进程 IPC 的编解码与服务端/客户端放在
-   `lite_adapter/service`、`lite_adapter/ipc`、`lite_adapter/client`，L2 仍走自己的 `services/`、`client/`。
+   `lite_adapter/service`、`lite_adapter/ipc`、`lite_adapter/client`，L2 仍使用自己的 `services/`、`client/`。
 4. **构建期选择**：所有既有 `BUILD.gn` 仅加 `if (defined(ohos_lite))` 形态守卫，
    L2 构建逻辑与行为不变。
 
 ## 2. 目录结构
 
-```
+```text
 lite_adapter/
 ├── BUILD.gn                 # liteos_a 全部 target（core / service / client / test / 云配置）
 ├── compat/include/          # ① 同名头垫片：顶替 L2 标准系统头
@@ -33,7 +33,7 @@ lite_adapter/
 │   ├── ffrt.h               #    ffrt::mutex/queue/task_handle -> std::thread
 │   ├── preferences_helper.h #    NativePreferences -> 行文本文件 KV
 │   ├── parameters.h         #    C++ GetParameter 包装 -> 真实 libbegetutil C API
-│   ├── openssl/sha.h        #    OpenSSL SHA256 -> mbedtls（适配器用）
+│   ├── openssl/sha.h        #    OpenSSL SHA-256 -> mbedtls（适配器用）
 │   ├── imodel_status_callback.h / model_status_callback_stub.h
 │   ├── imodel_manager_service.h
 │   ├── system_ability_status_change_stub.h / system_ability_load_callback_stub.h
@@ -42,8 +42,8 @@ lite_adapter/
 │   └── lite_ipc_native.h        # 聚合真实 ipc_single/samgr_lite C 头
 ├── port/                    # ② 平台能力替换实现（与 L2 同名头、同签名）
 │   ├── mms_ffrt_lite.cpp            # 定时器：FFRT -> std::thread；无 SA 按需卸载
-│   ├── mms_sha256_lite.cpp          # SHA256：mbedtls
-│   ├── common_utils_lite.cpp       # 经 Wi-Fi SDK 查连接状态；不含 WLAN 自动开关
+│   ├── mms_sha256_lite.cpp          # SHA-256：mbedtls
+│   ├── common_utils_lite.cpp       # 经 Wi-Fi SDK 查连接状态；不含 WLAN 自动下载开关
 │   ├── mms_wifi_event_lite.cpp     # 注册 wifi_sdk 连接事件回调并转发给事件管理器
 │   ├── mms_event_subscriber_lite.cpp
 │   ├── mms_auth_lite.cpp
@@ -64,7 +64,7 @@ lite_adapter/
     └── mms_client_test.cpp         # 上机自测可执行
 ```
 
-下载适配器的 liteos_a 实现在**独立仓库**：
+下载适配器的 liteos_a 实现在独立仓库：
 `model_download_adapter/lite_adapter/BUILD.gn`，产出同名
 `libmms_download_adapter.z.so`（libcurl + mbedtls），服务经 dlopen 装载，工厂
 符号（`CreateModelDownloadAdapter`/`DestroyModelDownloadAdapter`）与 ABI 不变。
@@ -76,22 +76,22 @@ lite_adapter/
 | 源文件 | 职责 |
 |---|---|
 | `framework/.../model_download_manager.cpp` | 下载调度、任务队列、状态机 |
-| `framework/.../model_file_manager.cpp` | 落盘、版本比较、下载入口、回调分发 |
+| `framework/.../model_file_manager.cpp` | 文件持久化、版本比较、下载入口、回调分发 |
 | `framework/.../model_config_manager.cpp` | 配置后端选择（本地/云） |
 | `framework/.../local_config_manager.cpp` | JSON 模型清单（cJSON） |
 | `framework/.../model_status_manager.cpp` | 状态持久化 |
-| `framework/.../cloud_config_manager.cpp` | HTTPS 拉取云描述符（liteos_a 用 libcurl） |
+| `framework/.../cloud_config_manager.cpp` | HTTPS 拉取云端服务器描述符（liteos_a 用 libcurl） |
 | `framework/.../model_version_utils.cpp` | 纯 C++ 版本解析/比较 |
 | `utils/src/file_utils.cpp` | POSIX + std::filesystem |
 | `utils/src/mms_zip_extractor.cpp` | minizip 解压 |
 | `utils/src/mms_extend_loader.cpp` | dlopen 下载适配器 |
 | `framework/.../preference_manager.cpp` | 偏好接口（底层经垫片换文件 KV） |
 
-**对外 API 头两形态完全一致**：`interfaces/innerkits/mms_client.h`、
+对外 API 头两形态完全一致：`interfaces/innerkits/mms_client.h`、
 `model_download_info.h`、`model_runtime_types.h`、`interfaces/adapter/*`、
 `common/include/common.h`、`mms_error_code.h`。
 
-> liteos_a 以 `-std=c++17` 编译通用代码（`std::filesystem` 等）。
+> **说明**：liteos_a 以 `-std=c++17` 编译通用代码（`std::filesystem` 等）。
 
 ## 4. 隔离代码（仅 liteos_a）
 
@@ -113,11 +113,11 @@ lite_adapter/
 | 公共事件/多用户 | Common Event Service | 事件桩，userId 恒 0 |
 | 鉴权弹窗 | Ability/AccessToken | 鉴权桩，HTTPS 直接放行 |
 | DataShare 设置项 | DataShareHelper | **不使用**（见 §6） |
-| XML（PLUGIN） | libxml2 | 桩（云模型走 JSON） |
+| XML（PLUGIN） | libxml2 | 桩（云模型使用 JSON） |
 
 ### 4.2 IPC 与进程形态
 
-| | L2 | liteos_a |
+| 项目 | L2 | liteos_a |
 |---|---|---|
 | 服务注册 | C++ `SystemAbility` + sa_profile | samgr_lite `INHERIT_SERVICE`/`SYSEX_SERVICE_INIT` |
 | IPC 机制 | C++ Binder（IDL 生成 stub/proxy） | `ipc_single` C API（`IClientProxy::Invoke`） |
@@ -154,22 +154,22 @@ liteos_a IPC 命令（`lite_adapter/ipc/mms_ipc_code.h`）：`CHECK_UPDATE`、
 
 L2 区分两个概念：
 - **实际 Wi-Fi 连接**（`CommonUtils::IsWifiConnected()`）；
-- **用户"仅 Wi-Fi 自动下载"开关**（`IsWlanAutoSwitchOn()`，来自 DataShare 设置）。
+- **用户“仅 Wi-Fi 自动下载”开关**（`IsWlanAutoSwitchOn()`，来自 DataShare 设置）。
 
-**liteos_a 不提供、也不查询该开关**：
+liteos_a 不提供、也不查询该开关：
 - `lite_adapter/port/common_utils_lite.cpp::IsWifiConnected()` 直接调用 Wi-Fi SDK
   `OHOS::Wifi::WifiDevice::GetInstance(1120)->IsConnected()`，与 L2 用法一致；
   该 SDK 由 `wifi:wifi_sdk` 提供（标准 wifi 部件在 `ohos_lite` 下的
   `shared_library("wifi_sdk")`，其内部基于 samgr_lite/ipc_single 实现）。
   产品需在 `communication` 子系统启用 `wifi` 部件。
-- `CheckWlanState()` 只判断 Wi-Fi 是否连接，不再读取任何 WLAN switch；
+- `CheckWlanState()` 只判断 Wi-Fi 是否连接，不再读取 WLAN 自动下载开关；
 - `IsWlanAutoSwitchOn()` 仅为满足通用头链接而保留，恒返回 `true`，不做任何查询；
 - 已移除 liteos_a 的 DataShare 开关实现与依赖（不再有 `mms_base_rdb_helper` 的
   port/compat 文件，也不链接 DataShare）。
 
 云端 HTTPS 下载在通用代码 `IsNetworkReady()` 中本来就只看真实连接
 （`UpdateType::HTTPS -> IsWifiConnected()`），因此 liteos_a 的下载门控即
-"Wi-Fi SDK 报告的真实连接状态"。
+“Wi-Fi SDK 报告的真实连接状态”。
 
 ## 7. liteos_a 相比 L2 裁剪的能力
 
@@ -178,20 +178,20 @@ L2 区分两个概念：
 | 多用户 | 去除，userId 恒 0 |
 | 鉴权弹窗 / DownloadByAuth/Caller 交互 | 不实现，SDK 接口返回 `E_MODEL_NOT_SUPPORT`（见 §7.1） |
 | PLUGIN / CLOUD_ROM(HOTA) 更新 | 配置层不产出、适配器返回 `E_MODEL_NOT_SUPPORT`（见 §7.1） |
-| PLUGIN/XML 模型通道 | XML parser 为桩（云模型走 HTTPS+JSON） |
+| PLUGIN/XML 模型通道 | XML parser 为桩（云模型使用 HTTPS+JSON） |
 | DataShare WLAN 开关 | 去除，不查询（见 §6） |
 | 模型推理运行时 | 不在本组件范围（下载/更新独立） |
 
-下载、暂停、恢复、取消、检查更新、安装信息查询、旧版本清理、SHA256 校验、
-ZIP 解压与状态回调等**云端 HTTPS 下载/更新闭环能力在 liteos_a 完整保留**。
+下载、暂停、恢复、取消、检查更新、安装信息查询、旧版本清理、SHA-256 校验、
+ZIP 解压与状态回调等云端 HTTPS 下载/更新闭环能力在 liteos_a 完整保留。
 
-## 7.1 更新通道：liteos_a 仅实现 HTTPS（PLUGIN / HOTA 不支持）
+### 7.1 更新通道：liteos_a 仅实现 HTTPS（PLUGIN / HOTA 不支持）
 
 模型更新在数据契约里有三类 `UpdateType`：`HTTPS`、`PLUGIN`（插件更新）、
-`CLOUD_ROM`（HOTA 整包更新）。**liteos_a 只实现 HTTPS，PLUGIN/HOTA 接口不实现，
-运行时返回不支持。** SDK 对外方法签名保持不变（源码可直接编译），仅内部行为不同。
+`CLOUD_ROM`（HOTA 整包更新）。liteos_a 只实现 HTTPS，PLUGIN/HOTA 接口不实现，
+运行时返回不支持。SDK 对外方法签名保持不变（源码可直接编译），仅内部行为不同。
 
-裁剪采用"运行时不可达"，**不修改通用业务代码、不做编译期 fork**：
+裁剪采用“运行时不可达”，不修改通用业务代码、不做编译期 fork：
 
 1. **配置层只产出 HTTPS**：liteos_a 安装了云服务器描述符
    `/system/etc/cloud_config/mms_cloud_server.json` 并定义 `MMS_USE_CLOUD_CONFIG`，
@@ -219,10 +219,10 @@ ZIP 解压与状态回调等**云端 HTTPS 下载/更新闭环能力在 liteos_a
 
 | 更新通道 | 数据契约 | liteos_a |
 |---|---|---|
-| HTTPS 云端下载 | `UpdateType::HTTPS` | ✅ 完整实现（curl + mbedtls） |
-| 插件更新 | `UpdateType::PLUGIN` | ❌ 返回 `E_MODEL_NOT_SUPPORT` |
-| HOTA 整包更新 | `UpdateType::CLOUD_ROM` | ❌ 不产出/不可达 |
-| 鉴权下载 | `DownloadByAuth/DownloadByCaller` | ❌ 返回 `E_MODEL_NOT_SUPPORT`（签名保留） |
+| HTTPS 云端下载 | `UpdateType::HTTPS` | 完整实现（libcurl + mbedtls） |
+| 插件更新 | `UpdateType::PLUGIN` | 返回 `E_MODEL_NOT_SUPPORT` |
+| HOTA 整包更新 | `UpdateType::CLOUD_ROM` | 不产出/不可达 |
+| 鉴权下载 | `DownloadByAuth/DownloadByCaller` | 返回 `E_MODEL_NOT_SUPPORT`（签名保留） |
 
 ## 8. 上机自测
 
