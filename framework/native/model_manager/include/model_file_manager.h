@@ -145,7 +145,8 @@ private:
     void DeleteSingleUnusedModel(const std::filesystem::directory_entry &entry, ModelConfig &delConfig);
     int32_t CheckModelInfoAndState(const ModelDownloadInfo &info, ModelStatus &currentStatus, ModelConfig &romConfig);
     // CleanModel 分步实现：校验配置/状态 → 解析安装目录 → 目录互斥锁 → 删除文件 →
-    // 删除 OTA 配置条目 → 收敛部署态状态
+    // 删除 OTA 配置条目 → 收敛部署态状态。仅「校验/解析/取锁」短临界区持 mutex_，
+    // 删除（慢磁盘 I/O）期间释放，避免阻塞查询与更新检测
     int32_t GetCleanableModelConfig(const std::string &modelName, ModelConfig &modelConfig);
     int32_t ResolveCleanModelDir(const ModelConfig &modelConfig, std::string &modelDir);
     int32_t LockModelDirForClean(const std::string &modelName, const std::string &modelDir,

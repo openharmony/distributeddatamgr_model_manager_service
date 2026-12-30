@@ -1141,8 +1141,8 @@ int32_t ModelFileManager::CheckModelInfoAndState(const ModelDownloadInfo &info, 
         return static_cast<int32_t>(MMSError::MANAGE_E_MODEL_INVALID_STATUS);
     }
     if (currentStatus == ModelStatus::INSTALLING || currentStatus == ModelStatus::COPYING ||
-        currentStatus == ModelStatus::COMPILING) {
-        MMS_LOGE("Model is copying, installing or compiling, not allow operate");
+        currentStatus == ModelStatus::COMPILING || currentStatus == ModelStatus::DELETING) {
+        MMS_LOGE("Model is copying, installing, compiling or deleting, not allow operate");
         return static_cast<int32_t>(MMSError::MANAGE_E_MODEL_INVALID_STATUS);
     }
 
@@ -1277,27 +1277,31 @@ int32_t ModelFileManager::CleanModel(const ModelDownloadInfo &modelInfo)
     MMS_CHECK_RETURN_LOGE(modelName.size() <= ModelTelemetryManager::MAX_MODEL_NAME_LENGTH,
         static_cast<int32_t>(MMSError::E_INVALID_PARAM), "ModelName is too long");
 
-    std::lock_guard<std::recursive_mutex> lock(mutex_);
+    // 检视意见：CleanModel 不再全流程持有 mutex_。删除（慢磁盘 I/O）期间释放锁，
+    // 避免阻塞 getModelList 查询与 CheckModelNeedUpdate 更新检测；仅在「校验配置/状态
+    // + 解析目录 + 取目录互斥锁」的短临界区内持锁。删除期间的并发安全由目录锁
+    // （ModelLockGuard LOCK_EX）与 DELETING 状态门禁保证。
     ModelConfig modelConfig;
-    int32_t ret = GetCleanableModelConfig(modelName, modelConfig);
-    if (ret != static_cast<int32_t>(MMSError::E_OK)) {
-        return ret;
-    }
-
     std::string modelDir;
-    ret = ResolveCleanModelDir(modelConfig, modelDir);
-    if (ret != static_cast<int32_t>(MMSError::E_OK)) {
-        return ret;
-    }
-
     ModelLockGuard *rawGuard = nullptr;
-    ret = LockModelDirForClean(modelName, modelDir, rawGuard);
-    if (ret != static_cast<int32_t>(MMSError::E_OK)) {
-        return ret;
+    {
+        std::lock_guard<std::recursive_mutex> lock(mutex_);
+        int32_t ret = GetCleanableModelConfig(modelName, modelConfig);
+        if (ret != static_cast<int32_t>(MMSError::E_OK)) {
+            return ret;
+        }
+        ret = ResolveCleanModelDir(modelConfig, modelDir);
+        if (ret != static_cast<int32_t>(MMSError::E_OK)) {
+            return ret;
+        }
+        ret = LockModelDirForClean(modelName, modelDir, rawGuard);
+        if (ret != static_cast<int32_t>(MMSError::E_OK)) {
+            return ret;
+        }
     }
     std::unique_ptr<ModelLockGuard> guard(rawGuard);
 
-    ret = DeleteCleanedModelFiles(modelName, modelConfig, modelDir);
+    int32_t ret = DeleteCleanedModelFiles(modelName, modelConfig, modelDir);
     if (ret != static_cast<int32_t>(MMSError::E_OK)) {
         return ret;
     }
@@ -1330,20 +1334,25 @@ int32_t ModelFileManager::GetCleanableModelConfig(const std::string &modelName, 
     }
     modelConfig = *it;
 
+    // 检视意见：由「可清理状态白名单」改为「不可清理状态黑名单」——只枚举明确不允许
+    // 清理的状态并拒绝，其余状态（含未来新增状态）默认允许，避免白名单遗漏导致清理
+    // 入口被永久拒绝（spec EB-6：不允许删除的状态返回 E_INVALID_STATE）
     ModelStatus currentStatus = ModelStatusManager::GetInstance().GetModelStatus(modelName);
     switch (currentStatus) {
-        case ModelStatus::READY:
-        case ModelStatus::NEED_UPDATE:
-        case ModelStatus::COPY_FAILED:
-        case ModelStatus::COMPILE_FAILED:
-        case ModelStatus::INSTALL_FAILED:
-        case ModelStatus::DELETING:
-        case ModelStatus::DELETE_FAILED:
-            return static_cast<int32_t>(MMSError::E_OK);
-        default:
-            MMS_LOGE("Clean model: %{public}s invalid status %{public}d", modelName.c_str(),
+        case ModelStatus::UNKNOWN:
+        case ModelStatus::UNDOWNLOADED:
+        case ModelStatus::DOWNLOADING:
+        case ModelStatus::DOWNLOAD_FAILED:
+        case ModelStatus::DOWNLOAD_PAUSED:
+        case ModelStatus::COPYING:
+        case ModelStatus::INSTALLING:
+        case ModelStatus::WAITING_AUTH:
+        case ModelStatus::COMPILING:
+            MMS_LOGE("Clean model: %{public}s in non-cleanable status %{public}d", modelName.c_str(),
                 static_cast<int32_t>(currentStatus));
             return static_cast<int32_t>(MMSError::E_INVALID_STATE);
+        default:
+            return static_cast<int32_t>(MMSError::E_OK);
     }
 }
 
