@@ -2488,13 +2488,14 @@ HWTEST_F(ModelDownloadManagerTest, HandleNetworkPausedTask_NoOp_001, TestSize.Le
 {
     ModelDownloadManager& manager = ModelDownloadManager::GetInstance();
     ModelConfig emptyNameConfig;
-    EXPECT_NO_FATAL_FAILURE(manager.HandleNetworkPausedTask(emptyNameConfig));
+    bool pausedByService = false;
+    EXPECT_NO_FATAL_FAILURE(manager.HandleNetworkPausedTask(emptyNameConfig, pausedByService));
     EXPECT_TRUE(manager.pendingDownloadQueue_.empty());
 
     ModelConfig config;
     config.modelName = "ut_network_paused_model";
     manager.userPausedModels_.insert(config.modelName);
-    EXPECT_NO_FATAL_FAILURE(manager.HandleNetworkPausedTask(config));
+    EXPECT_NO_FATAL_FAILURE(manager.HandleNetworkPausedTask(config, pausedByService));
     EXPECT_TRUE(manager.pendingDownloadQueue_.empty());
     manager.userPausedModels_.erase(config.modelName);
 }

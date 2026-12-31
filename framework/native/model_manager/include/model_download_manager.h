@@ -42,6 +42,14 @@ struct DownloadingTask {
     bool networkTransferActive = false;
 };
 
+// A transfer paused because the network, or the cellular authorization of the
+// active user, no longer allows it, together with what the business is told.
+struct NetworkPause {
+    ModelConfig config;
+    int32_t pauseErr = 0;
+    int32_t progress = 0;
+};
+
 class ModelDownloadManager {
 public:
     static ModelDownloadManager &GetInstance();
@@ -52,6 +60,11 @@ public:
     int32_t Cancel(const ModelConfig &modelConfig);
     int32_t Pause(const ModelConfig &modelConfig);
     void RegisterDownloadCallback(const DownloadCallbackFunc &callback);
+    // Registers the receiver of a status the service restored by itself after a
+    // download was cancelled. Such a READY only reports the model as usable again:
+    // nothing was installed, so unlike downloadCallback_ it must never run the
+    // install completion handling.
+    void RegisterStatusRestoredCallback(const DownloadCallbackFunc &callback);
     void RegisterAuthCheckFunc(const AuthCheckFunc &func);
     int32_t RegisterModelAutoUpgrade(const ModelConfig &modelConfig);
 
@@ -141,7 +154,14 @@ private:
     void FlushDownloadAndPendingQueue();
     bool IsPendingTaskReady(const ModelConfig &config, bool isNetworkOk);
     void ProcessDownloadOver(int32_t ret, ModelDownloadInfo &modelInfo);
+    // Frees the download slot of a finished report and schedules the next task.
+    void FinishDownloadReport(const std::string &modelName);
     void ProcessDownloadCancel(const ModelDownloadInfo &modelInfo);
+    // Settles the model of a cancelled download: the status goes back to READY while a
+    // version is still installed, otherwise to UNDOWNLOADED, and the business is told
+    // once through statusRestoredCallback_ when the status changed. report carries
+    // the model and, like any other download report, what the business is told.
+    void RestoreStatusAfterCancel(const ModelDownloadInfo &report);
     void ProcessDownloadSuccess(ModelDownloadInfo &modelInfo, const ModelConfig &downloadConfig);
     void ProcessTransSuccess(ModelDownloadInfo &modelInfo, const ModelConfig &downloadConfig);
     void ProcessDownloadProgress(int32_t ret, ModelDownloadInfo &modelInfo);
@@ -151,10 +171,17 @@ private:
     void ProcessInstallSuccess(ModelDownloadInfo &modelInfo);
     void ProcessDownloadFail(ModelDownloadInfo &modelInfo, int32_t &ret);
     void ProcessDownloadPause(ModelDownloadInfo &modelInfo);
+    // Handles the pause the adapter reports; pauseErr is the reason it paused for.
+    // False when the business is not to be told, because the service already
+    // reported this very pause.
+    bool ProcessPauseReport(ModelDownloadInfo &modelInfo, const ModelConfig &downloadConfig, int32_t &ret,
+        int32_t pauseErr);
     void ProcessPackageTransFail(ModelDownloadInfo &modelInfo, int32_t &ret);
     void ProcessUnknownStatus(int32_t infoStatus, int32_t &ret);
+    // pauseErr is the pause reason reported by the engine; it only takes part in the
+    // DOWNLOAD_PAUSE branch.
     bool DispatchUpgradeStatus(ModelUpgradeStatus status, ModelDownloadInfo &modelInfo,
-                               ModelConfig &downloadConfig, int32_t &ret);
+                               ModelConfig &downloadConfig, int32_t &ret, int32_t pauseErr = 0);
     void ProcessNoUpdateStatus(const std::string &modelName);
     int32_t ExecuteDownloadModel(const ModelConfig &config, bool *failedAtAdapter = nullptr);
     // HTTPS install finalization (no XML check). Invoked after the download
@@ -177,15 +204,34 @@ private:
     // Network-initiated pause: unlike Pause() it does not set the user-paused
     // latch, so the task auto-resumes once the network matches again.
     int32_t PauseForNetwork(const ModelConfig &modelConfig);
-    // Keeps a download that the adapter itself paused due to the network so it
-    // can be resumed once the network matches its config again.
-    void HandleNetworkPausedTask(const ModelConfig &config);
+    // Pauses an in-flight transfer because the network no longer allows it and keeps
+    // the task for a later auto resume. The business is not told here: the caller
+    // reports the pause through ReportNetworkPauses once mapMutex_ is released.
+    // Must be called with mapMutex_ held.
+    void PauseTaskForNetwork(const ModelConfig &config);
+    // Tells the business about network pauses and their reasons. Must be called
+    // WITHOUT mapMutex_ held: the notification runs the business callback chain,
+    // which takes locks that holders of mapMutex_ must never wait for.
+    void ReportNetworkPauses(const std::vector<NetworkPause> &pauses);
+    // Keeps a download that the adapter reports paused so it can be resumed once
+    // the network matches its config again. Returns the network error that forced
+    // the pause, or E_OK when the business paused the task itself or the network
+    // currently matches. pausedByService tells that the service had paused the
+    // task itself and already told the business, so the report is only confirmed.
+    int32_t HandleNetworkPausedTask(const ModelConfig &config, bool &pausedByService);
     // Caller must hold mapMutex_. Keeps the queue FIFO: a task already queued
     // keeps its original position and only its config is refreshed.
     void EnqueueTask(std::deque<std::pair<std::string, ModelConfig>> &queue, const ModelConfig &config);
     // Caller must hold mapMutex_.
     bool RemoveQueuedTask(std::deque<std::pair<std::string, ModelConfig>> &queue, const std::string &modelName);
+    enum class DownloadCallbackKind {
+        DOWNLOAD = 0,
+        STATUS_RESTORED,
+    };
     int32_t NotifyDownloadCallback(int32_t ret, ModelDownloadInfo &modelInfo);
+    int32_t NotifyStatusRestored(int32_t ret, ModelDownloadInfo &modelInfo);
+    // Runs a registered callback with cbMutex_ released.
+    int32_t InvokeCallback(DownloadCallbackKind kind, int32_t ret, ModelDownloadInfo &modelInfo);
 
     MmsZipExtractor zipExtractor_;
     // Currently active download tasks (transfer or install), at most
@@ -198,9 +244,14 @@ private:
     // Models paused by an explicit business Pause() call; these must never be
     // auto-resumed by network/pending-queue flushes.
     std::set<std::string> userPausedModels_;
+    // Tasks the service paused itself for the network and reported; the pause
+    // report of the adapter for them is only confirmed. Guarded by mapMutex_.
+    std::set<std::string> networkPausedModels_;
     mutable std::mutex cbMutex_;
     mutable std::recursive_mutex mapMutex_;
     DownloadCallbackFunc downloadCallback_;
+    // Receiver of statuses restored by the service after a cancel; guarded by cbMutex_.
+    DownloadCallbackFunc statusRestoredCallback_;
     AuthCheckFunc authCheckFunc_;
     // Re-entrancy latch of the scheduling loop with a reschedule request.
     bool isScheduling_ = false;

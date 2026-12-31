@@ -73,6 +73,8 @@ using OHOS::Security::AccessToken::TokenIdKit;
 
 constexpr int32_t MMS_MANAGE_BASE = 28192768; // 0x01AE3000
 constexpr int32_t MANAGE_E_MODEL_NO_NEW_VERSION_CODE = MMS_MANAGE_BASE + 6; // 28192774
+constexpr int32_t MANAGE_E_MODEL_TYPE_NOT_FOUND_CODE = MMS_MANAGE_BASE + 3; // 28192771
+constexpr int32_t MANAGE_E_MODEL_NOT_PRE_INSTALL_CODE = MMS_MANAGE_BASE + 5; // 28192773
 
 // ---------------------------------------------------------------------------
 // MMSClient test double
@@ -106,6 +108,11 @@ struct MockClientState {
     // Service-side bridge object captured by RegisterStatusCallback; used to
     // drive OnModelStatusChanged dispatch in the host process.
     sptr<IModelStatusCallback> registeredCallback;
+
+    // Runs inside RegisterStatusCallback, i.e. while the service registers the
+    // callback: a test uses it to simulate a status the service pushes right
+    // away. registeredCallback is already set when it runs.
+    std::function<void()> onRegisterStatusCallback;
 };
 
 MockClientState &State()
@@ -141,6 +148,7 @@ void ResetMockState()
     state.updateAvailable = false;
     state.installInfo = ModelDownloadInfo();
     state.registeredCallback = nullptr;
+    state.onRegisterStatusCallback = nullptr;
 }
 
 void CaptureInfo(const ModelDownloadInfo &info)
@@ -272,6 +280,9 @@ int32_t MMSClient::RegisterStatusCallback(const ModelDownloadInfo &info,
     state.registerCallback++;
     state.registeredCallback = statusCallback;
     CaptureInfo(info);
+    if (state.onRegisterStatusCallback) {
+        state.onRegisterStatusCallback();
+    }
     return state.nextError;
 }
 
@@ -1337,6 +1348,82 @@ HWTEST_F(ModelManagerNapiTest, SubscribeSaFailureLeavesNoResidue, TestSize.Level
     EXPECT_EQ(State().lastName, "modelResidue");
 }
 
+// onModelStatusChange and offModelStatusChange take the model name and the callback.
+constexpr size_t STATUS_SUBSCRIPTION_ARG_COUNT = 2;
+// Times the event loop is run while waiting for a status callback to be delivered.
+constexpr int EVENT_LOOP_POLLS = 50;
+
+/**
+ * @tc.name: SubscribeDeliversStatusPushedDuringRegistration
+ * @tc.desc: The service may push the current status as soon as the callback is registered. The
+ *           subscription is recorded before that registration, so the push reaches the JS callback
+ *           instead of being dropped.
+ */
+HWTEST_F(ModelManagerNapiTest, SubscribeDeliversStatusPushedDuringRegistration, TestSize.Level1)
+{
+    AllowSystemAppAndPermission();
+    jsProbes_.push_back(std::make_unique<JsCallbackProbe>());
+    JsCallbackProbe &probe = *jsProbes_.back();
+
+    // The service answers the registration with the current status of the model.
+    State().onRegisterStatusCallback = [] {
+        ModelDownloadInfo pushed("modelPushed");
+        pushed.SetStatus(ModelStatus::DOWNLOADING);
+        State().registeredCallback->OnModelStatusChanged(static_cast<int32_t>(MMSError::E_OK), pushed);
+    };
+
+    napi_value modelName = MakeString(env_, "modelPushed");
+    napi_value callback = MakeRecordingStatusCallback(probe);
+    napi_value argv[STATUS_SUBSCRIPTION_ARG_COUNT] = { modelName, callback };
+    ASSERT_NE(CallEntry(GetExport("onModelStatusChange"), STATUS_SUBSCRIPTION_ARG_COUNT, argv), nullptr);
+    State().onRegisterStatusCallback = nullptr;
+
+    for (int i = 0; i < EVENT_LOOP_POLLS && probe.invokeCount.load() == 0; ++i) {
+        napi_run_event_loop(env_, napi_event_mode_nowait);
+    }
+    EXPECT_EQ(probe.invokeCount.load(), 1);
+    EXPECT_EQ(probe.modelName, "modelPushed");
+    EXPECT_EQ(probe.status, static_cast<int32_t>(ModelStatus::DOWNLOADING));
+
+    ASSERT_NE(CallEntry(GetExport("offModelStatusChange"), STATUS_SUBSCRIPTION_ARG_COUNT, argv), nullptr);
+    EXPECT_EQ(State().unregisterCallback.load(), 1);
+}
+
+/**
+ * @tc.name: SubscribeSaFailureWithdrawsRecordedSubscription
+ * @tc.desc: The subscription is recorded before the service registration. When that registration
+ *           fails the record is withdrawn: a status delivered afterwards reaches no callback, and a
+ *           per-model off for the model neither touches the service nor reports an error.
+ */
+HWTEST_F(ModelManagerNapiTest, SubscribeSaFailureWithdrawsRecordedSubscription, TestSize.Level1)
+{
+    AllowSystemAppAndPermission();
+    jsProbes_.push_back(std::make_unique<JsCallbackProbe>());
+    JsCallbackProbe &probe = *jsProbes_.back();
+
+    State().nextError = MANAGE_E_MODEL_TYPE_NOT_FOUND_CODE;
+    napi_value modelName = MakeString(env_, "modelWithdrawn");
+    napi_value callback = MakeRecordingStatusCallback(probe);
+    napi_value argv[STATUS_SUBSCRIPTION_ARG_COUNT] = { modelName, callback };
+    EXPECT_EQ(CallEntry(GetExport("onModelStatusChange"), STATUS_SUBSCRIPTION_ARG_COUNT, argv), nullptr);
+    JsError error;
+    ASSERT_TRUE(TakePendingError(env_, error));
+    State().nextError = 0;
+
+    // The record is gone: a status for the model is not delivered any more.
+    ModelDownloadInfo late("modelWithdrawn");
+    late.SetStatus(ModelStatus::READY);
+    GetNapiStatusBridge()->OnModelStatusChanged(static_cast<int32_t>(MMSError::E_OK), late);
+    for (int i = 0; i < 20; ++i) {
+        napi_run_event_loop(env_, napi_event_mode_nowait);
+    }
+    EXPECT_EQ(probe.invokeCount.load(), 0);
+
+    // Off for the model is a no-op towards the service and does not report a failure.
+    EXPECT_NE(CallEntry(GetExport("offModelStatusChange"), STATUS_SUBSCRIPTION_ARG_COUNT, argv), nullptr);
+    EXPECT_EQ(State().unregisterCallback.load(), 0);
+}
+
 // M2 regression: per-model unsubscribe removes only the requested model's
 // subscription and the SA bridge is unregistered exactly once per removed
 // model; an already-empty table never triggers extra client calls.
@@ -2093,6 +2180,40 @@ HWTEST_F(ModelManagerNapiTest, UnsubscribeUnknownModelNoOp, TestSize.Level1)
 
     EXPECT_NE(CallEntry(GetExport("offModelStatusChange"), 0, nullptr), nullptr);
     EXPECT_EQ(State().unregisterCallback.load(), 1);
+}
+
+// off(modelName) for a model this env never subscribed to asks the service whether the
+// model is registered: an unregistered model is reported as not found (37002001) instead
+// of a hollow success, and nothing is unregistered.
+HWTEST_F(ModelManagerNapiTest, OffModelStatusChangeUnregisteredModelRejected, TestSize.Level1)
+{
+    AllowSystemAppAndPermission();
+    State().nextError = MANAGE_E_MODEL_TYPE_NOT_FOUND_CODE;
+    napi_value name = MakeString(env_, "no_such_model");
+    napi_value result = CallEntry(GetExport("offModelStatusChange"), 1, &name);
+    EXPECT_EQ(result, nullptr);
+    JsError error;
+    ASSERT_TRUE(TakePendingError(env_, error));
+    EXPECT_EQ(error.code, MMS_MODEL_NOT_FOUND);
+    EXPECT_NE(error.code, MANAGE_E_MODEL_TYPE_NOT_FOUND_CODE);
+    EXPECT_EQ(State().getInstallInfo.load(), 1);
+    EXPECT_EQ(State().unregisterCallback.load(), 0);
+}
+
+// A registered model this env never subscribed to is still a no-op: the service knows the
+// model even while it is not installed yet.
+HWTEST_F(ModelManagerNapiTest, OffModelStatusChangeRegisteredModelWithoutSubscriptionNoOp, TestSize.Level1)
+{
+    AllowSystemAppAndPermission();
+    // Registered but not installed yet: the service answers "not pre-installed".
+    State().nextError = MANAGE_E_MODEL_NOT_PRE_INSTALL_CODE;
+    napi_value name = MakeString(env_, "registered_not_installed");
+    napi_value result = CallEntry(GetExport("offModelStatusChange"), 1, &name);
+    ASSERT_NE(result, nullptr);
+    JsError error;
+    EXPECT_FALSE(TakePendingError(env_, error));
+    EXPECT_EQ(State().getInstallInfo.load(), 1);
+    EXPECT_EQ(State().unregisterCallback.load(), 0);
 }
 
 // R7B: off(model, otherCallback) must skip the non-matching subscription and keep it.

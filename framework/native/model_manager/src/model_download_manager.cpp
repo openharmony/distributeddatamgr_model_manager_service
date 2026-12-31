@@ -107,6 +107,16 @@ bool IsNetworkReady(const ModelConfig &config)
     return CommonUtils::CheckNetworkState(config.network) == static_cast<int32_t>(MMSError::E_OK);
 }
 
+// The condition a download lacks while the device has no network at all: the
+// network type the model is restricted to names it.
+int32_t NoNetworkPauseReason(const ModelConfig &config)
+{
+    if (config.network == NetworkType::NETWORK_ONLY_WIFI) {
+        return static_cast<int32_t>(MMSError::E_WLAN_UNAVAILABLE);
+    }
+    return static_cast<int32_t>(MMSError::E_NETWORK_UNAVAILABLE);
+}
+
 constexpr int32_t CLEANUP_MAX_RETRY = 3;
 
 // Removes one stale version directory with bounded retries.
@@ -189,64 +199,58 @@ void ModelDownloadManager::CommEventCallback(const MmsCommonEvent &event)
     }
 }
 
+// The queues are changed under mapMutex_; the business is told and the next task
+// scheduled only after the lock is released. Both enter the business callback chain
+// or the engine, which must never run while mapMutex_ is held: the callers of this
+// manager take its lock while holding their own, and would deadlock the other way round.
 void ModelDownloadManager::ProcessNetworkConnected()
 {
-    std::lock_guard<std::recursive_mutex> lock(mapMutex_);
     // The network may switch between WIFI and cellular without becoming unavailable.
-    // Pause the in-flight tasks when the new network no longer matches their config.
-    std::vector<ModelConfig> mismatchedTasks;
-    for (const auto &kv : activeDownloads_) {
-        if (!kv.second.networkTransferActive) {
-            continue;
+    // Pause the in-flight tasks when the new network no longer matches their config,
+    // carrying the unmet network condition as the pause reason.
+    std::vector<NetworkPause> pausedTasks;
+    {
+        std::lock_guard<std::recursive_mutex> lock(mapMutex_);
+        for (const auto &kv : activeDownloads_) {
+            if (!kv.second.networkTransferActive) {
+                continue;
+            }
+            int32_t networkErr = CommonUtils::CheckNetworkState(kv.second.config.network);
+            if (networkErr != static_cast<int32_t>(MMSError::E_OK)) {
+                pausedTasks.push_back(NetworkPause{kv.second.config, networkErr, 0});
+            }
         }
-        if (CommonUtils::CheckNetworkState(kv.second.config.network) != static_cast<int32_t>(MMSError::E_OK)) {
-            mismatchedTasks.push_back(kv.second.config);
+        for (const auto &task : pausedTasks) {
+            MMS_LOGI("Network switch no longer matches task, pause: %{public}s", task.config.modelName.c_str());
+            PauseTaskForNetwork(task.config);
         }
+        FlushDownloadAndPendingQueue();
     }
-    for (const auto &config : mismatchedTasks) {
-        MMS_LOGI("Network switch no longer matches task, pause: %{public}s", config.modelName.c_str());
-        int32_t ret = PauseForNetwork(config);
-        if (ret != static_cast<int32_t>(MMSError::E_OK)) {
-            MMS_LOGW("Network switch pause download model failed");
-            // Pause rejected by the backend: no DOWNLOAD_PAUSE callback will be
-            // delivered, so the download slot must be released here. Otherwise
-            // ExecuteNextDownload is blocked forever and the queued task can
-            // never resume after the network recovers.
-            ReleaseActiveDownload(config.modelName);
-        }
-        EnqueueTask(pendingDownloadQueue_, config);
-    }
-    FlushDownloadAndPendingQueue();
+    ReportNetworkPauses(pausedTasks);
     ExecuteNextDownload();
 }
 
 void ModelDownloadManager::ProcessNetworkDisConnected()
 {
-    std::lock_guard<std::recursive_mutex> lock(mapMutex_);
-    std::vector<ModelConfig> transferTasks;
-    for (const auto &kv : activeDownloads_) {
-        if (kv.second.networkTransferActive) {
-            transferTasks.push_back(kv.second.config);
+    // No network at all: every configured download type is unsatisfied, pause the
+    // tasks and report the pause with the network-unavailable error as its reason.
+    std::vector<NetworkPause> pausedTasks;
+    {
+        std::lock_guard<std::recursive_mutex> lock(mapMutex_);
+        for (const auto &kv : activeDownloads_) {
+            if (kv.second.networkTransferActive) {
+                pausedTasks.push_back(NetworkPause{kv.second.config, NoNetworkPauseReason(kv.second.config), 0});
+            }
+        }
+        if (pausedTasks.empty()) {
+            MMS_LOGI("No downloading task");
+            return;
+        }
+        for (const auto &task : pausedTasks) {
+            PauseTaskForNetwork(task.config);
         }
     }
-    if (transferTasks.empty()) {
-        MMS_LOGI("No downloading task");
-        return;
-    }
-
-    // No network at all: every configured download type is unsatisfied, pause the tasks.
-    for (const auto &config : transferTasks) {
-        int32_t ret = PauseForNetwork(config);
-        if (ret != static_cast<int32_t>(MMSError::E_OK)) {
-            MMS_LOGW("Network disconnect pause download model failed");
-            // Pause rejected by the backend: no DOWNLOAD_PAUSE callback will be
-            // delivered, so the download slot must be released here. Otherwise
-            // ExecuteNextDownload is blocked forever and the queued task can
-            // never resume after the network recovers.
-            ReleaseActiveDownload(config.modelName);
-        }
-        EnqueueTask(pendingDownloadQueue_, config);
-    }
+    ReportNetworkPauses(pausedTasks);
     ExecuteNextDownload();
 }
 
@@ -274,18 +278,11 @@ void ModelDownloadManager::PauseCellularDownloadIfUnauthorized(const ModelConfig
     MMS_LOGI("Cellular download no auth for current user, pausing: %{public}s", config.modelName.c_str());
     {
         std::lock_guard<std::recursive_mutex> lock(mapMutex_);
-        int32_t pauseRet = PauseForNetwork(config);
-        if (pauseRet != static_cast<int32_t>(MMSError::E_OK)) {
-            MMS_LOGW("Pause cellular download on auth-check failed: %{public}d", pauseRet);
-            // Pause rejected by the backend: release the slot synchronously
-            // since no DOWNLOAD_PAUSE callback will arrive to release it.
-            ReleaseActiveDownload(config.modelName);
-        }
-        EnqueueTask(pendingDownloadQueue_, config);
+        PauseTaskForNetwork(config);
     }
-    ModelDownloadInfo modelInfo(config.modelName, config.downloadPath, config.modelVersionCode,
-        ModelStatus::DOWNLOAD_PAUSED, config.modelEnable, progress);
-    NotifyDownloadCallback(static_cast<int32_t>(MMSError::MANAGE_E_USER_SWITCH_PAUSED), modelInfo);
+    // Reported with mapMutex_ released, see ProcessNetworkConnected.
+    ReportNetworkPauses({ NetworkPause{config, static_cast<int32_t>(MMSError::MANAGE_E_USER_SWITCH_PAUSED),
+        progress} });
     ExecuteNextDownload();
 }
 
@@ -296,39 +293,78 @@ int32_t ModelDownloadManager::PauseForNetwork(const ModelConfig &modelConfig)
     return PauseInternal(modelConfig);
 }
 
-void ModelDownloadManager::HandleNetworkPausedTask(const ModelConfig &config)
+void ModelDownloadManager::PauseTaskForNetwork(const ModelConfig &config)
 {
+    int32_t pauseRet = PauseForNetwork(config);
+    if (pauseRet != static_cast<int32_t>(MMSError::E_OK)) {
+        MMS_LOGW("Pause download for network failed: %{public}d", pauseRet);
+        // Pause rejected by the backend: no DOWNLOAD_PAUSE callback will be
+        // delivered, so the download slot must be released here. Otherwise
+        // ExecuteNextDownload is blocked forever and the queued task can
+        // never resume after the network recovers.
+        ReleaseActiveDownload(config.modelName);
+    }
+    EnqueueTask(pendingDownloadQueue_, config);
+    // The adapter reports the pause it was asked for as well: that report only
+    // confirms this one and is not told to the business a second time.
+    networkPausedModels_.insert(config.modelName);
+}
+
+void ModelDownloadManager::ReportNetworkPauses(const std::vector<NetworkPause> &pauses)
+{
+    // The pause is reported together with its reason; without this the business only
+    // sees a paused download and cannot tell a network loss from its own pause.
+    for (const auto &pause : pauses) {
+        ModelDownloadInfo modelInfo(pause.config.modelName, pause.config.downloadPath,
+            pause.config.modelVersionCode, ModelStatus::DOWNLOAD_PAUSED, pause.config.modelEnable, pause.progress);
+        NotifyDownloadCallback(pause.pauseErr, modelInfo);
+    }
+}
+
+int32_t ModelDownloadManager::HandleNetworkPausedTask(const ModelConfig &config, bool &pausedByService)
+{
+    pausedByService = false;
     if (config.modelName.empty()) {
-        return;
+        return static_cast<int32_t>(MMSError::E_OK);
     }
     std::lock_guard<std::recursive_mutex> lock(mapMutex_);
+    // The service paused this task itself and already told the business.
+    pausedByService = networkPausedModels_.erase(config.modelName) > 0;
     // A business-initiated pause must not be resumed automatically.
     if (userPausedModels_.find(config.modelName) != userPausedModels_.end()) {
-        return;
+        return static_cast<int32_t>(MMSError::E_OK);
     }
-    if (CommonUtils::CheckNetworkState(config.network) == static_cast<int32_t>(MMSError::E_OK)) {
-        return;
+    int32_t networkErr = CommonUtils::CheckNetworkState(config.network);
+    if (networkErr == static_cast<int32_t>(MMSError::E_OK)) {
+        return static_cast<int32_t>(MMSError::E_OK);
     }
     MMS_LOGI("Task paused by network, keep for resume: %{public}s", config.modelName.c_str());
     EnqueueTask(pendingDownloadQueue_, config);
+    return networkErr;
 }
 
 void ModelDownloadManager::ProcessUserSwitched()
 {
-    std::lock_guard<std::recursive_mutex> lock(mapMutex_);
     // Only cellular downloads are affected by user switch (auth is user-level).
-    std::vector<ModelConfig> unauthorizedTasks;
-    for (const auto &kv : activeDownloads_) {
-        const ModelConfig &taskConfig = kv.second.config;
-        if (taskConfig.network == NetworkType::NETWORK_WIFI_AND_CELLULAR && !IsCellularAuthValid(taskConfig)) {
-            unauthorizedTasks.push_back(taskConfig);
+    std::vector<NetworkPause> pausedTasks;
+    {
+        std::lock_guard<std::recursive_mutex> lock(mapMutex_);
+        for (const auto &kv : activeDownloads_) {
+            const ModelConfig &taskConfig = kv.second.config;
+            if (taskConfig.network == NetworkType::NETWORK_WIFI_AND_CELLULAR && !IsCellularAuthValid(taskConfig)) {
+                MMS_LOGI("Cellular download no auth for current user, pausing: %{public}s",
+                    taskConfig.modelName.c_str());
+                pausedTasks.push_back(NetworkPause{taskConfig,
+                    static_cast<int32_t>(MMSError::MANAGE_E_USER_SWITCH_PAUSED), 0});
+            }
         }
+        for (const auto &task : pausedTasks) {
+            PauseTaskForNetwork(task.config);
+        }
+        // Re-evaluate pending queue under new active user and try next download.
+        FlushDownloadAndPendingQueue();
     }
-    for (const ModelConfig &taskConfig : unauthorizedTasks) {
-        PauseCellularDownloadIfUnauthorized(taskConfig, 0);
-    }
-    // Re-evaluate pending queue under new active user and try next download.
-    FlushDownloadAndPendingQueue();
+    ReportNetworkPauses(pausedTasks);
     ExecuteNextDownload();
 }
 
@@ -379,29 +415,47 @@ void ModelDownloadManager::ProcessDownloadOver(int32_t ret, ModelDownloadInfo &m
 {
     ReleaseActiveDownload(modelInfo.GetName());  // Download over
     NotifyDownloadCallback(ret, modelInfo);
+    FinishDownloadReport(modelInfo.GetName());
+}
+
+// Frees the download slot of a finished report and schedules the next task.
+void ModelDownloadManager::FinishDownloadReport(const std::string &modelName)
+{
+    ReleaseActiveDownload(modelName);
     auto task = [](const std::string &) {
         ModelDownloadManager::GetInstance().ExecuteNextDownload();
     };
-    MMSTimer::GetInstance().StartTimer(MakeExecuteNextTimerName(modelInfo.GetName()), SHORT_TIME, task);
+    MMSTimer::GetInstance().StartTimer(MakeExecuteNextTimerName(modelName), SHORT_TIME, task);
+}
+
+void ModelDownloadManager::RestoreStatusAfterCancel(const ModelDownloadInfo &modelInfo)
+{
+    const std::string &modelName = modelInfo.GetName();
+    // Restore Model State: READY while a version is still installed, otherwise back to
+    // not downloaded so a new download can start.
+    ModelConfig installConfig;
+    bool installed = ModelConfigManager::GetInstance().GetInstallModelConfig(modelName, installConfig) ==
+        static_cast<int32_t>(MMSError::E_OK);
+    ModelStatus restoreTo = installed ? ModelStatus::READY : ModelStatus::UNDOWNLOADED;
+    ModelStatus current = ModelStatusManager::GetInstance().GetModelStatus(modelName);
+    int32_t ret = ModelStatusManager::GetInstance().SetModelStatus(modelName, restoreTo);
+    if (ret != static_cast<int32_t>(MMSError::E_OK)) {
+        MMS_LOGW("Cancel success update model status failed");
+    }
+    // Nothing changed (or the restore was rejected): the business is not told.
+    if (ret != static_cast<int32_t>(MMSError::E_OK) || current == restoreTo) {
+        return;
+    }
+    // The report of the task carries what the business is told, as for any other
+    // download status; only the status is the one restored here.
+    ModelDownloadInfo restored = modelInfo;
+    restored.SetStatus(restoreTo);
+    NotifyStatusRestored(static_cast<int32_t>(MMSError::E_OK), restored);
 }
 
 void ModelDownloadManager::ProcessDownloadCancel(const ModelDownloadInfo &modelInfo)
 {
-    ModelStatus defaultStatus = ModelStatus::READY;  // Restore Model State
-    ModelConfig modelConfig;
-    int32_t ret = ModelConfigManager::GetInstance().GetInstallModelConfig(modelInfo.GetName(), modelConfig);
-    if (ret != static_cast<int32_t>(MMSError::E_OK)) {
-        MMS_LOGI("Not find install model info");
-        defaultStatus = ModelStatus::UNDOWNLOADED;
-    }
-    ret = ModelStatusManager::GetInstance().SetModelStatus(modelInfo.GetName(), defaultStatus);
-    if (ret != static_cast<int32_t>(MMSError::E_OK)) {
-        // The status is not restored, but the download slot must still be
-        // released and the scheduler kicked: returning here would stall all
-        // later downloads behind a task that no longer exists.
-        MMS_LOGW("Cancel success update model status failed");
-    }
-    // Cancel no need callback
+    RestoreStatusAfterCancel(modelInfo);
     ReleaseActiveDownload(modelInfo.GetName());  // Download over
     auto task = [](const std::string &) {
         ModelDownloadManager::GetInstance().ExecuteNextDownload();
@@ -557,7 +611,17 @@ void ModelDownloadManager::DownloadCallback(const ModelUpdateCallbackInfo &info)
         info.progress, info.status);
     ModelConfig downloadConfig;
     int32_t ret = FindDownloadConfig(info.pluginName, downloadConfig);
-    MMS_CHECK_LOGE(ret == static_cast<int32_t>(MMSError::E_OK), "OTA downloading model not find in queue");
+    if (ret != static_cast<int32_t>(MMSError::E_OK)) {
+        // The model owns no task any more (e.g. the queues were lost with a service
+        // restart): a report for it is dropped. The cancel result is the exception, it
+        // still settles the model whatever the service knows about the task.
+        if (info.status != ModelUpgradeStatus::DOWNLOAD_CANCEL) {
+            MMS_LOGW("OTA downloading model not find in queue, ignore status %{public}d",
+                static_cast<int32_t>(info.status));
+            return;
+        }
+        MMS_LOGI("Cancel report for model not in queue, keep handling: %{public}s", info.pluginName.c_str());
+    }
 
     ModelDownloadInfo modelInfo(info.pluginName, downloadConfig.downloadPath, info.currentPluginVersion,
         ModelStatus::DOWNLOADING, downloadConfig.modelEnable, info.progress);
@@ -571,14 +635,14 @@ void ModelDownloadManager::DownloadCallback(const ModelUpdateCallbackInfo &info)
         PauseCellularDownloadIfUnauthorized(downloadConfig, info.progress);
         return;
     }
-    if (!DispatchUpgradeStatus(info.status, modelInfo, downloadConfig, ret)) {
+    if (!DispatchUpgradeStatus(info.status, modelInfo, downloadConfig, ret, info.pauseErr)) {
         return;
     }
     ProcessDownloadOver(ret, modelInfo);
 }
 
 bool ModelDownloadManager::DispatchUpgradeStatus(ModelUpgradeStatus status, ModelDownloadInfo &modelInfo,
-    ModelConfig &downloadConfig, int32_t &ret)
+    ModelConfig &downloadConfig, int32_t &ret, int32_t pauseErr)
 {
     switch (status) {
         case ModelUpgradeStatus::DOWNLOADING:
@@ -606,10 +670,9 @@ bool ModelDownloadManager::DispatchUpgradeStatus(ModelUpgradeStatus status, Mode
             ProcessDownloadFail(modelInfo, ret);
             break;
         case ModelUpgradeStatus::DOWNLOAD_PAUSE:
-            ProcessDownloadPause(modelInfo);
-            // The backend may detect the network change before we do; keep the
-            // task so it can be resumed once the network matches again.
-            HandleNetworkPausedTask(downloadConfig);
+            if (!ProcessPauseReport(modelInfo, downloadConfig, ret, pauseErr)) {
+                return false;
+            }
             break;
         case ModelUpgradeStatus::INIT:
         case ModelUpgradeStatus::DOWNLOAD_CANCEL:
@@ -625,6 +688,33 @@ bool ModelDownloadManager::DispatchUpgradeStatus(ModelUpgradeStatus status, Mode
             ProcessUnknownStatus(static_cast<int32_t>(status), ret);
             break;
     }
+    return true;
+}
+
+// A pause the adapter reports: the task is kept for a resume once the network
+// matches again, and the pause is reported with the reason the service found or,
+// when it found none, the network reason the adapter paused for.
+bool ModelDownloadManager::ProcessPauseReport(ModelDownloadInfo &modelInfo, const ModelConfig &downloadConfig,
+    int32_t &ret, int32_t pauseErr)
+{
+    ProcessDownloadPause(modelInfo);
+    bool pausedByService = false;
+    ret = HandleNetworkPausedTask(downloadConfig, pausedByService);
+    if (pausedByService) {
+        // The report confirms the pause the service asked for, which it reported
+        // already: only the download slot is released.
+        FinishDownloadReport(modelInfo.GetName());
+        return false;
+    }
+    // The network may be back already when the report is handled (a short drop),
+    // leaving the service without a cause: then report the reason the engine
+    // paused for, as long as it is a network condition.
+    if (ret != static_cast<int32_t>(MMSError::E_OK) || !IsNetworkError(pauseErr)) {
+        return true;
+    }
+    MMS_LOGI("Pause report carries network reason %{public}d, model: %{public}s", pauseErr,
+        downloadConfig.modelName.c_str());
+    ret = pauseErr;
     return true;
 }
 
@@ -692,6 +782,12 @@ void ModelDownloadManager::RegisterDownloadCallback(const DownloadCallbackFunc &
     downloadCallback_ = callback;
 }
 
+void ModelDownloadManager::RegisterStatusRestoredCallback(const DownloadCallbackFunc &callback)
+{
+    std::lock_guard<std::mutex> lock(cbMutex_);
+    statusRestoredCallback_ = callback;
+}
+
 void ModelDownloadManager::RegisterAuthCheckFunc(const AuthCheckFunc &func)
 {
     std::lock_guard<std::mutex> lock(cbMutex_);
@@ -721,11 +817,28 @@ int32_t ModelDownloadManager::Download(const ModelConfig &modelConfig)
 
 int32_t ModelDownloadManager::NotifyDownloadCallback(int32_t ret, ModelDownloadInfo &modelInfo)
 {
-    std::lock_guard<std::mutex> lock(cbMutex_);
-    if (!downloadCallback_) {
+    return InvokeCallback(DownloadCallbackKind::DOWNLOAD, ret, modelInfo);
+}
+
+int32_t ModelDownloadManager::NotifyStatusRestored(int32_t ret, ModelDownloadInfo &modelInfo)
+{
+    return InvokeCallback(DownloadCallbackKind::STATUS_RESTORED, ret, modelInfo);
+}
+
+// The callback is taken over the lock and run without it: it enters the model file
+// manager, whose lock is held by callers that take cbMutex_ themselves on their way
+// here, so holding cbMutex_ across the call could deadlock the two.
+int32_t ModelDownloadManager::InvokeCallback(DownloadCallbackKind kind, int32_t ret, ModelDownloadInfo &modelInfo)
+{
+    DownloadCallbackFunc callback;
+    {
+        std::lock_guard<std::mutex> lock(cbMutex_);
+        callback = (kind == DownloadCallbackKind::DOWNLOAD) ? downloadCallback_ : statusRestoredCallback_;
+    }
+    if (!callback) {
         return static_cast<int32_t>(MMSError::E_OK);
     }
-    return downloadCallback_(ret, modelInfo);
+    return callback(ret, modelInfo);
 }
 
 void ModelDownloadManager::InstallModel(const ModelConfig &config)
@@ -882,6 +995,10 @@ int32_t ModelDownloadManager::VerifyXmlAndInstallModel(const ModelConfig &newCon
 int32_t ModelDownloadManager::Cancel(const ModelConfig &modelConfig)
 {
     RemovePendingDownload(modelConfig.modelName);
+    {
+        std::lock_guard<std::recursive_mutex> lock(mapMutex_);
+        networkPausedModels_.erase(modelConfig.modelName);
+    }
     if (downloadAdapter_ == nullptr) {
         MMS_LOGE("downloadAdapter_ is null");
         return static_cast<int32_t>(MMSError::E_NULL_POINTER);
@@ -897,6 +1014,29 @@ int32_t ModelDownloadManager::Cancel(const ModelConfig &modelConfig)
         if (!DeleteZipFile(modelConfig)) {
             MMS_LOGW("delete zip failed");
         }
+    }
+    // The engine reports the cancel of a transfer itself, which settles the model in
+    // ProcessDownloadCancel. A paused or failed task is cancelled without any report:
+    // settle it here, otherwise the model would stay where it was for good.
+    ModelStatus status = ModelStatusManager::GetInstance().GetModelStatus(modelConfig.modelName);
+    if (status != ModelStatus::DOWNLOAD_PAUSED && status != ModelStatus::DOWNLOAD_FAILED) {
+        return static_cast<int32_t>(MMSError::E_OK);
+    }
+    ModelDownloadInfo cancelled(modelConfig.modelName, modelConfig.downloadPath, modelConfig.modelVersionCode,
+        status, modelConfig.modelEnable, 0);
+    RestoreStatusAfterCancel(cancelled);
+    // A pause report that has not arrived yet still owns the download slot: free it
+    // so the queue behind the cancelled task is scheduled.
+    bool slotReleased = false;
+    {
+        std::lock_guard<std::recursive_mutex> lock(mapMutex_);
+        slotReleased = activeDownloads_.erase(modelConfig.modelName) > 0;
+    }
+    if (slotReleased) {
+        auto task = [](const std::string &) {
+            ModelDownloadManager::GetInstance().ExecuteNextDownload();
+        };
+        MMSTimer::GetInstance().StartTimer(MakeExecuteNextTimerName(modelConfig.modelName), SHORT_TIME, task);
     }
     return static_cast<int32_t>(MMSError::E_OK);
 }
@@ -930,8 +1070,16 @@ int32_t ModelDownloadManager::Resume(const ModelConfig &modelConfig)
 {
     ModelStatus modelStatus = ModelStatusManager::GetInstance().GetModelStatus(modelConfig.modelName);
     switch (modelStatus) {
+        // Both states restart the network transfer, so an unavailable network is
+        // reported to the caller instead of parking the task in the pending queue.
         case ModelStatus::DOWNLOAD_PAUSED:
-        case ModelStatus::DOWNLOAD_FAILED:
+        case ModelStatus::DOWNLOAD_FAILED: {
+            int32_t networkErr = CommonUtils::CheckNetworkState(modelConfig.network);
+            MMS_CHECK_RETURN_LOGE(networkErr == static_cast<int32_t>(MMSError::E_OK), networkErr,
+                "Network not available for resume, model: %{public}s", modelConfig.modelName.c_str());
+            return Download(modelConfig);
+        }
+        // The package is already on disk: a copy/install retry needs no transfer.
         case ModelStatus::COPY_FAILED:
         case ModelStatus::INSTALL_FAILED:
             return Download(modelConfig);
@@ -1129,11 +1277,7 @@ int32_t ModelDownloadManager::FinalizeHttpsInstall(const ModelConfig &newConfig,
 
 int32_t ModelDownloadManager::EmitHttpsReady(ModelDownloadInfo &modelInfo)
 {
-    std::lock_guard<std::mutex> lock(cbMutex_);
-    if (downloadCallback_ == nullptr) {
-        return static_cast<int32_t>(MMSError::E_OK);
-    }
-    return downloadCallback_(static_cast<int32_t>(MMSError::E_OK), modelInfo);
+    return NotifyDownloadCallback(static_cast<int32_t>(MMSError::E_OK), modelInfo);
 }
 
 void ModelDownloadManager::ScheduleOldMinorCleanup(const std::string &modelDir,
@@ -1227,6 +1371,7 @@ int32_t ModelDownloadManager::LaunchDownloadTask(const ModelConfig &config)
         // outside at any instant; the click path relies on it to tell an
         // active download from a stale status.
         activeDownloads_[config.modelName] = DownloadingTask{config, false};
+        networkPausedModels_.erase(config.modelName);
     }
     // Enter DOWNLOADING before the transfer starts so an early async failure
     // (e.g. open part file / connect error) can legally reach DOWNLOAD_FAILED.

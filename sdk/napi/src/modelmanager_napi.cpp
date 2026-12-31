@@ -485,6 +485,44 @@ napi_value OnModelStatusChange(napi_env env, napi_callback_info info)
     return undefined;
 }
 
+// The positions of the arguments of offModelStatusChange: the model name comes
+// first, the callback second. Either may be absent, which unsubscribes every
+// subscription.
+constexpr size_t MODEL_NAME_ARG_INDEX = 0;
+constexpr size_t CALLBACK_ARG_INDEX = 1;
+
+// Reads the arguments of offModelStatusChange. False when an argument is
+// invalid, which is reported to JS.
+bool ParseOffArguments(napi_env env, size_t argc, napi_value *argv, std::string &modelName, bool &hasModelName,
+    napi_value &callback, bool &hasCallback)
+{
+    constexpr int32_t invalidParam = static_cast<int32_t>(MMSError::E_INVALID_PARAM);
+    if (argc > MODEL_NAME_ARG_INDEX && !Convert2String(env, argv[MODEL_NAME_ARG_INDEX], modelName)) {
+        // The first argument, when present, must be the model name string.
+        ThrowBusinessError(env, ERR_INVALID_PARAM, invalidParam, "check failed: modelName must be a string");
+        return false;
+    }
+    hasModelName = argc > MODEL_NAME_ARG_INDEX;
+    if (!hasModelName) {
+        return true;
+    }
+    if (argc > CALLBACK_ARG_INDEX) {
+        napi_valuetype callbackType = napi_undefined;
+        if (napi_typeof(env, argv[CALLBACK_ARG_INDEX], &callbackType) != napi_ok || callbackType != napi_function) {
+            ThrowBusinessError(env, ERR_INVALID_PARAM, invalidParam, "check failed: callback must be a function");
+            return false;
+        }
+        callback = argv[CALLBACK_ARG_INDEX];
+        hasCallback = true;
+    }
+    if (!IsValidModelName(modelName)) {
+        ThrowBusinessError(env, ERR_INVALID_PARAM, invalidParam,
+            "check failed: modelName must be a non-empty string of at most 256 bytes");
+        return false;
+    }
+    return true;
+}
+
 // offModelStatusChange(modelName?: string, callback?: Callback<ModelStatusInfo>): void
 napi_value OffModelStatusChange(napi_env env, napi_callback_info info)
 {
@@ -499,29 +537,8 @@ napi_value OffModelStatusChange(napi_env env, napi_callback_info info)
     bool hasModelName = false;
     napi_value callback = nullptr;
     bool hasCallback = false;
-    if (argc >= 1 && !Convert2String(env, argv[0], modelName)) {
-        // The first argument, when present, must be the model name string.
-        ThrowBusinessError(env, ERR_INVALID_PARAM, static_cast<int32_t>(MMSError::E_INVALID_PARAM),
-            "check failed: modelName must be a string");
+    if (!ParseOffArguments(env, argc, argv, modelName, hasModelName, callback, hasCallback)) {
         return nullptr;
-    }
-    hasModelName = argc >= 1;
-    if (hasModelName) {
-        if (argc >= 2) {
-            napi_valuetype callbackType = napi_undefined;
-            if (napi_typeof(env, argv[1], &callbackType) != napi_ok || callbackType != napi_function) {
-                ThrowBusinessError(env, ERR_INVALID_PARAM, static_cast<int32_t>(MMSError::E_INVALID_PARAM),
-                    "check failed: callback must be a function");
-                return nullptr;
-            }
-            callback = argv[1];
-            hasCallback = true;
-        }
-        if (!IsValidModelName(modelName)) {
-            ThrowBusinessError(env, ERR_INVALID_PARAM, static_cast<int32_t>(MMSError::E_INVALID_PARAM),
-                "check failed: modelName must be a non-empty string of at most 256 bytes");
-            return nullptr;
-        }
     }
     int32_t ret = NapiSubscriptionManager::GetInstance().Unsubscribe(env, hasModelName ? modelName : "",
         callback, hasCallback);

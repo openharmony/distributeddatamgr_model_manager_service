@@ -373,7 +373,10 @@ ReadyOutcome WaitForReadyToleratingPauses(const sptr<FlowStatusCallback> &callba
             return ReadyOutcome::TIMED_OUT;
         }
         waitIdx = static_cast<size_t>(idx) + 1;
-        if (event.error != E_OK_VALUE) {
+        // A pause forced by a network loss carries the network error code; it is
+        // still a pause, so resume instead of failing fast on the error.
+        bool paused = event.status == ModelStatus::DOWNLOAD_PAUSED;
+        if (event.error != E_OK_VALUE && !paused) {
             printf("[flow test] download failed, error=%d status=%d\n", event.error,
                 static_cast<int>(event.status));
             return ReadyOutcome::FAILED_EVENT;
@@ -381,7 +384,7 @@ ReadyOutcome WaitForReadyToleratingPauses(const sptr<FlowStatusCallback> &callba
         if (event.status == ModelStatus::READY) {
             return ReadyOutcome::READY;
         }
-        if (event.status != ModelStatus::DOWNLOAD_PAUSED) {
+        if (!paused) {
             printf("[flow test] download settled in failure status=%d\n",
                 static_cast<int>(event.status));
             return ReadyOutcome::FAILED_EVENT;
