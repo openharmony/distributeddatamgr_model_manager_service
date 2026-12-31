@@ -49,7 +49,7 @@
 | 同上目录中的清单读写（`local_config_manager.cpp`、`cloud_config_manager.cpp`） | `02` 第 9 节；`03` 第 4、6 节；`04` 第 2.4 节 |
 | `framework/native/model_auth_manager/`：授权 | `01` 第 8 节；`02` 第 2.5、3.5 节；`04` 第 2.9 节 |
 | `framework/native/model_aging_manager/`、`model_telemetry_manager/`：老化、遥测 | `01` 第 9.3、9.4 节；`03` 第 4.3 节 |
-| `framework/native/model_utils/`：版本解析、Preference 封装 | `03` 第 4.1 节（版本号格式）、第 6 节（preference 写入）；文件位置查 `01` 第 11 节 |
+| `framework/native/model_utils/`：版本解析、XML 解析、Preference 封装 | `04` 第 2.10 节；`03` 第 4.1 节（版本号格式）、第 6 节（文件写入） |
 | `framework/common/`：网络状态、公共事件 | `01` 第 5.4 节；`04` 第 2.6 节 |
 | `interfaces/`：客户端接口、IPC 数据结构、扩展接口 | `02` 第 3、4、5 节；`04` 第 2.5 节；`03` 第 12 节 |
 | `client/`：`MMSClient` | `02` 第 5 节 |
