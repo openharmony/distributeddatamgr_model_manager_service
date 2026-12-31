@@ -22,10 +22,17 @@ group("fuzztest") {
   deps = [
     "mmsclientcancel_fuzzer:fuzztest",
     "mmsclientcheckmodelupdate_fuzzer:fuzztest",
+    "mmsclientcleanmodel_fuzzer:fuzztest",
+    "mmsclientdownloadbyauth_fuzzer:fuzztest",
+    "mmsclientdownloadbycaller_fuzzer:fuzztest",
     "mmsclientdownloadmodel_fuzzer:fuzztest",
     "mmsclientgetinstallmodelinfo_fuzzer:fuzztest",
+    "mmsclientgetmodellist_fuzzer:fuzztest",
     "mmsclientpause_fuzzer:fuzztest",
+    "mmsclientregisterstatuscallback_fuzzer:fuzztest",
+    "mmsclientreportmodelusage_fuzzer:fuzztest",
     "mmsclientresume_fuzzer:fuzztest",
+    "mmsclientunregisterstatuscallback_fuzzer:fuzztest",
     "modelinfomarshalling_fuzzer:fuzztest",
   ]
 }
