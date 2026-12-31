@@ -239,7 +239,9 @@ int32_t ModelManagerService::GetInstallInfo(const std::string &modelName, ModelD
 int32_t ModelManagerService::GetModelList(std::vector<ModelDownloadInfo> &modelInfos)
 {
     MMS_CHECK_RETURN_LOGE(isInitialized_, static_cast<int32_t>(MMSError::E_NOT_INIT), "Mms Service not init");
-    MMS_CHECK_RETURN_LOGE(VerifyDownloadPermission(), static_cast<int32_t>(MMSError::E_NO_PERMISSION),
+    // GetModelList 是只读查询，仅校验 AUTH_MODEL_DOWNLOAD（PERMISSION_MMS_AUTH_MODEL），
+    // 不再回退历史 DCAS_OTA_PERMISSION，与 spec BR-1 的查询权限一致
+    MMS_CHECK_RETURN_LOGE(VerifyAuthPermission(), static_cast<int32_t>(MMSError::E_NO_PERMISSION),
         "Check permission failed");
 
     MMS_LOGI("GetModelList");
