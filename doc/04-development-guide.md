@@ -137,7 +137,7 @@
 
 | 要做的事 | 修改位置 | 需要同步检查的地方 |
 |---|---|---|
-| 改版本号的格式或比较规则 | `model_version_utils.cpp` 中的 `ParseModelVersion`、`GetLatestVersion`、`GetLatestVersionForMajor`、`IsSameMajorUpdate` | 调用方在 `model_file_manager.cpp`、`model_download_manager.cpp`、`cloud_config_manager.cpp`；`03` 第 4.1 节中的版本号规则；测试 `lite_adapter/test/host/mms_version_utils_host_test.cpp`、`MmsModelConfigManagerTest` |
+| 改版本号的格式或比较规则 | `model_version_utils.cpp` 中的 `ParseModelVersion`、`GetLatestVersion`、`GetLatestVersionForMajor`、`IsSameMajorUpdate`（目前只有测试调用，没有业务调用方） | 调用方在 `model_file_manager.cpp`、`model_download_manager.cpp`、`cloud_config_manager.cpp`；`03` 第 4.1 节中的版本号规则；测试 `lite_adapter/test/host/mms_version_utils_host_test.cpp`、`MmsModelConfigManagerTest` |
 | 改版本号的字符串形式或安装目录名的形式 | `FormatModelVersion`（如 `v1.2.3`）、`FormatModelVersionDir`（如 `v1_2_0`） | 已安装模型的目录名由后者生成，改动后已有目录会找不到；`02` 第 9 节的清单字段 |
 | 改 Preference 中保存的键或值的类型 | `preference_manager.cpp` | 使用方为 `model_file_manager.cpp`、`model_status_manager.cpp`、`local_config_manager.cpp`、`cloud_config_manager.cpp`；持久化格式属于修改前必须确认的变更（`03` 第 12 节） |
 | 改 Preference 文件所在目录 | `preference_manager.cpp` 中的路径常量 | 已有数据会读不到，需要迁移方案 |
@@ -146,7 +146,7 @@
 
 - 版本号的格式要求见 `03` 第 4.1 节：`v` 或 `V` 加 2 或 3 段十进制数，分隔符为 `.` 或 `_`，不可混用，补丁段可省略。解析结果放在 `ModelVersion` 中，`valid` 为 false 表示输入不合法，调用方要先检查它再做比较。
 - `PreferenceManager` 的写入接口在写入后会调用 `FlushSync`，写入失败会返回错误码；新增写入点时要检查返回值。
-- `preference_manager.cpp` 在构建上被编入 `utils` 目标，但头文件在本目录，修改后重新编译 `mms_utils`。
+- `preference_manager.cpp` 在构建上被编入 `utils` 目录下的 `mms_common` 目标（头文件在本目录），修改后重新编译 `mms_common`。
 - 遥测相关的 Preference 不走 `PreferenceManager`，而是 `framework/native/model_telemetry_manager/` 下各自的 store（`01` 第 9.4 节）。
 
 ## 3. 排查问题

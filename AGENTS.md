@@ -22,7 +22,7 @@
 
 | 目录 | 内容 | 依赖方向 |
 |---|---|---|
-| `interfaces/` | 对外契约：客户端接口（`innerkits/mms_client.h`）、IPC 数据结构、下载适配器和运行时扩展的接口（`adapter/`） | 最底层，不依赖仓内的业务代码（`adapter/` 的构建目标引用 IDL 生成代码和 `utils` 中的 `mms_common`） |
+| `interfaces/` | 对外契约：客户端接口（`innerkits/mms_client.h`）、IPC 数据结构、下载适配器和运行时扩展的接口（`adapter/`） | 最底层，不含服务端和业务逻辑的源文件（`adapter/` 的构建目标引用 IDL 生成代码和 `utils` 中的 `mms_common`） |
 | `common/` | 路径与权限常量（`common.h`）、错误码（`mms_error_code.h`） | 最底层 |
 | `utils/` | 定时器、文件、ZIP、SHA-256、SO 加载、日志宏 | 依赖 `interfaces`、`common` |
 | `framework/` | 业务核心：下载调度、请求编排、状态机、清单、授权、老化、遥测、Preference 封装 | 依赖 `utils` |
@@ -36,7 +36,7 @@
 
 **依赖只能单向**：`services → framework → utils → interfaces/common`。`client/` 和 `sdk/` 不得依赖任何服务端实现。
 
-这是代码层面的分层，构建目标与目录并不一一对应：`framework/common/` 下的源文件和 `framework/native/model_utils/src/preference_manager.cpp` 被编入 `utils` 的构建目标（见 `utils/BUILD.gn`）。
+这是代码层面的分层，构建目标与目录并不一一对应：`framework/common/` 下的源文件和 `framework/native/model_utils/src/preference_manager.cpp` 被编入 `utils` 的构建目标（见 `utils/BUILD.gn`）；`framework/native/` 的其余源文件编入 `services` 的 `mms_service`（见 `services/BUILD.gn`）。`framework/` 下没有自己的构建文件。
 
 仓内没有嵌套的 `AGENTS.md` 或 `CLAUDE.md`，目录级别的指引只有本文件和 `doc/`。
 
@@ -53,11 +53,13 @@
 | `framework/common/`：网络状态、公共事件 | `01` 第 5.4 节；`04` 第 2.6 节 |
 | `interfaces/`：客户端接口、IPC 数据结构、扩展接口 | `02` 第 3、4、5 节；`04` 第 2.5 节；`03` 第 12 节 |
 | `client/`：`MMSClient` | `02` 第 5 节 |
-| `sdk/`：NAPI、ANI、错误码映射 | `02` 第 6、7、8.2、8.3 节；`04` 第 2.8 节 |
+| `sdk/`：NAPI、ANI、错误码映射 | `02` 第 6、7、8.2、8.3 节；`04` 第 2.1 节（新增接口的同步点）、第 2.8 节 |
 | `common/include/mms_error_code.h` | `02` 第 8 节；`04` 第 2.8 节 |
 | `utils/`：定时器、文件、ZIP、SO 加载 | `01` 第 5.6 节；`03` 第 3、6 节 |
 | `etc/`：SA 注册、进程配置 | `01` 第 2 节 |
 | `test/` | `05` |
+
+任务描述或日志中出现槽位、更新方式、老化、授权、适配器等不熟悉的术语时，先查 [`doc/README.md`](doc/README.md) 的「术语」一节，每项都标明了详解所在的章节。
 
 ## 3. 一次请求经过哪些代码
 
@@ -138,16 +140,16 @@ SA 入口         ModelManagerService                        services/src/model_
 
 README 中提到的 `model_manager_service_test`（一次编译全部测试）在本仓库的构建文件中没有定义，使用前先确认所在仓库。
 
-仓库没有配置代码风格检查或静态分析工具，报告中不要写「已通过静态检查」。`services/interface/*.idl` 对应的代理和桩代码由构建时的 `idl_gen_interface`（`services/BUILD.gn`）生成，不在仓库中，不要手写或修改。
+仓库没有配置代码风格检查或静态分析工具，报告中不要写「已通过静态检查」。`services/interface/*.idl` 对应的代理和桩代码由构建时的 `idl_gen_interface`（`services/BUILD.gn`）生成，不在仓库中，不要手写或修改。`sdk/ets/modelManager` 下的 ANI 桥接源文件（`ohos.data.modelManager.ani.cpp` 等）同样由构建时的 `ohos_taihe` 生成，也不要手写或修改。
 
-数据目录是 `/data/service/el1/public/dcas_service/`，服务以 `dcas_service` 用户运行。进程配置以随系统发布的 `etc/init/dcas_service.cfg` 为准；同目录的 `dcas_service.rc` 不参与构建，其中关于运行用户的写法与 `.cfg` 不一致，不要参照。日志过滤：`hilog | grep model_manager_service`；IDL 代理和桩代码的日志标签是 `MMS-IDL`，需要时一并过滤。
+数据目录是 `/data/service/el1/public/dcas_service/`，服务以 `dcas_service` 用户运行。进程配置以随系统发布的 `etc/init/dcas_service.cfg` 为准；同目录的 `dcas_service.rc` 不参与构建，其中关于运行用户的写法与 `.cfg` 不一致，不要参照。日志过滤：`hilog | grep -E 'model_manager_service|MMS-IDL'`（前者是业务代码的标签，后者是 IDL 代理和桩代码的标签）。
 
 测试体系、各改动类型对应的测试 target、设备操作规则见 [`doc/05-testing-and-verification.md`](doc/05-testing-and-verification.md)。
 
 ## 8. 给编码代理的规则
 
 1. **开始修改前**，先读 [`doc/README.md`](doc/README.md) 的「代理使用说明」，按任务类型找到要读的章节，并在回复中说明：任务类型、读了哪些文档、发现了哪些适用的约束。
-2. **不能自行决定的变更**（ABI 契约、已发布的枚举与错误码取值、权限与授权流程、锁协议、第三方依赖、持久化格式）：先说明方案，得到确认后再动手。
+2. **不能自行决定的变更**（ABI 契约、已发布的枚举与错误码取值、权限与授权流程、锁协议、第三方依赖及其许可证、持久化格式）：先说明方案，得到确认后再动手。
 3. **操作设备之前**（删除数据、修改文件属主或权限、结束进程、改动系统分区、修改 SELinux 设置）：先说明目标设备和完整命令，得到确认后再执行。
 4. **完成一项改动**的标准：部件编译通过（改动 `sdk/` 时还包括 SDK 的两个构建目标）；按 `doc/05` 第 5 节补充并运行对应的测试；对照 `doc/03` 第 10 节的自查清单逐项核对。
 5. **最后报告**：改动了哪些文件及目的、做了哪些验证及结果、哪些没有验证及原因。没有执行的验证不要写成已经通过。
