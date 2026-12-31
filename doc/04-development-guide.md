@@ -114,7 +114,7 @@
 
 ### 2.8 新增或修改错误码
 
-1. `common/include/mms_error_code.h`：在所属分层的末尾追加。管理层的 `+55`、`+200`、`+250` 是绝对偏移，普通项追加时不要越过。
+1. `common/include/mms_error_code.h`：在所属分层的末尾追加。管理层的 `+55`、`+200`、`+250` 是固定偏移，普通项追加时不要越过。
 2. `sdk/napi/src/modelmanager_public_error.cpp` 的 `MapMmsErrorToPublic`：补充映射，否则按 37001001 呈现；公共错误码常量定义在 `sdk/napi/include/modelmanager_public_error.h`。
 3. `README.md`、`README_zh.md` 的错误码表同步。
 4. `test/unittest/napi/` 的错误映射用例补充新值。
@@ -139,7 +139,7 @@
 |---|---|
 | 接口返回 `28180484`（`E_NOT_INIT`） | 服务尚未初始化完成或已经停止；稍后重试 |
 | 调用返回 `E_NO_PERMISSION`（28180502） | 调用方 token 是否持有 `02` 第 2.2 节要求的权限；使用历史权限 `DCAS_OTA_PERMISSION` 的调用方是否为 native 进程或系统应用 |
-| 下载调用成功但一直没有进度 | 模型是否因网络不满足或蜂窝未授权被移到 `pendingDownloadQueue_`（日志中有 `Wifi is not connected for` 或 `No network available for task`）；并发槽位是否被其他模型占满 |
+| 下载调用成功但一直没有进度 | 模型是否因网络不满足或蜂窝未授权被移到 `pendingDownloadQueue_`（日志中有 `Wifi is not connected for` 或 `No network available for task`）；并发槽位是否被其余模型占满 |
 | 下载立即失败，日志有 `downloadAdapter_ is null` | `libmms_download_adapter.z.so` 不存在或缺少工厂符号；SA 启动日志中有加载告警 |
 | 下载同步返回 `E_NO_DISK_SPACE`（28180495） | 下载路径所在分区剩余空间；预检公式见 `02` 第 8.4 节 |
 | 业务收不到状态回调 | 该模型下是否登记了当前进程的回调（日志 `OnModelStatusChanged notify PID=`）；没有订阅者时服务只打告警；是否在拿到终态后才注册 |

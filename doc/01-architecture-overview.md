@@ -46,7 +46,7 @@
 │  framework/common/        网络状态、公共事件（网络变化、用户切换）订阅                 │
 │  utils/                   文件、ZIP、SHA-256、定时器、SO 加载、RDB、日志               │
 └───────────────┬──────────────────────────────────────────┬───────────────────────┘
-                │ dlopen（服务启动时）                        │ dlopen（首次运行时请求时，懒加载）
+                │ dlopen（服务启动时）                        │ dlopen（有运行时请求到来时才加载）
                 ▼                                           ▼
    libmms_download_adapter.z.so                  libmms_runtime_extend.z.so
    IModelDownloadAdapter（独立仓）                IModelRuntimeExtend（独立部件，不在本仓）
@@ -102,7 +102,7 @@
 | SO | 加载时机 | 工厂符号 | 接口 |
 |---|---|---|---|
 | `libmms_download_adapter.z.so` | SA `Init()`；找不到 SO 或符号只打告警，服务照常启动，但所有下载都会失败 | `CreateModelDownloadAdapter` / `DestroyModelDownloadAdapter` | `IModelDownloadAdapter` |
-| `libmms_runtime_extend.z.so` | 首次 `LoadModel` / 编译请求时懒加载，只尝试加载一次 | `CreateModelRuntimeAdapter` / `DestroyModelRuntimeAdapter` | `IModelRuntimeExtend` |
+| `libmms_runtime_extend.z.so` | 收到 `LoadModel` 或编译请求时才加载，只尝试加载一次 | `CreateModelRuntimeAdapter` / `DestroyModelRuntimeAdapter` | `IModelRuntimeExtend` |
 
 卸载时不调用 `dlclose`，只把句柄置空（`MmsExtendLoader::UnloadSo`）：扩展的单例比 SO 的卸载活得久，`dlclose` 会让迟到的回调跳到已卸载的代码上。
 
@@ -178,7 +178,7 @@ UnloadModel(modelName) → runtimeExtend->UnloadModelInstance
 | `TakeNextRunnableTask(config&)` | 达到并发上限或队列为空时返回 false。队头任务网络不满足或蜂窝未授权时，移到 `pendingDownloadQueue_` 并继续看下一个 |
 | `LaunchDownloadTask(config)` | 占槽、清除网络暂停标记、状态置 `DOWNLOADING`，然后调用 `ExecuteDownloadModel` |
 | `ExecuteDownloadModel` | 按当前状态分派：`COPYING` / `INSTALLING` 时丢弃本次请求；`COPY_FAILED` 时起定时器重试拷贝；`INSTALL_FAILED` 时起定时器重试安装；否则做启动阶段的网络门控后调用 `downloadAdapter_->Download` |
-| `HandleLaunchFailure` | 适配器拒绝：按 `DOWNLOAD_FAILED` 走结束流程。其他失败：释放槽位，任务转入 pending，状态置 `UNDOWNLOADED` |
+| `HandleLaunchFailure` | 适配器拒绝：按 `DOWNLOAD_FAILED` 走结束流程。其余失败：释放槽位，任务转入 pending，状态置 `UNDOWNLOADED` |
 | `ProcessDownloadOver` | 终态的统一出口：释放槽位 → 通知业务 → 起 1 毫秒定时器调度下一个任务 |
 
 ### 5.3 槽位生命周期
@@ -233,7 +233,7 @@ UnloadModel(modelName) → runtimeExtend->UnloadModelInstance
 | `COPY_FAILED` / `INSTALL_FAILED` | 删除本次下载的模型包和暂存记录，恢复状态 | 同上 |
 | `WAITING_AUTH` | 拒绝，返回 `MANAGE_E_MODEL_INVALID_STATUS`。代码中有这个分支，但服务端不会把模型置为 `WAITING_AUTH`，实际不可达；等待授权的下载通过提交拒绝授权来取消 | 无 |
 | `INSTALLING` / `COPYING` / `COMPILING` / `DELETING` / `UNKNOWN` | 拒绝，返回 `MANAGE_E_MODEL_INVALID_STATUS` | 无 |
-| 其他（`READY`、`UNDOWNLOADED`、`NEED_UPDATE` 等） | 不做任何事，返回 `E_OK` | 无 |
+| 其余状态（`READY`、`UNDOWNLOADED`、`NEED_UPDATE` 等） | 不做任何事，返回 `E_OK` | 无 |
 
 恢复出的 `READY` 只表示已安装版本可用，不触发「安装完成」的处理（不重新落盘、不记遥测）。这条通知走独立的 `statusRestoredCallback_`。
 
@@ -341,13 +341,13 @@ master 上还有一个启动时检测全部 PLUGIN 模型更新的定时器 `Che
 
 | 持久化状态 | 启动后 | 原因 |
 |---|---|---|
-| 无记录或 `UNKNOWN` | ROM 预装模型 → `READY`；其他 → `UNDOWNLOADED` | 首次启动 |
+| 无记录或 `UNKNOWN` | ROM 预装模型 → `READY`；其余 → `UNDOWNLOADED` | 初次启动 |
 | `DOWNLOADING` | `DOWNLOAD_FAILED` | 下载因服务重启而中断，可由 SDK 或业务重新发起 |
 | `COPYING` | `COPY_FAILED` | 拷贝中断 |
 | `INSTALLING` | `INSTALL_FAILED` | 安装中断 |
 | `COMPILING` | 先置 `COMPILE_FAILED`，并记入 `convergedCompileModels_`；随后 `Init` 中的 `SubmitRetriggerCompile` 对能解析出编译配置的模型立即改回 `COMPILING` 并异步重编译 | 编译中断。重编译仍失败时按 `INSTALL_FAILED` + `MANAGE_E_MODEL_COMPILE_FAILED` 通知已注册回调的业务，未注册的在注册时补发 |
 | `DELETING` | `DELETE_FAILED` | 清理过程中服务退出，可再次 `CleanModel` |
-| 其他 | 原样恢复 | — |
+| 其余状态 | 原样恢复 | — |
 
 状态持久化在偏好文件 `dcasModelStatus`（`/data/service/el1/public/dcas_service/preference_xml/`），键名就是模型名，值是状态枚举的整数。写入后立即 `FlushSync`。
 
@@ -409,7 +409,7 @@ ModelConfigManager（门面）
 - 弹窗拉起成功后，业务先收到一次错误码为 `E_OK`、状态为 `UNKNOWN` 的回调，随后收到 `MANAGE_E_WAITING_AUTH`。
 - 弹窗异常断开时（`OnAbilityDisconnectDone`），延迟 1 毫秒后清理请求，恢复授权前的状态，并按用户拒绝通知业务。
 - 结果回调与断开清理互斥：先到的一方清理请求，后到的直接返回。
-- 只有 `IsMmsDialogHap()` 为真（调用方是 HAP 且 bundleName 等于 `com.huawei.dcas.authdialog`）时，`NotifyAuthResult` 才被接受；结果只接受 `AUTHORIZED` 和 `DENIED`，传入 `AUTHORIZED_WLAN` 返回 `E_INVALID_PARAM`。
+- 只有 `IsMmsDialogHap()` 为真（调用方是 HAP 且 bundleName 等于 `common.h` 中常量 `MMS_AUTH_DIALOG_BUNDLE` 的取值）时，`NotifyAuthResult` 才被接受；结果只接受 `AUTHORIZED` 和 `DENIED`，传入 `AUTHORIZED_WLAN` 返回 `E_INVALID_PARAM`。
 - 请求键中的用户 ID 取自调用方 token 的 `userID`，不是当前活动用户。
 
 辅助入口 `DownloadByCaller(info, callerPid, callerTokenId)`：由另一个系统服务代应用发起下载，用于把授权弹窗定位到发起方窗口。服务端只校验调用方权限，不核对传入的 `callerPid` / `callerTokenId`。
@@ -422,26 +422,26 @@ ModelConfigManager（门面）
 |---|---|---|
 | 1. 校验 | 模型名为空或超过 256 字节 → 拒绝；模型不在配置中或为 ROM 预装 → 拒绝 | `E_INVALID_PARAM`、`MANAGE_E_MODEL_TYPE_NOT_FOUND` |
 | 2. 状态判定 | 不可清理的状态：`UNKNOWN`、`UNDOWNLOADED`、`DOWNLOADING`、`DOWNLOAD_FAILED`、`DOWNLOAD_PAUSED`、`COPYING`、`INSTALLING`、`WAITING_AUTH`、`COMPILING`；其余状态允许（!80：由「可清理状态白名单」改为「不可清理状态黑名单」，master 上的白名单包含 `DELETING`） | `E_INVALID_STATE` |
-| 3. 解析安装目录 | HTTPS 模型用 `v<主>_<次>_<补丁>` 子目录，其他用 `GetInstallModelDir` | `MANAGE_E_MODEL_TYPE_NOT_FOUND` |
-| 4. 目录加锁 | 对安装目录内的 `.lock` 文件加排他锁（`LOCK_EX`，非阻塞）；目录不存在时跳过 | `E_MODEL_IN_USE`（锁被占用）、`E_FAULT` |
+| 3. 解析安装目录 | HTTPS 模型用 `v<主>_<次>_<补丁>` 子目录，非 HTTPS 模型用 `GetInstallModelDir` | `MANAGE_E_MODEL_TYPE_NOT_FOUND` |
+| 4. 目录加锁 | 对安装目录内的 `.lock` 文件加独占锁（`LOCK_EX`，非阻塞）；目录不存在时跳过 | `E_MODEL_IN_USE`（锁被占用）、`E_FAULT` |
 | 5. 删除文件 | 状态置 `DELETING`（失败只返回 `E_FAULT`，不改状态）；统计目录大小后递归删除；记录删除遥测；PLUGIN 模型额外删除整个模型根目录 `models/<模型名>/` | `E_FAULT`，状态置 `DELETE_FAILED`（删除目录失败时） |
 | 6. 删除安装记录 | 从 `model_ota_config.json` 中移除条目 | `E_FAULT`，状态置 `DELETE_FAILED` |
 | 7. 清理缓存 | 删除安装大小记录和 `mms_install_version_<模型名>` | 只打告警 |
 | 8. 收敛状态 | 置 `UNDOWNLOADED` | `E_FAULT`，状态置 `DELETE_FAILED` |
 
-持锁范围（!80）：第 1 ~ 4 步在一个短的 `mutex_` 临界区内完成；第 5 ~ 8 步（磁盘 I/O）不持有 `mutex_`，并发安全由目录排他锁和 `DELETING` 状态门禁保证。master 上整个流程持有 `mutex_`。
+持锁范围（!80）：第 1 ~ 4 步在一个短的 `mutex_` 临界区内完成；第 5 ~ 8 步（磁盘 I/O）不持有 `mutex_`，并发安全由目录独占锁和 `DELETING` 状态门禁保证。master 上整个流程持有 `mutex_`。
 
-`DELETING` 状态对其他操作的影响：!80 在 `CheckModelInfoAndState` 中把 `DELETING` 与 `INSTALLING` / `COPYING` / `COMPILING` 同样视为「不允许操作」；master 上没有这一条。`HasActiveDeployment` 把 `DELETING` 视为活跃状态，清理期间 SA 不会空闲卸载。
+`DELETING` 状态对其余操作的影响：!80 在 `CheckModelInfoAndState` 中把 `DELETING` 与 `INSTALLING` / `COPYING` / `COMPILING` 同样视为「不允许操作」；master 上没有这一条。`HasActiveDeployment` 把 `DELETING` 视为活跃状态，清理期间 SA 不会空闲卸载。
 
 ### 9.2 模型目录锁协议
 
 `interfaces/innerkits/model_dir_lock_protocol.h` 定义了 `.lock` 文件名和权限（0644），这是本仓与运行时扩展之间的约定：
 
-- 清理方（老化扫描、`CleanModel`）在模型安装目录内对 `.lock` 加排他锁。
+- 清理方（老化扫描、`CleanModel`）在模型安装目录内对 `.lock` 加独占锁。
 - 约定运行时扩展在模型加载或运行期间持有同一文件的共享锁，卸载时释放。
 - `.lock` 文件在安装落盘、编译收尾和服务启动时创建（`O_CREAT | O_EXCL`，已存在视为成功）。
 
-仓内只有 `ModelLockGuard::TryLock`（排他）被业务代码调用；`TryLockShared` 只有定义和单测。因此「正在运行的模型不能被删除」这一保证依赖运行时扩展遵守约定。
+仓内只有 `ModelLockGuard::TryLock`（独占）被业务代码调用；`TryLockShared` 只有定义和单测。因此「正在运行的模型不能被删除」这一保证依赖运行时扩展遵守约定。
 
 ### 9.3 老化扫描（`ModelAgingManager`）
 
@@ -453,7 +453,7 @@ ModelConfigManager（门面）
 | 频率 | 距上次扫描不足 24 小时则跳过；时钟回拨时跳过 |
 | 候选模型 | `isSystemBasic` 的模型不老化；`agingDays` 为 0 且配置正确时不老化；`agingDays` 配置错误时按 90 天处理 |
 | 过期判定 | 没有使用记录的模型不删除；距最近使用时间超过 `agingDays` 天才删除 |
-| 删除 | 安装目录不存在则跳过；目录排他锁拿不到则跳过，下次再试；安装路径以 `/<模型名>` 结尾时删除整个模型根目录，否则只删版本目录；删除后清除安装记录、状态和安装大小 |
+| 删除 | 安装目录不存在则跳过；目录独占锁拿不到则跳过，下次再试；安装路径以 `/<模型名>` 结尾时删除整个模型根目录，否则只删版本目录；删除后清除安装记录、状态和安装大小 |
 | 记录时间 | 扫描结束后记录时间，保存在偏好文件 `mmsModelLastUsed` 的 `__META_LAST_AGING_SCAN_TS__` |
 
 ### 9.4 遥测
@@ -498,7 +498,7 @@ ModelConfigManager（门面）
 
 轻量侧的 IPC 消息码定义在 `lite_adapter/ipc/mms_ipc_code.h`，服务名为 `dcas_model_manager`，命令字从 1 开始依次为：检查更新、注册状态回调、注销状态回调、查询安装信息、下载、暂停、恢复、取消，以及服务端到客户端的状态推送（命令字 9）。请求数据用 `ipc_single` 的 `IpcIo` 手工编排，`ModelDownloadInfo` 的字段顺序为：状态（int32）、模型名、路径、版本号（三个字符串）、是否启用（bool）、进度（uint8）、模型大小（uint64）、扩展参数（字符串），读写两侧顺序一致。
 
-## 11. 关键文件地图
+## 11. 关键文件索引
 
 | 文件 | 职责 |
 |---|---|

@@ -247,7 +247,7 @@ async function updateFlow(): Promise<void> {
 ./build.sh --product-name wukong100 -ccache --build-target model_manager_service_test
 ```
 
-> **说明**：`wukong100` 是本仓默认使用的 OpenHarmony 标准系统产品名，并非强制只能在该产品上编译。在其他标准系统产品（如 `rk3568`）上编译时，将 `--product-name` 替换为对应产品名即可。
+> **说明**：`wukong100` 是本仓默认使用的 OpenHarmony 标准系统产品名，并非强制只能在该产品上编译。在另外的标准系统产品（如 `rk3568`）上编译时，将 `--product-name` 替换为对应产品名即可。
 
 具体下载适配实现由独立部件 `model_download_adapter` 提供，产出运行时加载的 `libmms_download_adapter.z.so`：
 

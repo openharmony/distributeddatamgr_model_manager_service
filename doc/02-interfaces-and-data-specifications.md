@@ -120,7 +120,7 @@ ArkTS 侧（NAPI 与 ANI 相同）的前置检查顺序：设备类型（`phone`
 | 接口 | 允许的状态 | 行为 | 不允许时返回 |
 |---|---|---|---|
 | `Download(info)` | `UNDOWNLOADED`、`READY`、`NEED_UPDATE`、`COMPILE_FAILED`、`DELETE_FAILED` 发起新下载；`DOWNLOAD_FAILED`、`DOWNLOAD_PAUSED`、`COPY_FAILED`、`INSTALL_FAILED` 转为续传；`WAITING_AUTH` 也走续传分支，但会被下载管理器以 `E_INVALID_STATE` 拒绝（服务端不会把模型置为该状态） | 网络检查（仅非 HTTPS 模型，不满足时同步返回网络错误码）→ 版本检测 → 路径解析 → 磁盘空间预检 → 授权检查 → 入队。下载管理器中存在该模型的在途任务时直接返回 `E_OK`；状态为 `DOWNLOADING` 但没有在途任务时修复为 `DOWNLOAD_FAILED` 并按续传处理 | `E_MODEL_NOT_SUPPORT`（HTTPS 模型未启用且主版本为 0）、`MANAGE_E_MODEL_NO_NEW_VERSION`、`E_NO_DISK_SPACE`、授权相关错误码 |
-| `Pause(info)` | 只有 `DOWNLOADING` | 记录为业务暂停，调用适配器暂停；之后由适配器上报暂停，服务以 `E_OK` 通知业务 | 其他状态直接返回 `E_OK`，不调用适配器 |
+| `Pause(info)` | 只有 `DOWNLOADING` | 记录为业务暂停，调用适配器暂停；之后由适配器上报暂停，服务以 `E_OK` 通知业务 | 其余状态直接返回 `E_OK`，不调用适配器 |
 | `Resume(info)` | `DOWNLOAD_PAUSED`、`DOWNLOAD_FAILED`、`COPY_FAILED`、`INSTALL_FAILED` | 前两种先检查网络，不满足时直接返回网络错误码（不再静默入队）；后两种包已在磁盘，直接续装。续传保留已下载内容 | `READY`、`UNDOWNLOADED`、`DOWNLOADING` → `E_INVALID_STATE`；其余状态由下载管理器返回 `E_INVALID_STATE` |
 | `Cancel(info)` | 见 `01` 第 5.5 节 | — | `MANAGE_E_MODEL_INVALID_STATUS` |
 
@@ -129,7 +129,7 @@ ArkTS 侧（NAPI 与 ANI 相同）的前置检查顺序：设备类型（`phone`
 | 同步返回 | 含义 | 后续 |
 |---|---|---|
 | `E_OK` | 已入队开始下载、已在下载中，或需要用户授权（弹窗已拉起）。等待授权时，服务在返回前已回调业务 `MANAGE_E_WAITING_AUTH`（ArkTS 37004001），用户选择后回调 `MANAGE_USER_AGREE` 或 `MANAGE_E_USER_DENIED` | 进度和结果经回调通知 |
-| 其他错误码 | 前置检查失败 | 没有后续回调 |
+| 其余错误码 | 前置检查失败 | 没有后续回调 |
 
 ### 2.5 `DownloadByAuth(info, authResult)`
 
@@ -158,7 +158,7 @@ ArkTS 侧（NAPI 与 ANI 相同）的前置检查顺序：设备类型（`phone`
 |---|---|
 | 存储 | 按模型名、再按调用方 PID 保存回调对象；同一模型同一 PID 重复注册时覆盖。模型名为空或回调为空 → `E_INVALID_PARAM` |
 | 分发 | 管理器的状态通知经 `MMSTimer`（任务名 `ModelStatusChange`，延迟 1 毫秒）投递过来，因此回调实际运行在定时器线程上：收到 `OnModelStatusChanged` 后，在该线程上**同步**逐个调用该模型下所有 PID 的回调；没有订阅者时只打告警 |
-| 客户端死亡 | 每个 PID 只登记一个死亡通知对象，挂在该 PID **首次**注册时传入的回调对象上；客户端死亡后清除该 PID 的全部回调 |
+| 客户端死亡 | 每个 PID 只登记一个死亡通知对象，挂在该 PID **第一次**注册时传入的回调对象上；客户端死亡后清除该 PID 的全部回调 |
 | 注销 | `UnregisterStatusCallback` 只移除当前 PID 在该模型下的回调，不移除死亡通知对象 |
 
 ## 3. 数据结构
@@ -170,7 +170,7 @@ ArkTS 侧（NAPI 与 ANI 相同）的前置检查顺序：设备类型（`phone`
 | `name` | `std::string` | 入 / 出 | 模型名，全链路唯一标识，非空；客户端限制不超过 256 字节 |
 | `path` | `std::string` | 出 | 已安装模型路径；未安装为空 |
 | `version` | `std::string` | 入 / 出 | `v<major>.<minor>.<patch>`；从未安装为 `v0.0.0` |
-| `status` | `ModelStatus` | 出 | 取值 0 ~ 13 或 30、31，其他值拒绝反序列化 |
+| `status` | `ModelStatus` | 出 | 取值 0 ~ 13 或 30、31，超出范围的值拒绝反序列化 |
 | `isEnabled` | `bool` | 出 | 对应清单的 `modelEnable` |
 | `progress` | `uint8_t` | 出 | 0 ~ 100 |
 | `modelSize` | `uint64_t` | 出 | 模型包字节数 |
@@ -252,12 +252,12 @@ ABI 约束（修改必须与适配器仓同步）：
 ### 4.2 `IModelRuntimeExtend`（运行时扩展）
 
 `LoadModelInstance`、`RunModelInstance`、`RunModelInstanceWithFd`、`UnloadModelInstance`、
-`DestroyAllInstances`、`CompileModel`。SO 名 `libmms_runtime_extend.z.so`，首次运行时请求时懒加载，只尝试加载一次。
+`DestroyAllInstances`、`CompileModel`。SO 名 `libmms_runtime_extend.z.so`，收到运行时请求时才加载，只尝试加载一次。
 
 | 约定 | 内容 |
 |---|---|
-| `CompileModel` 返回 | `E_OK` 且 `outputPath` 非空表示编译成功；`E_OK` 且 `outputPath` 为空表示环境不支持编译；其他返回值表示失败 |
-| 目录共享锁 | 模型加载或运行期间，扩展必须在 `<modelPath>/.lock` 上持有共享锁（`LOCK_SH`），卸载时释放；清理方对同一文件加排他锁。锁文件名 `.lock`、权限 0644 定义在 `interfaces/innerkits/model_dir_lock_protocol.h` |
+| `CompileModel` 返回 | `E_OK` 且 `outputPath` 非空表示编译成功；`E_OK` 且 `outputPath` 为空表示环境不支持编译；其余返回值表示失败 |
+| 目录共享锁 | 模型加载或运行期间，扩展必须在 `<modelPath>/.lock` 上持有共享锁（`LOCK_SH`），卸载时释放；清理方对同一文件加独占锁。锁文件名 `.lock`、权限 0644 定义在 `interfaces/innerkits/model_dir_lock_protocol.h` |
 
 ### 4.3 `ModelUpgradeStatus` 到 `ModelStatus` 的映射
 
@@ -267,7 +267,7 @@ ABI 约束（修改必须与适配器仓同步）：
 |---|---|---|---|
 | `DOWNLOADING` | `DOWNLOADING` | 透传 | 否 |
 | `PACKAGE_TRANSING` | `COPYING` | 透传 | 否 |
-| `DOWNLOAD_SUCCESS` | `CLOUD_ROM` 置 `INSTALLING`，其他保持 | `E_OK` | 否；随后进入拷贝或安装 |
+| `DOWNLOAD_SUCCESS` | `CLOUD_ROM` 置 `INSTALLING`，其余保持不变 | `E_OK` | 否；随后进入拷贝或安装 |
 | `PACKAGE_TRANS_SUCCESS` | `INSTALLING` | `E_OK` | 否 |
 | `INSTALLING` | `INSTALLING` | 透传 | 否 |
 | `INSTALL_SUCCESS` | `READY` | 透传 | 是 |
@@ -277,7 +277,7 @@ ABI 约束（修改必须与适配器仓同步）：
 | `DOWNLOAD_PAUSE` | `DOWNLOAD_PAUSED` | 见 `01` 第 5.4 节的只回调一次规则 | 服务已通知过时释放 |
 | `DOWNLOAD_CANCEL`、`INIT` | 恢复为取消前的状态：已安装为 `READY`，否则 `UNDOWNLOADED` | 状态有变化时为 `E_OK` | 是 |
 | `NO_UPDATE` | 不改 | 不通知 | 是 |
-| 其他值 | `DOWNLOADING` | `MANAGE_E_MODEL_DOWNLOAD_FAILED` | 是 |
+| 其余取值 | `DOWNLOADING` | `MANAGE_E_MODEL_DOWNLOAD_FAILED` | 是 |
 
 模型已不在槽位和队列中时：只有 `DOWNLOAD_CANCEL` 继续处理，其余回调直接忽略。
 
@@ -310,7 +310,7 @@ ABI 约束（修改必须与适配器仓同步）：
 | `Resume(info)` | 同上 | 同上 | 标记为可自动恢复，清除授权下载标志（之后按普通 `Download` 恢复） |
 | `ReportModelUsage(name)` | 名称为空或超过 256 字节 → `E_INVALID_PARAM` | — | 无 |
 
-`MAX_MODEL_NAME_LENGTH = 256`、`DEFAULT_UNLOAD_TIME = 10`、`MAX_UNLOAD_TIME = 30` 定义在 `interfaces/innerkits/mms_client.h`。其中两个卸载时间常量在仓内没有其他引用，服务端实际使用的是 `mms_ffrt.cpp` 中自己的 30 秒常量。
+`MAX_MODEL_NAME_LENGTH = 256`、`DEFAULT_UNLOAD_TIME = 10`、`MAX_UNLOAD_TIME = 30` 定义在 `interfaces/innerkits/mms_client.h`。其中两个卸载时间常量在仓内除此之外没有引用，服务端实际使用的是 `mms_ffrt.cpp` 中自己的 30 秒常量。
 
 ### 5.1 客户端的自动恢复
 
@@ -371,7 +371,7 @@ ABI 约束（修改必须与适配器仓同步）：
 | 登记顺序 | 先创建线程安全函数和引用并记录，再向服务注册；注册失败时撤销记录、删除引用 |
 | 服务侧注册 | 该模型的第一个订阅者触发 `MMSClient::RegisterStatusCallback`；失败时移除订阅者并抛出错误 |
 | 取消订阅 | 不指定模型名时移除当前环境下全部订阅；指定模型名但不指定回调时移除该模型的全部订阅 |
-| 未订阅过的模型 | 取消订阅时先用 `GetInstallInfo` 判断模型是否存在：返回「未安装」视为成功，其他错误码经映射后抛出 |
+| 未订阅过的模型 | 取消订阅时先用 `GetInstallInfo` 判断模型是否存在：返回「未安装」视为成功，其余错误码经映射后抛出 |
 | 回调线程 | 服务回调 → 线程安全函数（非阻塞）→ JS 线程中调用业务回调 |
 
 状态回调对象 `ModelStatusInfo` 的字段：`modelName`、`modelVersion`、`modelPath`、`modelSize`、`modelId`、`extParam`、`status`、`progress`、`isEnabled`，以及 `errorCode`（仅在服务给出的错误码大于 0 时存在，值为映射后的公共错误码）。
@@ -456,7 +456,7 @@ IDL 为 `ohos.data.modelManager.taihe`，实现在 `ohos.data.modelManager.impl.
 规则：
 
 - 新增错误码在所属分层的**末尾追加**，不得插入或复用已删除的取值。
-- 管理层存在用绝对偏移定义的项（`+55`、`+200`、`+250`），追加普通项时不得越过这些偏移。
+- 管理层存在用固定偏移定义的项（`+55`、`+200`、`+250`），追加普通项时不得越过这些偏移。
 - `MANAGE_E_MODEL_COMPILE_FAILED == 0x01AE3037` 由 `static_assert` 固定。
 
 ### 8.2 ArkTS 公共错误码（`sdk/napi/include/modelmanager_public_error.h`）
@@ -574,4 +574,4 @@ IDL 为 `ohos.data.modelManager.taihe`，实现在 `ohos.data.modelManager.impl.
 | 失败重试 | 传输失败即 `DOWNLOAD_FAILED`，服务端不自动重试；SDK 在网络恢复或服务重启后可自动重新发起，业务也可显式 `Resume` |
 | 并发 | 编译期常量 `MMS_MAX_CONCURRENT_DOWNLOADS`，代码默认值为 **1**，只能通过编译宏覆盖，不支持运行时配置 |
 | 云端服务器 | 仅支持单一 `serverBaseUrl` |
-| 删除保护 | 清理和老化对安装目录加排他锁；运行中模型的共享锁由仓外的运行时扩展负责 |
+| 删除保护 | 清理和老化对安装目录加独占锁；运行中模型的共享锁由仓外的运行时扩展负责 |

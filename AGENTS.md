@@ -22,7 +22,7 @@
 
 | 目录 | 内容 | 依赖方向 |
 |---|---|---|
-| `interfaces/` | 对外契约：客户端接口（`innerkits/mms_client.h`）、IPC 数据结构、下载适配器和运行时扩展的接口（`adapter/`） | 最底层，不依赖其他目录 |
+| `interfaces/` | 对外契约：客户端接口（`innerkits/mms_client.h`）、IPC 数据结构、下载适配器和运行时扩展的接口（`adapter/`） | 最底层，不依赖仓内任何目录 |
 | `common/` | 路径与权限常量（`common.h`）、错误码（`mms_error_code.h`） | 最底层 |
 | `utils/` | 定时器、文件、ZIP、SHA-256、SO 加载、Preference、日志宏 | 依赖 `interfaces`、`common` |
 | `framework/` | 业务核心：下载调度、请求编排、状态机、清单、授权、老化、遥测 | 依赖 `utils` |
@@ -68,7 +68,7 @@ SA 入口         ModelManagerService                        services/src/model_
 | 写模型状态只能走迁移表 | `ModelStatusManager::SetModelStatus` 先查 `BuildValidTransitions`。新增状态必须同时补上出口迁移和启动时的收敛规则 |
 | 适配器回调可能迟到、来自任意线程 | 处理前先确认任务仍在槽位或队列中；每条退出路径都要释放槽位 |
 | 客户端与服务端可能版本不一致 | `ModelDownloadInfo` 的序列化顺序、IDL 的接口顺序、`ModelStatus` 和错误码的已有取值只能追加，不能修改或插入 |
-| 模型目录锁是与运行时扩展的约定 | 清理方对安装目录内的 `.lock` 加排他锁；运行中的模型靠运行时扩展持有共享锁保护，本仓库不获取共享锁 |
+| 模型目录锁是与运行时扩展的约定 | 清理方对安装目录内的 `.lock` 加独占锁；运行中的模型靠运行时扩展持有共享锁保护，本仓库不获取共享锁 |
 | 仓内代码不使用异常 | 没有 `try` / `catch`；可能抛异常的标准库调用要用带 `std::error_code` 的重载 |
 
 ## 5. 权限与安全
@@ -95,7 +95,7 @@ SA 入口         ModelManagerService                        services/src/model_
 - 启动时清理残留目录的逻辑在 ROM 清单为空时会删除 `models/` 下的全部目录（`doc/03` 第 4.3 节）。
 - `ModelFileManager` 头文件中声明的 `IsValidModelVersion` 没有实现。
 - ZIP 解压没有总大小和条目数量上限。
-- 其他限制见 [`doc/04-development-guide.md`](doc/04-development-guide.md) 第 6 节。
+- 更多限制见 [`doc/04-development-guide.md`](doc/04-development-guide.md) 第 6 节。
 
 ## 7. 构建、部署与测试
 

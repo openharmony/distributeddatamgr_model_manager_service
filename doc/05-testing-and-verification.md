@@ -83,14 +83,14 @@
 ./build.sh --product-name <产品名> --build-target ModelDownloadManagerMockTest
 ```
 
-`<产品名>` 替换为实际产品（仓内验证使用 `wukong100`，其他标准系统产品亦可）。README 中还提到 `model_manager_service_test`（一次编译全部测试）和 `model_download_adapter`（下载适配器部件），这两个 target 不在本仓库的构建文件中定义，使用前先确认所在仓库。
+`<产品名>` 替换为实际产品（仓内验证使用 `wukong100`，另外的标准系统产品亦可）。README 中还提到 `model_manager_service_test`（一次编译全部测试）和 `model_download_adapter`（下载适配器部件），这两个 target 不在本仓库的构建文件中定义，使用前先确认所在仓库。
 
 产物位置：
 
 | 产物 | 路径（`out/<产品名>/` 下） |
 |---|---|
 | 服务库 | `distributeddatamgr/model_manager_service/libmms_service.z.so` |
-| 其他服务侧库 | 同目录下的 `libmms_common.z.so`、`libmms_utils.z.so`、`libmms_client.z.so` 等 |
+| 其余服务侧库 | 同目录下的 `libmms_common.z.so`、`libmms_utils.z.so`、`libmms_client.z.so` 等 |
 | 框架层与客户端单测 | `tests/unittest/model_manager_service/deployment/` |
 | NAPI、ANI、端到端、模糊测试 | `tests/unittest/model_manager_service/` 下的 `napi/`、`ets/`、`demo/`、`model_manager_service/` |
 
@@ -110,7 +110,7 @@ bash foundation/distributeddatamgr/model_manager_service/lite_adapter/test/host/
 
 以下事项来自该组件的验证实践，部署或排查前应先确认。
 
-**操作设备前必须先确认。** 下列操作一旦执行就可能无法恢复。执行前要先说明目标设备和要执行的完整命令，得到确认后再执行。这些操作只用于测试设备，不要在其他设备上执行：
+**操作设备前必须先确认。** 下列操作一旦执行就可能无法恢复。执行前要先说明目标设备和要执行的完整命令，得到确认后再执行。这些操作只用于测试设备，不要在非测试设备上执行：
 
 - 删除 `/data/service/el1/public/dcas_service/` 下的任何文件或目录（包括 `models/`、`auth/`、`install_models.json`、`model_ota_config.json`、preference 相关文件）。
 - 修改该目录下文件或目录的属主、权限。
@@ -125,7 +125,7 @@ bash foundation/distributeddatamgr/model_manager_service/lite_adapter/test/host/
    清理方法：删除该目录下测试产生的模型与记录文件，并把目录属主改回 `dcas_service:dcas_service`。
 2. **替换系统库后必须结束旧服务进程**。服务按需拉起，旧进程不退出就仍在使用旧库。
 3. **shell 进程默认没有服务端要求的权限**。端到端用例需要持有相应 token 的进程发起，或由测试程序自行解决身份问题。
-4. **替换 `/system/lib64` 下的库需要先临时挂载为可写**，完成后恢复只读，并用 `ls -Z` 确认 SELinux 标签与目录中其他库文件一致（验证实践中观察到的是 `u:object_r:system_lib_file:s0`）。
+4. **替换 `/system/lib64` 下的库需要先临时挂载为可写**，完成后恢复只读，并用 `ls -Z` 确认 SELinux 标签与目录中其余库文件一致（验证实践中观察到的是 `u:object_r:system_lib_file:s0`）。
 5. **日志会很快被覆盖**。失败后立即抓取：`hilog | grep model_manager_service`。
 6. **重置环境要清理干净**。删除数据目录下的 `models/`、`install_models.json`、preference 相关文件后，结束服务进程以重置内存状态。
 7. **网络相关的并发用例存在抖动**。失败先重跑再排查。

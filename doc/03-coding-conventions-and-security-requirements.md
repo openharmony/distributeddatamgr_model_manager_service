@@ -55,7 +55,7 @@ ModelFileManager::mutex_（recursive_mutex）
 
 - **禁止**在持有 `cbMutex_` 时去获取 `mapMutex_` 或 `mutex_`。业务回调会进入 `ModelFileManager`，而调用方可能已经持有 `mutex_`；在 `cbMutex_` 内调用回调会形成环。
 - `mapMutex_` 是递归锁，但这只是为了让同一线程内的嵌套调用不 self-deadlock，不代表可以忽略临界区范围。适配器调用（`downloadAdapter_->Download` 等）和业务回调都要在 `mapMutex_` 之外执行。
-- `ModelFileManager::mutex_` 是递归锁。`Cancel`、`Pause`、`Resume`、`DownloadModelWithAuth`、`CheckModelNeedUpdate`、`GetModelList` 等入口整体持有它；`DownLoadCallback` 只在处理 `DOWNLOAD_FAILED` 的分支中短暂持有；`CleanModel`（!80）只在校验、解析目录、取目录锁期间持有。新增的耗时操作如果不需要与其他入口互斥，应当移到锁外（参考 !80 对 `CleanModel` 的改法）。
+- `ModelFileManager::mutex_` 是递归锁。`Cancel`、`Pause`、`Resume`、`DownloadModelWithAuth`、`CheckModelNeedUpdate`、`GetModelList` 等入口整体持有它；`DownLoadCallback` 只在处理 `DOWNLOAD_FAILED` 的分支中短暂持有；`CleanModel`（!80）只在校验、解析目录、取目录锁期间持有。新增的耗时操作如果不需要与上述入口互斥，应当移到锁外（参考 !80 对 `CleanModel` 的改法）。
 - `ModelAuthManager`、`ModelStatusManager`、`ModelTelemetryManager` 各有自己的内部锁，不要在持有它们时回调 `ModelFileManager`。
 
 ### 2.3 适配器回调按任务归属匹配
@@ -68,7 +68,7 @@ ModelFileManager::mutex_（recursive_mutex）
 
 | `Init` 中的动作 | `Deinit` 中必须做的事 |
 |---|---|
-| 注册下载回调、状态恢复回调、授权检查函数 | 注销，并把注入到其他模块的函数对象清空 |
+| 注册下载回调、状态恢复回调、授权检查函数 | 注销，并把注入到外部模块的函数对象清空 |
 | 启动定时器、投递 FFRT 任务 | 取消全部具名定时器 |
 | 内存中的下载槽位、队列、暂停标记、待授权请求 | 清空 |
 | 打开 preference、缓存 | 关闭并清空缓存 |
@@ -123,7 +123,7 @@ ModelFileManager::mutex_（recursive_mutex）
 `FileUtils::DeleteDir` 是递归删除。调用它之前必须满足：
 
 1. 目标路径由 `ModelConfigManager` 的安装路径解析函数得到，或者以 `models/<模型名>/` 为前缀；不要用字符串拼接得到删除目标。
-2. 先对安装目录内的 `.lock` 文件加排他锁（`ModelLockGuard::TryLock`），拿不到锁就不删除。老化扫描和 `CleanModel` 都这样做。
+2. 先对安装目录内的 `.lock` 文件加独占锁（`ModelLockGuard::TryLock`），拿不到锁就不删除。老化扫描和 `CleanModel` 都这样做。
 3. 凡是根据「不在清单中」来决定删除的代码（启动时删除残留目录、清理残留 OTA 记录），要先确认清单已经完整加载；清单为空时不做任何删除。现状：`CleanStaleOtaRecords` 已有「OTA 记录为空即返回」的保护；`DeleteUnusedModel` 没有：ROM 清单文件不存在时 `InitModelConfig` 返回 `E_OK` 且 ROM 表为空，`DeleteUnusedModel` 会把 `models/` 下的全部目录当作「不在清单中」删除，并且不取目录锁。修改这段代码前先补上「清单为空不删除」的判断。
 4. 删除前把状态置为 `DELETING`，失败时置为 `DELETE_FAILED`，不要让模型停在中间状态。
 
@@ -201,7 +201,7 @@ ModelFileManager::mutex_（recursive_mutex）
 - [ ] 新增或改动的锁：加锁顺序是否符合 2.2？
 - [ ] 新增的单例状态：`Deinit` 中是否清理？
 - [ ] 来自仓外的字符串：参与路径拼接或网络访问前是否校验？
-- [ ] 新增的递归删除：目标路径是否限定在预期目录内，是否先取了目录排他锁？
+- [ ] 新增的递归删除：目标路径是否限定在预期目录内，是否先取了目录独占锁？
 - [ ] 新增的 IPC 入口：是否按第 5 节的顺序处理，权限函数是否选对？
 - [ ] 新增的文件写入：是否原子，是否检查了结果，是否设置了权限？
 - [ ] 新增的状态：迁移表、取消/恢复/清理的入口、启动收敛、`HasActiveDeployment` 是否都处理了？
