@@ -88,7 +88,7 @@
 - `interfaces/adapter/` 下的接口、结构体、枚举，以及扩展 SO 的文件名和工厂符号。
 - `ModelStatus` 的已有取值、`ModelDownloadInfo` 的序列化顺序、错误码的已有取值、IDL 中的接口顺序。这些只能追加。
 - `interfaces/innerkits/model_dir_lock_protocol.h` 中的锁文件名和权限。它是与运行时扩展之间的约定。
-| 权限常量、IPC 入口的身份校验、授权流程、清单的信任来源。
+- 权限常量、IPC 入口的身份校验、授权流程、清单的信任来源。
 - 新增或升级第三方依赖，修改依赖的许可证。
 - 持久化文件和 preference 的格式。
 - 操作设备：删除数据、修改文件属主或权限、结束服务进程、改动系统分区、修改 SELinux 设置。规则见 `05` 第 4 节开头。
