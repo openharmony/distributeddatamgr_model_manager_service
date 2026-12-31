@@ -36,6 +36,25 @@
 
 **依赖只能单向**：`services → framework → utils → interfaces/common`。`client/` 和 `sdk/` 不得依赖任何服务端实现。
 
+**改哪里，先读什么**（节号指 `doc/` 下对应文件）：
+
+| 要改的位置 | 先读 |
+|---|---|
+| `services/`：SA 入口、权限校验、IPC 分派、回调分发 | `02` 第 2.1、2.2、2.7 节；`03` 第 5 节；`01` 第 12 节 |
+| `framework/native/model_manager/`：请求编排、下载调度 | `01` 第 5、6、9 节；`03` 第 2、7 节；`04` 第 2.6、2.7 节 |
+| 同上目录中的清单读写（`local_config_manager.cpp`、`cloud_config_manager.cpp`） | `02` 第 9 节；`03` 第 4、6 节；`04` 第 2.4 节 |
+| `framework/native/model_auth_manager/`：授权 | `01` 第 8 节；`02` 第 2.5、3.5 节；`04` 第 2.9 节 |
+| `framework/native/model_aging_manager/`、`model_telemetry_manager/`：老化、遥测 | `01` 第 9.3、9.4 节；`03` 第 4.3 节 |
+| `framework/native/model_utils/`：版本解析、Preference 封装 | `03` 第 4.1、6 节 |
+| `framework/common/`：网络状态、公共事件 | `01` 第 5.4 节；`04` 第 2.6 节 |
+| `interfaces/`：客户端接口、IPC 数据结构、扩展接口 | `02` 第 3、4、5 节；`04` 第 2.5 节；`03` 第 12 节 |
+| `client/`：`MMSClient` | `02` 第 5 节 |
+| `sdk/`：NAPI、ANI、错误码映射 | `02` 第 6、7、8.2、8.3 节；`04` 第 2.8 节 |
+| `common/include/mms_error_code.h` | `02` 第 8 节；`04` 第 2.8 节 |
+| `utils/`：定时器、文件、ZIP、SO 加载 | `01` 第 5.6 节；`03` 第 3、6 节 |
+| `etc/`：SA 注册、进程配置 | `01` 第 2 节 |
+| `test/` | `05` |
+
 ## 3. 一次请求经过哪些代码
 
 ```
@@ -109,6 +128,8 @@ SA 入口         ModelManagerService                        services/src/model_
 ```
 
 README 中提到的 `model_manager_service_test`（一次编译全部测试）在本仓库的构建文件中没有定义，使用前先确认所在仓库。
+
+仓库没有配置代码风格检查或静态分析工具，报告中不要写「已通过静态检查」。`services/interface/*.idl` 对应的代理和桩代码由构建时的 `idl_gen_interface`（`services/BUILD.gn`）生成，不在仓库中，不要手写或修改。
 
 数据目录是 `/data/service/el1/public/dcas_service/`，服务以 `dcas_service` 用户运行。日志过滤：`hilog | grep model_manager_service`。
 
