@@ -95,7 +95,7 @@
 
 ### 怎样才算完成
 
-1. 部件编译通过：`05` 第 3 节中 `--build-target model_manager_service` 的构建成功。
+1. 部件编译通过：`05` 第 3 节中 `--build-target model_manager_service` 的构建成功；改动 `sdk/` 时还要编译 `modelmanager_napi` 和 `modelManager_module`，部件目标不包含 SDK。
 2. 对应的测试通过：按 `05` 第 5 节的对照表，找到本次改动类型对应的测试并运行。
 3. `03` 第 10 节的自查清单逐项核对过。
 

@@ -22,12 +22,12 @@
 
 | 目录 | 内容 | 依赖方向 |
 |---|---|---|
-| `interfaces/` | 对外契约：客户端接口（`innerkits/mms_client.h`）、IPC 数据结构、下载适配器和运行时扩展的接口（`adapter/`） | 最底层，不依赖仓内任何目录 |
+| `interfaces/` | 对外契约：客户端接口（`innerkits/mms_client.h`）、IPC 数据结构、下载适配器和运行时扩展的接口（`adapter/`） | 最底层，不依赖仓内的业务代码（`adapter/` 的构建目标引用 IDL 生成代码和 `utils` 中的 `mms_common`） |
 | `common/` | 路径与权限常量（`common.h`）、错误码（`mms_error_code.h`） | 最底层 |
-| `utils/` | 定时器、文件、ZIP、SHA-256、SO 加载、Preference、日志宏 | 依赖 `interfaces`、`common` |
-| `framework/` | 业务核心：下载调度、请求编排、状态机、清单、授权、老化、遥测 | 依赖 `utils` |
+| `utils/` | 定时器、文件、ZIP、SHA-256、SO 加载、日志宏 | 依赖 `interfaces`、`common` |
+| `framework/` | 业务核心：下载调度、请求编排、状态机、清单、授权、老化、遥测、Preference 封装 | 依赖 `utils` |
 | `services/` | SA 入口：生命周期、权限校验、IPC 分派、回调管理 | 依赖 `framework` |
-| `client/` | 原生客户端 `MMSClient`：按需拉起服务、自动恢复、周期更新检查 | 只依赖 `interfaces` |
+| `client/` | 原生客户端 `MMSClient`：按需拉起服务、自动恢复、周期更新检查 | 不依赖 `services/src` 和 `framework/native`；构建上依赖 IDL 生成代码和 `utils` |
 | `sdk/` | ArkTS 接口 `@ohos.data.modelManager`：NAPI 与 ANI 两套桥接、错误码映射 | 依赖 `client` |
 | `lite_adapter/` | 轻量系统（liteos_a）适配层：`samgr_lite` 注册、`ipc_single` 编解码、平台垫片 | 当前无法编译，见第 6 节 |
 | `test/` | 单元测试、模糊测试、端到端示例、JS 用例（仓内没有 XTS 用例） | — |
@@ -36,16 +36,20 @@
 
 **依赖只能单向**：`services → framework → utils → interfaces/common`。`client/` 和 `sdk/` 不得依赖任何服务端实现。
 
-**改哪里，先读什么**（节号指 `doc/` 下对应文件）：
+这是代码层面的分层，构建目标与目录并不一一对应：`framework/common/` 下的源文件和 `framework/native/model_utils/src/preference_manager.cpp` 被编入 `utils` 的构建目标（见 `utils/BUILD.gn`）。
+
+仓内没有嵌套的 `AGENTS.md` 或 `CLAUDE.md`，目录级别的指引只有本文件和 `doc/`。
+
+**改哪里，先读什么**（`01` 架构总览、`02` 接口与数据规格、`03` 编码规范与安全要求、`04` 开发指南、`05` 测试与验证，即 `doc/` 下各文件名的编号前缀）：
 
 | 要改的位置 | 先读 |
 |---|---|
 | `services/`：SA 入口、权限校验、IPC 分派、回调分发 | `02` 第 2.1、2.2、2.7 节；`03` 第 5 节；`01` 第 12 节 |
-| `framework/native/model_manager/`：请求编排、下载调度 | `01` 第 5、6、9 节；`03` 第 2、7 节；`04` 第 2.6、2.7 节 |
+| `framework/native/model_manager/`：请求编排、下载调度 | `01` 第 5、6、9.1、9.2 节；`03` 第 2、7 节；`04` 第 2.6、2.7 节 |
 | 同上目录中的清单读写（`local_config_manager.cpp`、`cloud_config_manager.cpp`） | `02` 第 9 节；`03` 第 4、6 节；`04` 第 2.4 节 |
 | `framework/native/model_auth_manager/`：授权 | `01` 第 8 节；`02` 第 2.5、3.5 节；`04` 第 2.9 节 |
 | `framework/native/model_aging_manager/`、`model_telemetry_manager/`：老化、遥测 | `01` 第 9.3、9.4 节；`03` 第 4.3 节 |
-| `framework/native/model_utils/`：版本解析、Preference 封装 | `03` 第 4.1、6 节 |
+| `framework/native/model_utils/`：版本解析、Preference 封装 | `03` 第 4.1 节（版本号格式）、第 6 节（preference 写入）；文件位置查 `01` 第 11 节 |
 | `framework/common/`：网络状态、公共事件 | `01` 第 5.4 节；`04` 第 2.6 节 |
 | `interfaces/`：客户端接口、IPC 数据结构、扩展接口 | `02` 第 3、4、5 节；`04` 第 2.5 节；`03` 第 12 节 |
 | `client/`：`MMSClient` | `02` 第 5 节 |
@@ -103,6 +107,7 @@ SA 入口         ModelManagerService                        services/src/model_
 - ArkTS 接口只允许系统应用在指定设备类型上调用。
 - 模型名、版本号、清单内容、云端响应都来自仓库之外，参与路径拼接或网络访问之前必须校验。
 - 模型包只有哈希校验，没有独立的签名来源；插件包的签名校验由下载适配器完成。
+- 日志中的用户 ID、账号名等用户数据用 `%{private}` 输出；token、密钥、下载地址中的凭证不得写入日志。规则见 `doc/03` 第 9 节。
 
 完整的权限矩阵见 [`doc/02-interfaces-and-data-specifications.md`](doc/02-interfaces-and-data-specifications.md) 第 2.2 节，编码要求见 [`doc/03-coding-conventions-and-security-requirements.md`](doc/03-coding-conventions-and-security-requirements.md)。
 
@@ -121,17 +126,21 @@ SA 入口         ModelManagerService                        services/src/model_
 在 OpenHarmony 源码根目录执行：
 
 ```bash
-# 编译部件
+# 编译部件（不包含 sdk/）
 ./build.sh --product-name <产品名> --build-target model_manager_service
+# 改动 sdk/ 时另外编译这两个目标（上面的部件目标不包含 SDK）
+./build.sh --product-name <产品名> --build-target modelmanager_napi --build-target modelManager_module
 # 编译单个测试 target（名称见 doc/05 第 2 节，例如）
 ./build.sh --product-name <产品名> --build-target ModelDownloadManagerMockTest
 ```
+
+测试产物在 `out/<产品名>/tests/unittest/model_manager_service/` 下，按 target 分子目录（见 `doc/05` 第 3 节）。在设备上执行：`hdc shell "cd /data/test && ./<测试程序名>"`，路径以实际部署位置为准。
 
 README 中提到的 `model_manager_service_test`（一次编译全部测试）在本仓库的构建文件中没有定义，使用前先确认所在仓库。
 
 仓库没有配置代码风格检查或静态分析工具，报告中不要写「已通过静态检查」。`services/interface/*.idl` 对应的代理和桩代码由构建时的 `idl_gen_interface`（`services/BUILD.gn`）生成，不在仓库中，不要手写或修改。
 
-数据目录是 `/data/service/el1/public/dcas_service/`，服务以 `dcas_service` 用户运行。日志过滤：`hilog | grep model_manager_service`。
+数据目录是 `/data/service/el1/public/dcas_service/`，服务以 `dcas_service` 用户运行。进程配置以随系统发布的 `etc/init/dcas_service.cfg` 为准；同目录的 `dcas_service.rc` 不参与构建，其中关于运行用户的写法与 `.cfg` 不一致，不要参照。日志过滤：`hilog | grep model_manager_service`；IDL 代理和桩代码的日志标签是 `MMS-IDL`，需要时一并过滤。
 
 测试体系、各改动类型对应的测试 target、设备操作规则见 [`doc/05-testing-and-verification.md`](doc/05-testing-and-verification.md)。
 
@@ -140,7 +149,7 @@ README 中提到的 `model_manager_service_test`（一次编译全部测试）�
 1. **开始修改前**，先读 [`doc/README.md`](doc/README.md) 的「代理使用说明」，按任务类型找到要读的章节，并在回复中说明：任务类型、读了哪些文档、发现了哪些适用的约束。
 2. **不能自行决定的变更**（ABI 契约、已发布的枚举与错误码取值、权限与授权流程、锁协议、第三方依赖、持久化格式）：先说明方案，得到确认后再动手。
 3. **操作设备之前**（删除数据、修改文件属主或权限、结束进程、改动系统分区、修改 SELinux 设置）：先说明目标设备和完整命令，得到确认后再执行。
-4. **完成一项改动**的标准：部件编译通过；按 `doc/05` 第 5 节补充并运行对应的测试；对照 `doc/03` 第 10 节的自查清单逐项核对。
+4. **完成一项改动**的标准：部件编译通过（改动 `sdk/` 时还包括 SDK 的两个构建目标）；按 `doc/05` 第 5 节补充并运行对应的测试；对照 `doc/03` 第 10 节的自查清单逐项核对。
 5. **最后报告**：改动了哪些文件及目的、做了哪些验证及结果、哪些没有验证及原因。没有执行的验证不要写成已经通过。
 
 ## 9. 相关仓库

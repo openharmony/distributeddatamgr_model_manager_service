@@ -77,11 +77,15 @@
 在 OpenHarmony 源码根目录执行：
 
 ```bash
-# 部件
+# 部件（不包含 sdk/）
 ./build.sh --product-name <产品名> --build-target model_manager_service
+# 改动 sdk/ 时另外编译这两个目标（部件目标不包含 SDK）
+./build.sh --product-name <产品名> --build-target modelmanager_napi --build-target modelManager_module
 # 单个测试 target（名称见第 2 节，例如）
 ./build.sh --product-name <产品名> --build-target ModelDownloadManagerMockTest
 ```
+
+根目录 `BUILD.gn` 中的 `model_manager_service` 目标只包含 `interfaces/`、`utils/`、`services/`、`client/` 和 `etc/` 下的内容；`sdk/napi` 和 `sdk/ets/modelManager` 的两个目标只在 `bundle.json` 中登记，不在该目标内。
 
 `<产品名>` 替换为实际产品（仓内验证使用 `wukong100`，另外的标准系统产品亦可）。README 中还提到 `model_manager_service_test`（一次编译全部测试）和 `model_download_adapter`（下载适配器部件），这两个 target 不在本仓库的构建文件中定义，使用前先确认所在仓库。
 
