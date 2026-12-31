@@ -1,6 +1,6 @@
 # 01 Architecture Overview
 
-> 依据：`openharmony/distributeddatamgr_model_manager_service` master `ca07a1c`（2026-12-30，已合入 PR !71）叠加 PR !80（`e3a2809`）。
+> 依据：`openharmony/distributeddatamgr_model_manager_service` 的当前代码，包含 PR !80（清理/删除检视修复）的改动。
 > 本文所有结论均来自仓库内的代码、头文件与构建配置；标注「独立仓」的内容不在本仓内，仅作为边界说明；标注「!80」的内容只在 PR !80 中成立。
 
 ## 1. 定位

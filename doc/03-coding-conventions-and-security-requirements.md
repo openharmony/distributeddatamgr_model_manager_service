@@ -1,6 +1,6 @@
 # 03 Coding Conventions and Security Requirements
 
-> 依据：`openharmony/distributeddatamgr_model_manager_service` master `ca07a1c` 叠加 PR !80（`e3a2809`）；标注「!80」的内容只在 PR !80 中成立。
+> 依据：`openharmony/distributeddatamgr_model_manager_service` 的当前代码，包含 PR !80 的改动；标注「!80」的内容只在 PR !80 中成立。
 > 本文是针对本组件的编码要求。每条要求都对应本组件代码中实际存在的一类问题或已有的做法。
 > 通用风格（命名、格式、头文件顺序）遵循 OpenHarmony C++ 编码规范，本文不重复，只写本组件必须遵守的规则。
 

@@ -1,12 +1,12 @@
 # 04 Development Guide
 
-> 依据：`openharmony/distributeddatamgr_model_manager_service` master `ca07a1c` 叠加 PR !80（`e3a2809`）；标注「!80」的内容只在 PR !80 中成立。
+> 依据：`openharmony/distributeddatamgr_model_manager_service` 的当前代码，包含 PR !80 的改动；标注「!80」的内容只在 PR !80 中成立。
 > 面向需要修改本组件的开发者。每项改动都列出要动的文件、容易遗漏的同步点和自测方法。
 > 编码时需要遵守的规则见 `03-coding-conventions-and-security-requirements.md`，背景见 `01-architecture-overview.md`。
 
 ## 1. 准备工作
 
-1. 获取源码，并确认版本：`git log -1`。本知识库对应 master `ca07a1c` 叠加 PR !80（`e3a2809`）。
+1. 获取源码，并确认版本：`git log -1`。本知识库依据的代码包含 PR !80（清理/删除检视修复）的改动。
 2. 确认构建环境。编译和部署方法见 `05-testing-and-verification.md` 第 3 节。
 3. 明确要改的内容属于哪一层：
 

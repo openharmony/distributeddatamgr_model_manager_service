@@ -1,6 +1,6 @@
 # 05 Testing and Verification
 
-> 依据：`openharmony/distributeddatamgr_model_manager_service` master `ca07a1c` 叠加 PR !80（`e3a2809`）的 `test/`、`bundle.json`、`README_zh.md`。
+> 依据：`openharmony/distributeddatamgr_model_manager_service` 当前代码（包含 PR !80 的改动）中的 `test/`、`bundle.json`、`README_zh.md`。
 
 ## 1. 测试体系总览
 

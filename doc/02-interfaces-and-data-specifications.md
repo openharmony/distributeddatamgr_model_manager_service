@@ -1,6 +1,6 @@
 # 02 Interfaces and Data Specifications
 
-> 依据：`openharmony/distributeddatamgr_model_manager_service` master `ca07a1c` 叠加 PR !80（`e3a2809`）；标注「!80」的内容只在 PR !80 中成立。
+> 依据：`openharmony/distributeddatamgr_model_manager_service` 的当前代码，包含 PR !80 的改动；标注「!80」的内容只在 PR !80 中成立。
 > 接口定义以 `services/interface/IModelManagerService.idl`、`interfaces/innerkits/*.h`、
 > `interfaces/adapter/*.h`、`sdk/ets/modelManager/idl/ohos.data.modelManager.taihe` 为准。
 
