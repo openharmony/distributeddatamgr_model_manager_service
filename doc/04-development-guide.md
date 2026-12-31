@@ -183,5 +183,5 @@
 - ZIP 解压没有总大小和条目数量上限；`MmsZipExtractor::WriteToFile` 对每个条目打一条 INFO 日志。
 - `ModelAuthManager` 和 `ModelFileManager::DownloadByAuth` 的日志以 `%{public}` 输出 `userId`。
 - `DeleteUnusedModel` 在启动时按「不在 ROM 清单中」删除 `models/` 下的目录，但 ROM 清单文件不存在时清单为空，此时会删除全部目录，并且不取目录锁（`03` 第 4.3 节）。
-- README 与代码不一致的地方（以代码为准）：并发下载数量（README 写 `MAX_CONCURRENT_DOWNLOADS = 3`，代码中的宏是 `MMS_MAX_CONCURRENT_DOWNLOADS`，默认 1）、SA 空闲退出时间（README 写 60 秒，代码为 30 秒）、`E_WLAN_UNAVAILABLE` 的数值（README 写 28180499，按枚举顺序是 28180498）、`ModelDownloadInfo` 的字段数（README 写 8 个，代码有 9 个，多出 `modelId`）、启动方式（README 写随系统开机启动，配置为按需拉起）。
+- README 旧版本中有三处与代码不一致（并发下载数量写 3、`E_WLAN_UNAVAILABLE` 写 28180499、`ModelDownloadInfo` 写 8 个字段），已在本知识库所在的 PR 中改正；阅读旧版本时以代码为准。
 - 轻量适配层 `lite_adapter/` 无法编译：客户端和服务端与业务头文件、核心源不一致；客户端请求缓冲超过 `ipc_single` 的 8 KB 上限；分发函数没有调用方校验和初始化检查。这是上一版知识库在提交 `c8e5090` 上的结论，本次没有重新验证。

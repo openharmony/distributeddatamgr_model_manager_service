@@ -74,7 +74,7 @@
 | `RegisterStatusCallback(const ModelDownloadInfo &info, const sptr<IModelStatusCallback> &statusCallback)` | `info.name`、`statusCallback`（非空） | 注册后，该模型的下载/安装状态变更会回调 `statusCallback`。 |
 | `UnregisterStatusCallback(const ModelDownloadInfo &info)` | `info.name` | 移除该模型在当前调用方名下注册的状态回调。未在任何配置中登记的模型返回 `E_MODEL_NOT_FOUND`。 |
 
-> **说明**：`ModelDownloadInfo` 含 `name / path / version / status / isEnabled / progress / modelSize / extParam` 共 8 个字段。调用上述接口时调用方只需按“必填字段”列填写，其余字段由服务端解析或回填，不必预置。
+> **说明**：`ModelDownloadInfo` 含 `name / path / version / status / isEnabled / progress / modelSize / modelId / extParam` 共 9 个字段。调用上述接口时调用方只需按“必填字段”列填写，其余字段由服务端解析或回填，不必预置。
 
 ### ModelDownloadInfo 字段
 
@@ -87,6 +87,7 @@
 | `isEnabled` | `bool` | 该模型条目是否启用（对应清单中的 `enable`）。 |
 | `progress` | `uint8_t` | 下载进度百分比，取值 0–100。 |
 | `modelSize` | `uint64_t` | 模型包大小，单位为 B（字节，原始字节数，非 KB/MB）。 |
+| `modelId` | `std::string` | 清单中的模型标识，由服务端回填。 |
 | `extParam` | `std::string` | 预留扩展参数。 |
 
 ### ModelStatus 状态枚举
@@ -123,7 +124,7 @@
 | 28180484 | `E_NOT_INIT` | 服务尚未初始化。 |
 | 28180490 | `E_MODEL_NOT_SUPPORT` | 模型不被支持。 |
 | 28180496 | `E_MODEL_NOT_FOUND` | 模型未找到（未安装时 `GetInstallInfo` 返回此类“未安装”语义）。 |
-| 28180499 | `E_WLAN_UNAVAILABLE` | Wi-Fi 不可用。 |
+| 28180498 | `E_WLAN_UNAVAILABLE` | Wi-Fi 不可用。 |
 | 28180502 | `E_NO_PERMISSION` | 无调用权限。 |
 | 28180508 | `E_HASH_MISMATCH` | SHA-256 校验不匹配。 |
 | 28192768 | `MANAGE_E_INVALID_MODEL_TYPE` | 模型类型无效。 |
@@ -297,7 +298,7 @@ async function updateFlow(): Promise<void> {
 
 ### 并发与云端配置
 
-- 并发下载上限为编译期常量（`MAX_CONCURRENT_DOWNLOADS = 3`），不支持运行时配置。
+- 并发下载上限为编译期常量（`MMS_MAX_CONCURRENT_DOWNLOADS`，默认值为 1），不支持运行时配置。
 - `mms_cloud_server.json` 仅含单一 `serverBaseUrl`：支持清单、版本描述与模型包均从该单一地址获取。
 
 ### 状态可观察性

@@ -34,15 +34,15 @@
 | 磁盘空间 | 下载和恢复前预检，空间不足返回 `E_NO_DISK_SPACE`（ArkTS 37003005） | `02` 第 8.4 节 |
 | 数据结构 | `ModelDownloadInfo` 新增 `modelId` 字段（插在 `modelSize` 与 `extParam` 之间） | `02` 第 3.1 节 |
 
-## 几个与文档描述不一致的代码事实
+## 几个与 README 描述不同或容易误解的代码事实
+
+下表以代码为准。其中标注「已修正」的项，README 在本知识库所在的 PR 中已同步改正；阅读旧版本的 README 时仍需注意。
 
 | 项 | 说明 |
 |---|---|
-| 并发下载数量 | 代码默认值是 1（编译期宏 `MMS_MAX_CONCURRENT_DOWNLOADS`），`README_zh.md`、`README.md` 写的是 3（宏名写作 `MAX_CONCURRENT_DOWNLOADS`） |
-| SA 空闲退出时间 | 服务端定时器常量是 30 秒（`utils/src/mms_ffrt.cpp` 的 `DELAY_TIME`），`README_zh.md`、`README.md` 写的是 60 秒 |
-| SA 启动方式 | 配置为按需拉起（`ondemand: true`，开机后由公共事件拉起），`README_zh.md`、`README.md` 写的是随系统开机启动 |
-| `E_WLAN_UNAVAILABLE` 的数值 | 按枚举顺序是 `28180498`，`README_zh.md`、`README.md` 的错误码表写的是 `28180499`（该值实际是 `E_WLAN_SWITCH_CLOSE`） |
-| `ModelDownloadInfo` 的字段数 | 代码有 9 个字段（含 `modelId`），`README_zh.md`、`README.md` 写的是 8 个 |
+| 并发下载数量 | 代码默认值是 1（编译期宏 `MMS_MAX_CONCURRENT_DOWNLOADS`）；旧版 README 写的是 `MAX_CONCURRENT_DOWNLOADS = 3`（已修正） |
+| SA 空闲退出时间 | 服务端定时器常量是 30 秒（`utils/src/mms_ffrt.cpp` 的 `DELAY_TIME`），不是客户端头文件中的 `MAX_UNLOAD_TIME` |
+| SA 启动方式 | 服务进程配置为按需拉起（`ondemand: true`），不是开机常驻；SA 注册文件登记了开机完成事件，因此开机后会被拉起一次，之后空闲 30 秒即退出 |
 | `COMPILING` / `COMPILE_FAILED` 的取值 | 分别是 30、31；12、13 已被 `DELETING`、`DELETE_FAILED` 占用 |
 | HTTPS 模型包校验 | 整包哈希由仓库之外的下载适配器在下载后校验，管理器侧解压前不再重复校验；没有任何模型包的签名校验 |
 | 模型目录锁 | `.lock` 文件的排他锁由老化扫描和 `CleanModel` 获取；仓内没有任何代码获取共享锁，运行中模型的保护依赖仓外的运行时扩展遵守约定 |

@@ -74,7 +74,7 @@ MMS exposes its capabilities to system services through the `MMSClient` singleto
 | `RegisterStatusCallback(const ModelDownloadInfo &info, const sptr<IModelStatusCallback> &statusCallback)` | `info.name`, `statusCallback` (non-null) | Once registered, download/install state changes for the model are delivered to `statusCallback`. |
 | `UnregisterStatusCallback(const ModelDownloadInfo &info)` | `info.name` | Removes the status callback registered by this caller for the model. A model that is not registered in any config is rejected with `E_MODEL_NOT_FOUND`. |
 
-> **Note**: `ModelDownloadInfo` has 8 fields: `name / path / version / status / isEnabled / progress / modelSize / extParam`. Callers only need to fill the fields listed under "Required fields"; the rest are resolved or filled by the service and need not be preset.
+> **Note**: `ModelDownloadInfo` has 9 fields: `name / path / version / status / isEnabled / progress / modelSize / modelId / extParam`. Callers only need to fill the fields listed under "Required fields"; the rest are resolved or filled by the service and need not be preset.
 
 ### ModelDownloadInfo Fields
 
@@ -87,6 +87,7 @@ MMS exposes its capabilities to system services through the `MMSClient` singleto
 | `isEnabled` | `bool` | Whether the model entry is enabled (maps to `enable` in the list). |
 | `progress` | `uint8_t` | Download progress percentage, 0–100. |
 | `modelSize` | `uint64_t` | Package size in B (bytes; raw count, not KB/MB). |
+| `modelId` | `std::string` | Model identifier from the model list; filled by the service. |
 | `extParam` | `std::string` | Reserved extension parameter. |
 
 ### ModelStatus Enum
@@ -123,7 +124,7 @@ Error code values are `int32_t`. Frequently used error codes:
 | 28180484 | `E_NOT_INIT` | Service not initialized. |
 | 28180490 | `E_MODEL_NOT_SUPPORT` | Model not supported. |
 | 28180496 | `E_MODEL_NOT_FOUND` | Model not found (`GetInstallInfo` returns this "not installed" semantics when the model is not installed). |
-| 28180499 | `E_WLAN_UNAVAILABLE` | Wi-Fi unavailable. |
+| 28180498 | `E_WLAN_UNAVAILABLE` | Wi-Fi unavailable. |
 | 28180502 | `E_NO_PERMISSION` | No permission. |
 | 28180508 | `E_HASH_MISMATCH` | SHA-256 mismatch. |
 | 28192768 | `MANAGE_E_INVALID_MODEL_TYPE` | Invalid model type. |
@@ -298,7 +299,7 @@ The following constraints apply to the current version; each item reflects the a
 
 ### Concurrency and Cloud Configuration
 
-- The concurrent download limit is a compile-time constant (`MAX_CONCURRENT_DOWNLOADS = 3`); it is not runtime-configurable.
+- The concurrent download limit is a compile-time constant (`MMS_MAX_CONCURRENT_DOWNLOADS`, default 1); it is not runtime-configurable.
 - `mms_cloud_server.json` contains a single `serverBaseUrl`; the support list, version descriptors and packages are all fetched from this single address.
 
 ### Status Observability

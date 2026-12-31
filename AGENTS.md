@@ -30,7 +30,7 @@
 | `client/` | 原生客户端 `MMSClient`：按需拉起服务、自动恢复、周期更新检查 | 只依赖 `interfaces` |
 | `sdk/` | ArkTS 接口 `@ohos.data.modelManager`：NAPI 与 ANI 两套桥接、错误码映射 | 依赖 `client` |
 | `lite_adapter/` | 轻量系统（liteos_a）适配层：`samgr_lite` 注册、`ipc_single` 编解码、平台垫片 | 当前无法编译，见第 6 节 |
-| `test/` | 单元测试、模糊测试、端到端示例、JS 用例、XTS 用例 | — |
+| `test/` | 单元测试、模糊测试、端到端示例、JS 用例（仓内没有 XTS 用例） | — |
 | `etc/` | SA 注册文件（`sa_profile/`）、进程配置（`init/`）、遥测事件定义（`hisysevent/`） | — |
 | `doc/` | 知识库：架构、接口规格、编码规范、开发指南、测试方法 | — |
 
@@ -90,7 +90,9 @@ SA 入口         ModelManagerService                        services/src/model_
 ## 6. 已知限制
 
 - `lite_adapter/` 目前无法编译，改动它没有构建检查兜底。
-- README 中的并发下载数量（写 3）、SA 空闲退出时间（写 60 秒）、`E_WLAN_UNAVAILABLE` 的数值（写 28180499）与代码不一致，以代码为准（分别为 1、30 秒、28180498）。
+- 仓库里没有 XTS 用例；ArkTS 接口只有 `test/js/` 下的 jsunit 用例。
+- README 旧版本中的并发下载数量、`E_WLAN_UNAVAILABLE` 数值、`ModelDownloadInfo` 字段数与代码不一致，已在本仓库的当前版本中改正。
+- 启动时清理残留目录的逻辑在 ROM 清单为空时会删除 `models/` 下的全部目录（`doc/03` 第 4.3 节）。
 - `ModelFileManager` 头文件中声明的 `IsValidModelVersion` 没有实现。
 - ZIP 解压没有总大小和条目数量上限。
 - 其他限制见 [`doc/04-development-guide.md`](doc/04-development-guide.md) 第 6 节。
@@ -102,11 +104,11 @@ SA 入口         ModelManagerService                        services/src/model_
 ```bash
 # 编译部件
 ./build.sh --product-name <产品名> --build-target model_manager_service
-# 编译全部单元测试与模糊测试
-./build.sh --product-name <产品名> --build-target model_manager_service_test
-# 在设备上运行单元测试
-hdc shell "cd /data/test && ./<测试程序名>"
+# 编译单个测试 target（名称见 doc/05 第 2 节，例如）
+./build.sh --product-name <产品名> --build-target ModelDownloadManagerMockTest
 ```
+
+README 中提到的 `model_manager_service_test`（一次编译全部测试）在本仓库的构建文件中没有定义，使用前先确认所在仓库。
 
 数据目录是 `/data/service/el1/public/dcas_service/`，服务以 `dcas_service` 用户运行。日志过滤：`hilog | grep model_manager_service`。
 
@@ -116,7 +118,7 @@ hdc shell "cd /data/test && ./<测试程序名>"
 
 1. **开始修改前**，先读 [`doc/README.md`](doc/README.md) 的「代理使用说明」，按任务类型找到要读的章节，并在回复中说明：任务类型、读了哪些文档、发现了哪些适用的约束。
 2. **不能自行决定的变更**（ABI 契约、已发布的枚举与错误码取值、权限与授权流程、锁协议、第三方依赖、持久化格式）：先说明方案，得到确认后再动手。
-3. **操作设备之前**（删除数据、结束进程、改动系统分区）：先说明目标设备和完整命令，得到确认后再执行。
+3. **操作设备之前**（删除数据、修改文件属主或权限、结束进程、改动系统分区、修改 SELinux 设置）：先说明目标设备和完整命令，得到确认后再执行。
 4. **完成一项改动**的标准：部件编译通过；按 `doc/05` 第 5 节补充并运行对应的测试；对照 `doc/03` 第 10 节的自查清单逐项核对。
 5. **最后报告**：改动了哪些文件及目的、做了哪些验证及结果、哪些没有验证及原因。没有执行的验证不要写成已经通过。
 
